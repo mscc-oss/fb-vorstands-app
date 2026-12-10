@@ -1,0 +1,271 @@
+// Demo-Modus: erfundene Daten im Nachbau der Google-Schnittstellen (V8)
+// Alle Personen, Termine, Beträge und Verträge sind frei erfunden. Die Daten liegen nur im Speicher;
+// Änderungen gelten bis zum Neuladen. Daten sind relativ zum heutigen Tag, damit die Demo immer aktuell wirkt.
+import { googleNachbau } from '../vorstand/nachbau.js';
+import { assertWriteAllowed, zieleSetzen } from '../vorstand/waechter.js';
+import { BLAETTER, spaltenVon, datensatzZuZeile } from '../vorstand/schema.js';
+import { isoDate, addDays, startOfDay } from '../lib/dates.js';
+import { VorstandBackend } from './backend.js';
+
+const DOMAIN = 'beispiel.de';
+const mail = (name) => `${name}@${DOMAIN}`;
+
+export const DEMO_VORSTAND = [
+  ['carl.beispiel', 'Carl Beispiel', 'x – Sprecher'],
+  ['jonas.muster', 'Jonas Muster', 'xx – Schriftwart'],
+  ['felix.probe', 'Felix Probe', 'xxx – Kassenwart Aktivitas'],
+  ['heinrich.vorbild', 'Dr. Heinrich Vorbild', 'Vorsitz AHV'],
+  ['thomas.rechner', 'Thomas Rechner', 'Kassenwart AHV'],
+  ['klaus.bauer', 'Klaus Bauer', 'Vorsitz HBV'],
+  ['martin.zahl', 'Martin Zahl', 'Kassenwart HBV'],
+  ['paul.hausmann', 'Paul Hausmann', 'Hauswart'],
+];
+const V = Object.fromEntries(DEMO_VORSTAND.map(([k]) => [k.split('.')[0], mail(k)]));
+
+/** Kleiner Zufallsgenerator mit festem Startwert: jedes Mal dieselben erfundenen Mitglieder */
+function zufall(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 2 ** 32;
+  };
+}
+
+export function demoDaten(jetzt = new Date()) {
+  const h = startOfDay(jetzt);
+  const tag = (n) => isoDate(addDays(h, n));
+  const um = (n, std, min = 0) => `${tag(n)}T${String(std).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+  const zeitstempel = (n) => new Date(addDays(h, n).getTime() + 9 * 3600_000).toISOString();
+  const ich = { email: V.carl, name: 'Carl Beispiel', photo: '', firstName: 'Carl', hd: DOMAIN };
+
+  /* ------------------------------------------------------------ Vorstand-Daten */
+  const blaetter = Object.fromEntries(Object.keys(BLAETTER).map((b) => [b, [spaltenVon(b)]]));
+  const neu = (blatt, d, alter = -30, wer = V.carl) => {
+    blaetter[blatt].push(datensatzZuZeile(blatt, {
+      erstellt: zeitstempel(alter), erstelltVon: wer, geaendert: zeitstempel(alter), geaendertVon: wer, archiviert: '', ...d,
+    }));
+  };
+
+  const sitzungen = [
+    { id: 's1', titel: 'Vorstandssitzung', art: 'Vorstand', beginn: um(-35, 19, 30), ort: 'Haus, Kneipsaal', kalenderId: 'ev-s1', status: 'protokolliert',
+      anwesend: [V.carl, V.jonas, V.felix, V.heinrich, V.thomas, V.klaus, V.paul].join(', ') },
+    { id: 's2', titel: 'Vorstandssitzung', art: 'Vorstand', beginn: um(-7, 19, 30), ort: 'Haus, Kneipsaal', kalenderId: 'ev-s2', status: 'durchgeführt',
+      anwesend: [V.carl, V.jonas, V.felix, V.heinrich, V.klaus, V.martin].join(', ') },
+    { id: 's3', titel: 'Vorstandssitzung', art: 'Vorstand', beginn: um(9, 19, 30), ort: 'Haus, Kneipsaal', kalenderId: 'ev-s3', status: 'eingeladen', anwesend: '' },
+    { id: 's4', titel: 'Mitgliederversammlung Hausbauverein', art: 'HBV', beginn: um(38, 18, 0), ort: 'Haus, Saal', kalenderId: 'ev-s4', status: 'geplant', anwesend: '' },
+  ];
+  sitzungen.forEach((s) => neu('Sitzungen', s, -60));
+
+  const tops = [
+    ['t11', 's1', 1, 'Begrüßung und Protokoll der letzten Sitzung', V.jonas, 5, '', 'Protokoll ohne Änderungen genehmigt.', 'Genehmigt.'],
+    ['t12', 's1', 2, 'Berichte der Kassenwarte', V.thomas, 20, 'AHV und HBV berichten über das laufende Jahr.',
+      'AHV: Beitragseingang wie im Vorjahr, sieben Beiträge offen. HBV: Heizung und Dachrinne belasten das Budget.', 'Zuschuss für das Sommerprogramm festgelegt.'],
+    ['t13', 's1', 3, 'Semesterprogramm Sommer', V.carl, 25, '', 'Vorschläge gesammelt, Felix stimmt die Termine mit dem Chor ab.', ''],
+    ['t14', 's1', 4, 'Zimmervergabe', V.paul, 15, 'Zimmer 2 wird frei.', 'Zwei Bewerbungen, Felix Probe bekommt das Zimmer.', 'Zimmer 2 an Felix Probe.'],
+    ['t15', 's1', 5, 'Verschiedenes', V.carl, 10, '', 'Termin für die nächste Sitzung abgestimmt.', ''],
+    ['t21', 's2', 1, 'Stiftungsfest 2027 – erste Planung', V.carl, 30, 'Festkommers, Ball, Frühschoppen; Räume und Budget.',
+      'Ballsaal im Stadtpark anfragen, Budget aus dem Vorjahr als Rahmen.', ''],
+    ['t22', 's2', 2, 'Heizungsanlage: Angebote zur Wartung', V.klaus, 20, 'Drei Angebote liegen vor.', 'Angebot Wärme & Co. am günstigsten bei gleichem Umfang.', 'Angebot Wärme & Co. angenommen.'],
+    ['t23', 's2', 3, 'Mitgliederwerbung zum Sommersemester', V.felix, 15, '', 'Infostand an der Uni, Plakate bis Ende Januar.', ''],
+    ['t24', 's2', 4, 'Verschiedenes', V.carl, 10, '', '', ''],
+    ['t31', 's3', 1, 'Protokoll der letzten Sitzung', V.jonas, 5, '', '', ''],
+    ['t32', 's3', 2, 'Kassenbericht AHV', V.thomas, 15, 'Stand der Beiträge, Mahnungen.', '', ''],
+    ['t33', 's3', 3, 'Zimmer 3: Nachmieter und Kaution des Vormieters', V.martin, 15, '', '', ''],
+    ['t34', 's3', 4, 'Stiftungsfest: Stand der Planung', V.carl, 20, '', '', ''],
+    ['t35', 's3', 5, 'Verschiedenes', V.carl, 10, '', '', ''],
+    ['t41', 's4', 1, 'Jahresabschluss und Bericht der Kassenprüfer', V.martin, 30, '', '', ''],
+    ['t42', 's4', 2, 'Instandhaltungsplan für das Haus', V.klaus, 30, 'Dach, Heizung, Fenster im 2. OG.', '', ''],
+    ['t43', 's4', 3, 'Entlastung des Vorstands', V.klaus, 10, '', '', ''],
+  ];
+  tops.forEach(([id, sitzungId, nr, titel, eingereichtVon, dauerMin, beschreibung, notizen, ergebnis]) =>
+    neu('Tagesordnung', { id, sitzungId, nr: String(nr), titel, eingereichtVon, dauerMin: String(dauerMin), beschreibung, notizen, ergebnis }, -40, eingereichtVon));
+
+  [
+    ['b1', 's1', 't12', 'Der Zuschuss für das Sommerprogramm der Aktivitas wird auf 1.500 € festgelegt.', 6, 0, 1, 'ja'],
+    ['b2', 's1', 't14', 'Zimmer 2 wird zum nächsten Monatsersten an Felix Probe vermietet.', 7, 0, 0, 'ja'],
+    ['b3', 's2', 't22', 'Für die Wartung der Heizungsanlage wird das Angebot der Firma Wärme & Co. angenommen.', 5, 0, 1, 'ja'],
+  ].forEach(([id, sitzungId, topId, text, ja, nein, enthaltung, angenommen]) =>
+    neu('Beschluesse', { id, sitzungId, topId, text, ja: String(ja), nein: String(nein), enthaltung: String(enthaltung), angenommen }, -30, V.jonas));
+
+  [
+    ['a1', 'Protokoll der letzten Vorstandssitzung schreiben', V.jonas, 'Aktivitas', tag(3), 'offen', 'normal', 's2', ''],
+    ['a2', 'Angebot zur Heizungswartung unterschreiben und zurückschicken', V.klaus, 'Haus', tag(-2), 'in Arbeit', 'hoch', 's2', 't22'],
+    ['a3', 'Ballsaal für das Stiftungsfest anfragen', V.carl, 'Aktivitas', tag(12), 'offen', 'normal', 's2', 't21'],
+    ['a4', 'Erinnerungen für offene Beiträge verschicken', V.thomas, 'AHV', tag(5), 'offen', 'normal', '', ''],
+    ['a5', 'Rauchmelder im 2. OG tauschen', V.paul, 'Haus', tag(20), 'offen', 'normal', '', ''],
+    ['a6', 'Einladung zur Mitgliederversammlung HBV verschicken', V.klaus, 'HBV', tag(8), 'offen', 'hoch', '', ''],
+    ['a7', 'Semesterprogramm drucken lassen', V.carl, 'Aktivitas', tag(-10), 'erledigt', 'normal', 's1', 't13'],
+    ['a8', 'Kaution für Zimmer 3 abrechnen', V.martin, 'Haus', tag(1), 'offen', 'normal', '', ''],
+    ['a9', 'Plakate für die Mitgliederwerbung entwerfen', V.felix, 'Aktivitas', '', 'offen', 'niedrig', 's2', 't23'],
+    ['a10', 'Kassenprüfer für den HBV ansprechen', V.carl, 'HBV', tag(15), 'offen', 'normal', '', ''],
+  ].forEach(([id, titel, verantwortlich, bereich, faellig, status, prioritaet, sitzungId, topId]) =>
+    neu('Aufgaben', { id, titel, beschreibung: '', verantwortlich, bereich, faellig, status, prioritaet, sitzungId, topId }, -14));
+
+  [
+    ['m1', 'Zimmer 1', 'Zimmer', 'Lukas Fink', 'lukas.fink@example.org', tag(-400), '', '320', '640', '', 'vertrag-1', 'aktiv', ''],
+    ['m2', 'Zimmer 2', 'Zimmer', 'Felix Probe', V.felix, tag(-28), '', '320', '640', '', 'vertrag-2', 'aktiv', 'Beschluss vom letzten Monat'],
+    ['m3', 'Zimmer 3', 'Zimmer', 'Niklas Alt', 'niklas.alt@example.org', tag(-800), tag(-20), '300', '600', '', '', 'beendet', 'Auszug mit Übergabeprotokoll'],
+    ['m4', 'Zimmer 3', 'Zimmer', 'Ben Neu', 'ben.neu@example.org', tag(11), '', '320', '640', '', 'vertrag-3', 'zugesagt', ''],
+    ['m5', 'Zimmer 4', 'Zimmer', 'Tim Frisch', 'tim.frisch@example.org', tag(80), '', '320', '640', '', '', 'Anfrage', 'Bewerbung zum Sommersemester'],
+    ['m6', 'Saal', 'Veranstaltung', 'Hochzeitsfeier Familie Sommer', '0531 1234567', tag(24), tag(24), '450', '200', '', 'vertrag-4', 'zugesagt', 'Aufbau ab 14 Uhr'],
+    ['m7', 'Kneipe', 'Veranstaltung', 'Weihnachtsfeier eines Chors', 'chor@example.org', tag(5), tag(5), '150', '100', '', '', 'Anfrage', ''],
+    ['m8', 'Garten', 'Veranstaltung', 'Sommerfest der Nachbarschaft', 'nachbarn@example.org', tag(-60), tag(-60), '0', '100', tag(-50), '', 'beendet', ''],
+  ].forEach(([id, objekt, art, mieter, kontakt, von, bis, miete, kaution, kautionZurueck, vertragId, status, bemerkung]) =>
+    neu('Vermietungen', { id, objekt, art, mieter, kontakt, von, bis, miete, kaution, kautionZurueck, vertragId, status, bemerkung }, -20, V.paul));
+
+  const fristen = [
+    ['f1', 'Gebäudeversicherung: Beitrag zahlen', 'HBV', tag(18), 'jährlich', V.martin, 'ev-f1'],
+    ['f2', 'Steuererklärung Hausbauverein (Freistellungsbescheid)', 'HBV', tag(95), 'keine', V.martin, ''],
+    ['f3', 'Mitgliedermeldung an die Deutsche Sängerschaft', 'Allgemein', tag(26), 'jährlich', V.carl, 'ev-f3'],
+    ['f4', 'Vereinsregister: Vorstandswechsel anmelden', 'Allgemein', tag(-3), 'keine', V.heinrich, ''],
+    ['f5', 'Grundsteuer', 'HBV', tag(40), 'vierteljährlich', V.martin, ''],
+    ['f6', 'Rauchmelder prüfen lassen', 'Haus', tag(6), 'jährlich', V.paul, ''],
+    ['f7', 'Heizungswartung', 'Haus', tag(30), 'jährlich', V.paul, ''],
+    ['f8', 'Rechenschaftsbericht AHV', 'AHV', tag(150), 'jährlich', V.thomas, ''],
+  ];
+  fristen.forEach(([id, titel, bereich, faellig, wiederholung, verantwortlich, kalenderId]) =>
+    neu('Fristen', { id, titel, bereich, faellig, wiederholung, verantwortlich, kalenderId, erledigtAm: '' }, -90));
+
+  /* ------------------------------------------------------------ Kalender */
+  const dt = (iso, std = 2) => {
+    const s = new Date(iso);
+    return { start: { dateTime: s.toISOString() }, end: { dateTime: new Date(s.getTime() + std * 3600_000).toISOString() } };
+  };
+  const ganz = (n, tage = 1) => ({ start: { date: tag(n) }, end: { date: tag(n + tage) } });
+  const vorstandskalender = [
+    ...sitzungen.map((s) => ({ id: s.kalenderId, summary: s.titel, location: s.ort, ...dt(s.beginn) })),
+    { id: 'ev-f1', summary: 'Frist: Gebäudeversicherung: Beitrag zahlen', ...ganz(18) },
+    { id: 'ev-f3', summary: 'Frist: Mitgliedermeldung an die Deutsche Sängerschaft', ...ganz(26) },
+    { id: 'ev-x1', summary: 'Treffen mit dem Architekten (Dachsanierung)', location: 'Haus', ...dt(um(15, 17, 0), 1.5) },
+  ].map((e) => ({ ...e, status: 'confirmed', htmlLink: '' }));
+  const verbindungskalender = [
+    { id: 'vk1', summary: 'Convent', location: 'Haus', ...dt(um(2, 19, 0)) },
+    { id: 'vk2', summary: 'Weihnachtskneipe', location: 'Haus, Kneipe', ...dt(um(4, 20, 0), 4) },
+    { id: 'vk3', summary: 'Fuxenstunde', location: 'Haus', ...dt(um(9, 18, 0), 1) },
+    { id: 'vk4', summary: 'Kneipe', location: 'Haus, Kneipe', ...dt(um(16, 20, 0), 4) },
+    { id: 'vk5', summary: 'Vortragsabend', location: 'Haus, Saal', ...dt(um(23, 19, 30)) },
+    { id: 'vk6', summary: 'Stiftungsfest', location: 'Braunschweig', ...ganz(60, 3) },
+  ].map((e) => ({ ...e, status: 'confirmed', htmlLink: '' }));
+
+  /* ------------------------------------------------------------ Adressverzeichnis (nur lesen) */
+  const rnd = zufall(4711);
+  const VORNAMEN = ['Alexander', 'Benedikt', 'Christian', 'Daniel', 'Erik', 'Florian', 'Georg', 'Hendrik', 'Ingo', 'Jan', 'Karl', 'Lukas', 'Matthias',
+    'Niklas', 'Oliver', 'Philipp', 'Robert', 'Sebastian', 'Tobias', 'Ulrich', 'Valentin', 'Wolfgang', 'Hans', 'Peter', 'Friedrich', 'Werner', 'Dieter',
+    'Bernd', 'Rainer', 'Jürgen', 'Konrad', 'Ludwig'];
+  const NACHNAMEN = ['Albrecht', 'Bergmann', 'Brandt', 'Dietrich', 'Engel', 'Falk', 'Förster', 'Graf', 'Hahn', 'Hartmann', 'Jäger', 'Kaiser', 'Keller',
+    'Krüger', 'Lange', 'Lorenz', 'Maurer', 'Neumann', 'Otto', 'Peters', 'Pohl', 'Reuter', 'Roth', 'Scholz', 'Seidel', 'Stein', 'Vogel', 'Walter', 'Weber',
+    'Winkler', 'Ziegler', 'Zimmermann'];
+  const ORTE = [['38106', 'Braunschweig'], ['38440', 'Wolfsburg'], ['30159', 'Hannover'], ['20095', 'Hamburg'], ['10115', 'Berlin'], ['80331', 'München'],
+    ['50667', 'Köln'], ['37073', 'Göttingen'], ['39104', 'Magdeburg'], ['31134', 'Hildesheim'], ['60311', 'Frankfurt am Main'], ['04109', 'Leipzig']];
+  const jahr = h.getFullYear();
+  const geb = (alter, inTagen) => {
+    const d = addDays(h, inTagen);
+    return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear() - alter}`;
+  };
+  const adressen = [['Nachname', 'Vorname', 'Titel', 'Status', 'Straße', 'PLZ', 'Ort', 'E-Mail', 'Telefon', 'Geburtsdatum', 'Rezeption']];
+  const statusPlan = [
+    ...Array(4).fill('Fux'), ...Array(8).fill('Aktiver Bursche'), ...Array(5).fill('Inaktiver Bursche'),
+    ...Array(26).fill('Alter Herr'), ...Array(2).fill('Ehrenmitglied'), 'Verkehrsgast',
+  ];
+  // feste Ereignisse, damit die Demo runde Geburtstage und Jubiläen zeigt
+  const fest = {
+    20: { geburt: geb(60, 12), rezeption: String(jahr - 40) },
+    21: { geburt: geb(75, 33), rezeption: String(jahr - 50) },
+    22: { geburt: geb(50, 64), rezeption: String(jahr - 25) },
+    23: { geburt: geb(80, 85), rezeption: String(jahr - 60) },
+    24: { rezeption: String(jahr - 50) },
+    25: { rezeption: String(jahr - 25) },
+    5: { geburt: geb(20, 40) },
+  };
+  statusPlan.forEach((status, i) => {
+    const vor = VORNAMEN[Math.floor(rnd() * VORNAMEN.length)];
+    const nach = NACHNAMEN[(i * 7 + Math.floor(rnd() * 5)) % NACHNAMEN.length];
+    const aktiv = ['Fux', 'Aktiver Bursche', 'Inaktiver Bursche'].includes(status);
+    const alter = aktiv ? 19 + Math.floor(rnd() * 7) : 28 + Math.floor(rnd() * 55);
+    const [plz, ort] = aktiv ? ORTE[0] : ORTE[Math.floor(rnd() * ORTE.length)];
+    const f = fest[i] || {};
+    const geburt = f.geburt || `${String(1 + Math.floor(rnd() * 28)).padStart(2, '0')}.${String(1 + Math.floor(rnd() * 12)).padStart(2, '0')}.${jahr - alter}`;
+    const rez = f.rezeption || String(jahr - Math.max(0, alter - 20 - Math.floor(rnd() * 3)));
+    const email = `${vor}.${nach}`.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
+    adressen.push([nach, vor, !aktiv && rnd() < 0.25 ? 'Dr.' : '', status, `${['Am Markt', 'Lindenweg', 'Bergstraße', 'Gartenstraße', 'Schulstraße'][i % 5]} ${1 + (i * 3) % 40}`,
+      plz, ort, `${email}@example.org`, `0${150 + (i % 30)} ${1000000 + i * 7919}`, geburt, rez]);
+  });
+
+  /* ------------------------------------------------------------ Finanzübersicht (nur Summen) */
+  const finanzen = {
+    _titel: 'Finanzübersicht (Demo)',
+    Stand: [
+      ['verband', 'stand', 'kontostand', 'einnahmenJahr', 'ausgabenJahr', 'offeneBeitraege', 'offenerBetrag'],
+      ['AHV', tag(-1), 18432.17, 12840, 9315.4, 7, 840],
+      ['HBV', tag(-1), 41208.55, 23400, 17950.8, 2, 300],
+    ],
+    Kategorien: [
+      ['verband', 'jahr', 'kategorie', 'einnahmen', 'ausgaben'],
+      ['AHV', jahr, 'Mitgliedsbeiträge', 11640, 0], ['AHV', jahr, 'Spenden', 1200, 0], ['AHV', jahr, 'Zuschuss Aktivitas', 0, 3000],
+      ['AHV', jahr, 'Stiftungsfest', 0, 2850], ['AHV', jahr, 'Beitrag Deutsche Sängerschaft', 0, 1980], ['AHV', jahr, 'Bundesbote (Druck und Porto)', 0, 800],
+      ['AHV', jahr, 'Verwaltung', 0, 685.4],
+      ['AHV', jahr - 1, 'Mitgliedsbeiträge', 11880, 0], ['AHV', jahr - 1, 'Spenden', 2450, 0], ['AHV', jahr - 1, 'Zuschuss Aktivitas', 0, 3000],
+      ['AHV', jahr - 1, 'Stiftungsfest', 0, 4120], ['AHV', jahr - 1, 'Beitrag Deutsche Sängerschaft', 0, 2010], ['AHV', jahr - 1, 'Bundesbote (Druck und Porto)', 0, 780],
+      ['HBV', jahr, 'Mieteinnahmen', 19800, 0], ['HBV', jahr, 'Umlagen', 3600, 0], ['HBV', jahr, 'Instandhaltung', 0, 7340.8], ['HBV', jahr, 'Energie', 0, 4810],
+      ['HBV', jahr, 'Versicherung', 0, 1650], ['HBV', jahr, 'Grundsteuer und Abgaben', 0, 1150], ['HBV', jahr, 'Zinsen und Tilgung', 0, 3000],
+      ['HBV', jahr - 1, 'Mieteinnahmen', 19200, 0], ['HBV', jahr - 1, 'Umlagen', 3500, 0], ['HBV', jahr - 1, 'Instandhaltung', 0, 12480],
+      ['HBV', jahr - 1, 'Energie', 0, 5120], ['HBV', jahr - 1, 'Versicherung', 0, 1610], ['HBV', jahr - 1, 'Zinsen und Tilgung', 0, 3000],
+    ],
+  };
+
+  /* ------------------------------------------------------------ Drive (nur lesen) */
+  const datei = (id, name, ordner, n, mimeType = 'application/pdf') => ({ id, name, mimeType, parents: [ordner], modifiedTime: zeitstempel(n), webViewLink: '' });
+  const dateien = [
+    datei('vertrag-1', 'Mietvertrag Zimmer 1 – Fink.pdf', 'demo-ordner-vertraege', -400),
+    datei('vertrag-2', 'Mietvertrag Zimmer 2 – Probe.pdf', 'demo-ordner-vertraege', -30),
+    datei('vertrag-3', 'Mietvertrag Zimmer 3 – Neu.pdf', 'demo-ordner-vertraege', -5),
+    datei('vertrag-4', 'Raumnutzung Saal – Familie Sommer.pdf', 'demo-ordner-vertraege', -12),
+    datei('vertrag-muster', 'Muster: Mietvertrag Zimmer.docx', 'demo-ordner-vertraege', -900, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+    datei('prot-1', `Protokoll Vorstandssitzung ${tag(-35)}`, 'demo-ordner-protokolle', -33, 'application/vnd.google-apps.document'),
+  ];
+
+  const personen = [
+    ...DEMO_VORSTAND.map(([k, name]) => ({ email: mail(k), name, photo: '' })),
+    { email: mail('chor'), name: 'Chor der Frankonia-Brunonia', photo: '' },
+  ];
+
+  const cfg = {
+    vorstandDaten: 'demo-vorstand-daten',
+    vorstandskalender: 'vorstand@demo',
+    verbindungskalender: 'verbindung@demo',
+    adressverzeichnis: 'demo-adressen',
+    adressenBlatt: '',
+    finanzuebersicht: 'demo-finanzen',
+    finanzen: { ahv: { kassenbuch: 'demo-kassenbuch-ahv' }, hbv: { kassenbuch: 'demo-kassenbuch-hbv' } },
+    ordner: { protokolle: 'demo-ordner-protokolle', vertraege: 'demo-ordner-vertraege' },
+    rollen: Object.fromEntries(DEMO_VORSTAND.map(([k, , amt]) => [mail(k), amt])),
+    admins: [V.carl],
+    vorstandGruppe: mail('vorstand'),
+    workspaceDomain: DOMAIN,
+  };
+
+  const daten = {
+    tabellen: {
+      'demo-vorstand-daten': { _titel: 'Vorstand-Daten (Demo)', ...blaetter },
+      'demo-adressen': { _titel: 'Adressverzeichnis (Demo)', Adressen: adressen },
+      'demo-finanzen': finanzen,
+    },
+    kalender: {
+      'vorstand@demo': { summary: 'Vorstand', accessRole: 'owner', items: vorstandskalender },
+      'verbindung@demo': { summary: 'Frankonia-Brunonia', accessRole: 'reader', items: verbindungskalender },
+    },
+    dateien,
+    personen,
+  };
+  return { cfg, daten, ich };
+}
+
+/** Demo-Backend: derselbe Code wie mit Google, nur über den Nachbau */
+export function erzeugeDemo(grundConfig = {}) {
+  const { cfg: demoCfg, daten, ich } = demoDaten();
+  const cfg = { ...grundConfig, ...demoCfg };
+  zieleSetzen(cfg);
+  const nachbau = googleNachbau(daten, { waechter: assertWriteAllowed });
+  const backend = new VorstandBackend({ anfrage: nachbau.anfrage, cfg, user: ich, modus: 'demo' });
+  return { backend, user: ich, cfg, nachbau };
+}

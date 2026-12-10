@@ -1,0 +1,283 @@
+"""
+Klicktest der Vorstands-App im Demo-Modus (Chrome über Playwright).
+
+    python tests/klicktest.py                  # alle Prüfungen, Bildschirmfotos nach tests/ausgabe/
+    python tests/klicktest.py --bilder /tmp/x  # Bildschirmfotos woandershin
+
+Prüft auf Handy, Tablet und Computer: jede Seite lädt ohne Fehlermeldung und ohne Konsolenfehler, nichts steht
+seitlich über (auch bei Schriftgröße „Sehr groß“), und die wichtigsten Abläufe funktionieren – Aufgabe anlegen
+und abhaken, Sitzung anlegen, Tagesordnung, Beschluss und Notizen, Protokoll, Frist und Termin, Vermietung,
+Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein einziger darf blockiert werden).
+
+Benötigt: pip install playwright; Chrome oder `playwright install chromium`.
+"""
+import argparse
+import contextlib
+import http.server
+import socketserver
+import sys
+import threading
+from datetime import date, timedelta
+from functools import partial
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+ROUTES = ['#/', '#/aufgaben', '#/aufgaben?filter=offen', '#/sitzungen', '#/sitzung/s3', '#/sitzung/s1/protokoll', '#/termine',
+          '#/mitglieder', '#/finanzen', '#/vermietungen', '#/mehr', '#/einstellungen', '#/ueber', '#/einrichtung']
+GERAETE = {
+    'handy': dict(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=2),
+    'tablet': dict(viewport={'width': 820, 'height': 1180}, is_mobile=True, has_touch=True, device_scale_factor=2),
+    'computer': dict(viewport={'width': 1366, 'height': 900}),
+}
+
+fehler = []
+ok = 0
+
+
+def pruefe(name, bedingung, info=''):
+    global ok
+    if bedingung:
+        ok += 1
+    else:
+        fehler.append(f'{name}{": " + info if info else ""}')
+        print('✗', name, info)
+
+
+class Leise(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
+                      '.js': 'text/javascript', '.mjs': 'text/javascript', '.webmanifest': 'application/manifest+json'}
+
+    def log_message(self, *a):
+        pass
+
+
+@contextlib.contextmanager
+def server():
+    handler = partial(Leise, directory=str(ROOT))
+    with socketserver.TCPServer(('127.0.0.1', 0), handler) as httpd:
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        try:
+            yield f'http://127.0.0.1:{httpd.server_address[1]}/'
+        finally:
+            httpd.shutdown()
+
+
+def neue_seite(browser, basis, geraet, schrift='normal', demo=True):
+    ctx = browser.new_context(locale='de-DE', timezone_id='Europe/Berlin', **GERAETE[geraet])
+    skript = f"localStorage.setItem('fbv.schrift', JSON.stringify('{schrift}'));"
+    if demo:
+        skript += "localStorage.setItem('fbv.mode', JSON.stringify('demo'));"
+    ctx.add_init_script(skript)
+    page = ctx.new_page()
+    meldungen = []
+    page.on('console', lambda m: meldungen.append(m.text) if m.type == 'error' else None)
+    page.on('pageerror', lambda e: meldungen.append(str(e)))
+    page.goto(basis + '?nosw#/')
+    page.wait_for_selector('.main .view', timeout=15000)
+    return ctx, page, meldungen
+
+
+def oeffnen(page, route):
+    page.evaluate('r => { location.hash = r; }', route)
+    page.wait_for_timeout(450)
+    page.wait_for_function("() => !document.querySelector('.view .skeleton')", timeout=8000)
+
+
+def ueberstand(page):
+    return page.evaluate("""() => {
+      const vw = document.documentElement.clientWidth;
+      const bad = [...document.querySelectorAll('.view *, .topbar *, .tabbar *')].filter((e) => {
+        if (e.closest('.chips, .topnav')) return false;
+        const b = e.getBoundingClientRect();
+        return b.width > 0 && b.height > 0 && (b.right > vw + 1 || b.left < -1);
+      });
+      return { breite: document.documentElement.scrollWidth, fenster: vw,
+        beispiele: bad.slice(0, 3).map((e) => e.tagName.toLowerCase() + '.' + String(e.className).split(' ')[0]) };
+    }""")
+
+
+def dialog_speichern(page):
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
+    page.wait_for_timeout(400)
+
+
+def seiten_pruefen(browser, basis, geraet, schrift, bilder):
+    ctx, page, meldungen = neue_seite(browser, basis, geraet, schrift)
+    for r in ROUTES:
+        oeffnen(page, r)
+        fehlerbox = page.locator('.view .notice-red').count()
+        pruefe(f'{geraet}/{schrift} {r} ohne Fehlermeldung', fehlerbox == 0, page.locator('.view .notice-red').first.inner_text() if fehlerbox else '')
+        u = ueberstand(page)
+        pruefe(f'{geraet}/{schrift} {r} nichts steht über', u['breite'] <= u['fenster'] + 1 and not u['beispiele'], str(u))
+        if bilder and schrift == 'normal':
+            name = r.strip('#/').replace('/', '-').replace('?', '-').replace('=', '-') or 'cockpit'
+            page.screenshot(path=str(bilder / f'{geraet}-{name}.png'), full_page=True)
+    nav = page.evaluate("() => ({ tab: getComputedStyle(document.querySelector('.tabbar')).display, top: getComputedStyle(document.querySelector('.topnav')).display })")
+    if geraet == 'computer':
+        pruefe('Computer: Navigation oben', nav['top'] != 'none' and nav['tab'] == 'none', str(nav))
+    else:
+        pruefe(f'{geraet}: Tab-Leiste unten', nav['tab'] != 'none', str(nav))
+    pruefe(f'{geraet}/{schrift} keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
+
+
+def ablaeufe(browser, basis, bilder):
+    ctx, page, meldungen = neue_seite(browser, basis, 'handy')
+    morgen = (date.today() + timedelta(days=1)).isoformat()
+
+    # Aufgabe anlegen und abhaken
+    oeffnen(page, '#/aufgaben?filter=meine')
+    vorher = page.locator('.task').count()
+    page.click('[data-action=neu]')
+    page.fill('.modal input[name=titel]', 'Klicktest: Getränke bestellen')
+    page.fill('.modal input[name=faellig]', morgen)
+    dialog_speichern(page)
+    pruefe('Aufgabe angelegt', page.locator('.task', has_text='Klicktest: Getränke bestellen').count() == 1)
+    pruefe('Liste um eins länger', page.locator('.task').count() == vorher + 1)
+    page.locator('.task', has_text='Klicktest: Getränke bestellen').locator('[data-erledigt]').click()
+    page.wait_for_timeout(700)
+    oeffnen(page, '#/aufgaben?filter=erledigt')
+    pruefe('Aufgabe abgehakt', page.locator('.task.done', has_text='Klicktest: Getränke bestellen').count() == 1)
+
+    # Pflichtfeld: leere Aufgabe wird nicht gespeichert
+    page.click('[data-action=neu]')
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_timeout(300)
+    pruefe('Pflichtfeld hält den Dialog offen', page.locator('.modal').count() == 1)
+    page.click('.modal-foot .btn-ghost')
+
+    # Neue Sitzung
+    oeffnen(page, '#/sitzungen')
+    page.click('[data-action=neu]')
+    page.fill('.modal input[name=datum]', (date.today() + timedelta(days=20)).isoformat())
+    page.fill('.modal input[name=zeit]', '19:30')
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_url('**#/sitzung/*', timeout=8000)
+    page.wait_for_selector('.view .hero-box h1')
+    pruefe('Sitzung angelegt, Detailseite offen', 'Vorstandssitzung' in page.inner_text('.view .hero-box h1'))
+
+    # Tagesordnung, Notizen, Beschluss in einer vorhandenen Sitzung
+    oeffnen(page, '#/sitzung/s3')
+    tops = page.locator('.top').count()
+    page.click('[data-action=top-neu]')
+    page.fill('.modal input[name=titel]', 'Klicktest: Getränkelager')
+    dialog_speichern(page)
+    pruefe('TOP hinzugefügt', page.locator('.top').count() == tops + 1)
+    erster = page.locator('.top').first
+    erster.locator('[data-top]').click()
+    page.fill('.modal textarea[name=notizen]', 'Notiz aus dem Klicktest')
+    page.fill('.modal textarea[name=ergebnis]', 'Ergebnis aus dem Klicktest')
+    dialog_speichern(page)
+    pruefe('Notizen gespeichert', 'Notiz aus dem Klicktest' in page.locator('.top').first.inner_text())
+    page.locator('.top').first.locator('[data-beschluss-neu]').click()
+    page.fill('.modal textarea[name=text]', 'Klicktest-Beschluss')
+    page.fill('.modal input[name=ja]', '5')
+    dialog_speichern(page)
+    pruefe('Beschluss festgehalten', page.locator('.beschluss', has_text='Klicktest-Beschluss').count() == 1)
+    titel = lambda: page.evaluate("() => [...document.querySelectorAll('.top h3')].map((h) => h.lastChild.textContent.trim())")
+    vorher_titel = titel()
+    page.locator('.top').last.locator('[data-hoch]').click()
+    page.wait_for_timeout(900)
+    nachher_titel = titel()
+    pruefe('TOP nach oben verschoben', nachher_titel[-2] == vorher_titel[-1] and nachher_titel[-1] == vorher_titel[-2], f'{vorher_titel} → {nachher_titel}')
+    page.click('[data-status="durchgeführt"]')
+    page.wait_for_timeout(700)
+    pruefe('Stand geändert', page.locator('[data-status="durchgeführt"][aria-pressed="true"]').count() == 1)
+
+    # Protokoll
+    oeffnen(page, '#/sitzung/s3/protokoll')
+    text = page.inner_text('.protokoll')
+    pruefe('Protokoll mit TOPs, Notizen und Beschluss', 'TOP 1' in text and 'Notiz aus dem Klicktest' in text and 'Klicktest-Beschluss' in text)
+    if bilder:
+        page.screenshot(path=str(bilder / 'handy-protokoll-nach-klicktest.png'), full_page=True)
+
+    # Frist anlegen und erledigen, Termin eintragen
+    oeffnen(page, '#/termine')
+    page.click('[data-action=frist-neu]')
+    page.fill('.modal input[name=titel]', 'Klicktest-Frist')
+    page.fill('.modal input[name=faellig]', morgen)
+    page.select_option('.modal select[name=wiederholung]', 'jährlich')
+    dialog_speichern(page)
+    zeile = page.locator('.frist', has_text='Klicktest-Frist')
+    pruefe('Frist angelegt', zeile.count() == 1)
+    zeile.locator('[data-erledigt-frist]').click()
+    page.wait_for_timeout(900)
+    pruefe('Wiederkehrende Frist rückt ein Jahr weiter', 'zuletzt erledigt' in page.locator('.frist', has_text='Klicktest-Frist').inner_text())
+    page.click('[data-action=termin-neu]')
+    page.fill('.modal input[name=titel]', 'Klicktest-Termin')
+    page.fill('.modal input[name=datum]', morgen)
+    page.fill('.modal input[name=von]', '18:00')
+    page.fill('.modal input[name=bis]', '20:00')
+    dialog_speichern(page)
+    pruefe('Termin im Vorstandskalender', page.locator('[data-termin]', has_text='Klicktest-Termin').count() == 1)
+    page.locator('[data-termin]', has_text='Klicktest-Termin').click()
+    page.check('.modal input[name=ganztags]')
+    dialog_speichern(page)
+    pruefe('Termin auf ganztägig umgestellt', 'ganztägig' in page.locator('[data-termin]', has_text='Klicktest-Termin').inner_text())
+
+    # Vermietung
+    oeffnen(page, '#/vermietungen')
+    page.click('[data-action=neu]')
+    page.select_option('.modal select[name=objekt]', 'Zimmer 4')
+    page.fill('.modal input[name=mieter]', 'Klicktest-Mieter')
+    page.fill('.modal input[name=von]', (date.today() - timedelta(days=2)).isoformat())
+    page.select_option('.modal select[name=status]', 'aktiv')
+    dialog_speichern(page)
+    pruefe('Vermietung angelegt und Zimmer belegt', 'Klicktest-Mieter' in page.locator('.room', has_text='Zimmer 4').inner_text())
+
+    # Einrichtung im Demo-Modus prüfen
+    oeffnen(page, '#/einrichtung')
+    page.click('[data-action=pruefen]')
+    page.wait_for_selector('[data-ergebnis] .notice', timeout=8000)
+    pruefe('Einrichtung: alles bereit', page.locator('[data-ergebnis] .notice-green').count() == 1, page.inner_text('[data-ergebnis]')[:300])
+
+    # Cockpit zeigt die neuen Daten
+    oeffnen(page, '#/')
+    pruefe('Cockpit zeigt Kennzahlen', page.locator('.kpi').count() >= 5)
+    blockiert = page.evaluate('() => window.fbApp.nachbau.blockiert')
+    pruefe('Wächter: keine einzige Anfrage blockiert', not blockiert, str(blockiert))
+    pruefe('keine Konsolenfehler in den Abläufen', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
+
+
+def anmeldeseite(browser, basis, bilder):
+    ctx, page, meldungen = neue_seite(browser, basis, 'handy', demo=False)
+    pruefe('Anmeldeseite: Hinweis ohne Client-ID', page.locator('.login .notice-gold').count() == 1)
+    if bilder:
+        page.screenshot(path=str(bilder / 'handy-anmeldung.png'), full_page=True)
+    page.click('[data-action=demo]')
+    page.wait_for_selector('.kpis', timeout=10000)
+    pruefe('Demo startet von der Anmeldeseite', page.locator('.demo-bar').count() == 1)
+    oeffnen(page, '#/einrichtung')
+    pruefe('keine Konsolenfehler auf der Anmeldeseite', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--bilder', default=str(ROOT / 'tests' / 'ausgabe'))
+    ap.add_argument('--chrome', default='/usr/bin/google-chrome')
+    args = ap.parse_args()
+    bilder = Path(args.bilder) if args.bilder else None
+    if bilder:
+        bilder.mkdir(parents=True, exist_ok=True)
+    with server() as basis, sync_playwright() as p:
+        start = {'executable_path': args.chrome} if Path(args.chrome).exists() else {}
+        browser = p.chromium.launch(args=['--no-sandbox'], **start)
+        for geraet in GERAETE:
+            seiten_pruefen(browser, basis, geraet, 'normal', bilder)
+        seiten_pruefen(browser, basis, 'handy', 'sehr-gross', bilder)
+        seiten_pruefen(browser, basis, 'tablet', 'sehr-gross', bilder)
+        ablaeufe(browser, basis, bilder)
+        anmeldeseite(browser, basis, bilder)
+        browser.close()
+    print(f'Klicktest: {ok} bestanden, {len(fehler)} fehlgeschlagen')
+    sys.exit(1 if fehler else 0)
+
+
+if __name__ == '__main__':
+    main()

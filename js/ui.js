@@ -186,10 +186,16 @@ export function describeError(err) {
   const reason = String(err?.reason || '');
   const msg = String(err?.message || err || 'Unbekannter Fehler');
   if (err?.code === 'write_blocked') {
-    return { title: 'Nicht erlaubt', text: 'Die App ändert nur deine eigenen Daten. Gemeinsame Daten werden in Google gepflegt.', kind: 'gold' };
+    return { title: 'Nicht erlaubt', text: 'Die Vorstands-App schreibt nur in die Vorstand-Daten und den Vorstandskalender. Alles andere wird in Google gepflegt.', kind: 'gold' };
   }
-  if (err?.code === 'not_invited') {
-    return { title: 'Nicht eingeladen', text: err.message, kind: 'gold' };
+  if (err?.code === 'konflikt') {
+    return { title: 'Inzwischen geändert', text: `${msg} Die Seite zeigt jetzt den neuen Stand – bitte die Änderung noch einmal machen.`, kind: 'gold' };
+  }
+  if (err?.code === 'kopfzeile') {
+    return { title: 'Tabelle passt nicht', text: `${msg} Die Admins können das in der Einrichtung prüfen.`, kind: 'red', setup: true };
+  }
+  if (err?.code === 'eingabe') {
+    return { title: 'Bitte prüfen', text: msg, kind: 'gold' };
   }
   if (err?.code === 'not_configured') {
     return { title: 'Noch nicht eingerichtet', text: msg, kind: 'gold', setup: true };
@@ -301,18 +307,14 @@ export function loadScript(src) {
   });
 }
 
-/** Bild verkleinern (für Uploads) */
-export async function resizeImage(file, maxSize = 1600, quality = 0.85) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-    const scale = Math.min(1, maxSize / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(img.naturalWidth * scale);
-    canvas.height = Math.round(img.naturalHeight * scale);
-    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-    return await new Promise((res) => canvas.toBlob(res, 'image/jpeg', quality));
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+/** Datei zum Herunterladen anbieten (z. B. config.js aus der Einrichtung) */
+export function downloadText(name, text, type = 'text/plain') {
+  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }

@@ -5,9 +5,9 @@ Thumbs.db
 *.log
 # persönliche, lokale Einstellungen von Claude Code (nicht ins Repository)
 .claude/settings.local.json
-# private Konfiguration der App (E43): liegt in Google Drive, nie ins Repository
+# private Konfiguration der App: liegt in der Ablage „Vorstand“ in Google Drive, nie ins Repository
+config_vorstand.json
 config_private.json
-config_private.js
-# Fotos einsortieren (E59): lokale Pfade und Kalender-Adresse, Arbeitsordner
-tools/fotos_einsortieren.lokal.json
 tmp/
+# Bildschirmfotos des Klicktests
+tests/ausgabe/

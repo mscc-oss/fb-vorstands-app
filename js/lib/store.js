@@ -1,6 +1,6 @@
 // Lokaler Zwischenspeicher: IndexedDB (große Daten) und localStorage (Kleinkram)
 
-const DB_NAME = 'fb-app';
+const DB_NAME = 'fb-vorstand';
 const STORE = 'kv';
 let dbPromise = null;
 const memory = new Map();

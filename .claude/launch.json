@@ -2,7 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "mitglieder-app",
+      "name": "vorstands-app",
       "runtimeExecutable": "python",
       "runtimeArgs": ["tools/serve.py", "8080"],
       "port": 8080
