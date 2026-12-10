@@ -1,5 +1,5 @@
-// Tabellen-Schicht der Vorstands-App (Entwurf, siehe docs/vorstand/LOESUNGSVORSCHLAG.md, Abschnitt 4)
-// ==================================================================================
+// Tabellen-Schicht der Vorstands-App (docs/ENTWICKLUNG.md, „Tabellen-Schicht“; Entscheidung V3)
+// =============================================================================
 // Behandelt die Blätter von „Vorstand-Daten“ wie Datensätze: lesen, anlegen, ändern, archivieren.
 //   • Jede Zeile hat eine feste `id`; gelöscht wird nie, nur archiviert.
 //   • Ändern mit optimistischer Sperre: Die Zeile wird vorher frisch gelesen. Hat jemand anderes
@@ -8,8 +8,8 @@
 //   • Geschrieben wird immer roh (RAW) und nur genau eine Zeile – genau das, was der Wächter zulässt.
 //   • Jede Änderung landet zusätzlich im Blatt „Verlauf“ (nur anhängen, nur geänderte Felder).
 // Anfragen gehen über `anfrage(method, url, body)` → JSON. In der App ist das `api()` aus
-// js/google/client.js, das jede ändernde Anfrage vorher durch den Wächter schickt;
-// in den Tests ein Nachbau der Sheets-API (tests/vorstand-sheets-nachbau.mjs).
+// js/google/client.js, das jede ändernde Anfrage vorher durch den Wächter schickt; in der Demo und in den
+// Tests der Google-Nachbau aus js/vorstand/nachbau.js, der ebenfalls jede Anfrage durch den Wächter schickt (V8).
 
 import { BLAETTER, VERWALTUNG, istBlatt, spaltenVon, zeileZuDatensatz, datensatzZuZeile } from './schema.js';
 
@@ -82,16 +82,20 @@ export class Tabelle {
     return `'${blatt}'!A${von}:${spalte(spaltenVon(blatt).length)}${bis ?? ''}`;
   }
 
-  /** Kopfzeile einmal je Blatt gegen das Schema prüfen – sonst landeten Werte in falschen Spalten */
-  async kopfPruefen(blatt) {
-    if (this.geprueft.has(blatt)) return;
+  /** Kopfzeile gegen das Schema prüfen – sonst landeten Werte in falschen Spalten */
+  kopfVergleichen(blatt, ist = []) {
     const soll = spaltenVon(blatt);
-    const r = await this.anfrage('GET', this.url(`'${blatt}'!1:1`));
-    const ist = r.values?.[0] || [];
-    if (soll.some((k, i) => ist[i] !== k)) {
-      throw new Error(`Blatt „${blatt}“: Die Kopfzeile passt nicht zum Schema (erwartet: ${soll.join(', ')}).`);
+    if (soll.some((k, i) => String(ist[i] ?? '').trim() !== k)) {
+      throw Object.assign(new Error(`Blatt „${blatt}“: Die Kopfzeile passt nicht zum Schema (erwartet: ${soll.join(', ')}).`), { code: 'kopfzeile', blatt });
     }
     this.geprueft.add(blatt);
+  }
+
+  /** Kopfzeile einmal je Blatt prüfen */
+  async kopfPruefen(blatt) {
+    if (this.geprueft.has(blatt)) return;
+    const r = await this.anfrage('GET', this.url(`'${blatt}'!1:1`));
+    this.kopfVergleichen(blatt, r.values?.[0]);
   }
 
   /** Alle Datensätze eines Blatts, archivierte nur auf Wunsch. `_zeile` ist ein Hinweis für schnelleres Ändern. */
@@ -101,6 +105,22 @@ export class Tabelle {
     return (r.values || [])
       .map((z, i) => ({ ...zeileZuDatensatz(blatt, z), _zeile: i + 2 }))
       .filter((d) => d.id && (mitArchiv || !d.archiviert));
+  }
+
+  /** Mehrere Blätter mit einer einzigen Anfrage (values:batchGet): { Blatt: [Datensätze] } */
+  async mehrere(blaetter, { mitArchiv = false } = {}) {
+    const bereiche = blaetter.map((b) => `'${b}'!A1:${spalte(spaltenVon(b).length)}`);
+    const q = bereiche.map((b) => `ranges=${encodeURIComponent(b)}`).join('&');
+    const r = await this.anfrage('GET', `${BASE}/${encodeURIComponent(this.tabellenId)}/values:batchGet?${q}`);
+    const out = {};
+    blaetter.forEach((blatt, i) => {
+      const werte = r.valueRanges?.[i]?.values || [];
+      this.kopfVergleichen(blatt, werte[0]);
+      out[blatt] = werte.slice(1)
+        .map((z, j) => ({ ...zeileZuDatensatz(blatt, z), _zeile: j + 2 }))
+        .filter((d) => d.id && (mitArchiv || !d.archiviert));
+    });
+    return out;
   }
 
   /** Neuen Datensatz anhängen; gibt ihn mit `id` und Stand (`geaendert`) zurück */

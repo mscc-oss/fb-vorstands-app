@@ -1,5 +1,5 @@
 """
-Lokaler Testserver für die Mitglieder-App.
+Lokaler Testserver für die Vorstands-App.
 
     python tools/serve.py          → http://localhost:8080
     python tools/serve.py 8090     → anderer Port
@@ -45,7 +45,7 @@ def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
     os.chdir(ROOT)
     server = http.server.ThreadingHTTPServer(("localhost", port), Handler)
-    print(f"Mitglieder-App läuft auf http://localhost:{port}/  (Strg+C beendet)", flush=True)
+    print(f"Vorstands-App läuft auf http://localhost:{port}/  (Strg+C beendet)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

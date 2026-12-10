@@ -1,0 +1,39 @@
+{
+  "_hinweis": "Vorlage für die private Konfiguration der Vorstands-App. Als config_vorstand.json in die geteilte Ablage „Vorstand“ legen – nie ins Repository – und ihre Drive-ID in config.js unter privateConfigId eintragen. Bequemer: in der App unter Einrichtung ausfüllen, prüfen und herunterladen. Alle <…> ersetzen; Schlüssel mit _ am Anfang sind Anmerkungen.",
+  "admins": ["sprecher@frankonia-brunonia.de"],
+  "rollen": {
+    "sprecher@frankonia-brunonia.de": "x – Sprecher",
+    "schriftwart@frankonia-brunonia.de": "xx – Schriftwart",
+    "kasse-aktivitas@frankonia-brunonia.de": "xxx – Kassenwart Aktivitas",
+    "ahv-vorsitz@frankonia-brunonia.de": "Vorsitz AHV",
+    "ahv-kasse@frankonia-brunonia.de": "Kassenwart AHV",
+    "hbv-vorsitz@frankonia-brunonia.de": "Vorsitz HBV",
+    "hbv-kasse@frankonia-brunonia.de": "Kassenwart HBV",
+    "hauswart@frankonia-brunonia.de": "Hauswart"
+  },
+  "vorstandGruppe": "vorstand@frankonia-brunonia.de",
+  "appUrl": "https://mscc-oss.github.io/fb-vorstands-app/",
+  "_schreiben": "Nur in diese beiden schreibt die App:",
+  "vorstandDaten": "<ID der Tabelle Vorstand-Daten>",
+  "vorstandskalender": "<Kalender-ID>@group.calendar.google.com",
+  "_lesen": "Alles Folgende liest die App nur:",
+  "verbindungskalender": "<Kalender-ID der Verbindung>@group.calendar.google.com",
+  "adressverzeichnis": "<ID des Adressverzeichnisses>",
+  "adressenBlatt": "",
+  "finanzuebersicht": "<ID der Tabelle Finanzübersicht>",
+  "finanzen": {
+    "ahv": { "kassenbuch": "<ID des Kassenbuchs AHV>" },
+    "hbv": { "kassenbuch": "<ID des Kassenbuchs HBV>" }
+  },
+  "ordner": {
+    "protokolle": "<ID des Ordners Protokolle>",
+    "vertraege": "<ID des Ordners Verträge>"
+  },
+  "objekte": ["Zimmer 1", "Zimmer 2", "Zimmer 3", "Zimmer 4", "Saal", "Kneipe", "Garten"],
+  "statusGruppen": {
+    "Aktivitas": ["Fux", "Aktiver Bursche", "Inaktiver Bursche"],
+    "Altherrenschaft": ["Alter Herr"],
+    "Ehrenmitglieder": ["Ehrenmitglied"],
+    "Verkehrsgäste": ["Verkehrsgast"]
+  }
+}

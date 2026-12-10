@@ -1,6 +1,6 @@
 // Gemeinsamer Zugriff auf die Google-APIs mit dem Zugangsschlüssel des Mitglieds
 import { getAccessToken, notifyUnauthorized } from '../auth.js';
-import { assertWriteAllowed } from './guard.js';
+import { assertWriteAllowed } from '../vorstand/waechter.js';
 
 export class ApiError extends Error {
   constructor(status, message, reason = '', details = null) {
@@ -50,7 +50,7 @@ export async function api(url, { method = 'GET', query, body, headers = {}, as =
     }
   }
   const full = withQuery(url, query);
-  // Schreibschutz: nur eigene Daten dürfen geändert werden (wirft vor dem Senden)
+  // Wächter: geschrieben wird nur in „Vorstand-Daten“ und den Vorstandskalender (wirft vor dem Senden)
   assertWriteAllowed(method.toUpperCase(), full, body);
   for (let attempt = 0; ; attempt++) {
     let res;

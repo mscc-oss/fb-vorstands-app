@@ -1,5 +1,5 @@
-// Wächter der Vorstands-App (Entwurf, siehe docs/vorstand/LOESUNGSVORSCHLAG.md, Abschnitt 5)
-// ====================================================================================
+// Wächter der Vorstands-App (docs/ENTWICKLUNG.md, „Wächter“; Entscheidung V4)
+// ======================================================================
 // Schreiben ist erlaubt – aber AUSSCHLIESSLICH in zwei Ziele:
 //   • Tabelle „Vorstand-Daten“: nur Blätter aus dem Schema, nur Werte, immer roh (RAW);
 //     neue Zeilen anhängen oder genau EINE Zeile ab Zeile 2 überschreiben; „Verlauf“ nur anhängen
@@ -20,12 +20,33 @@ export class WriteBlockedError extends Error {
 }
 
 let ziele = null; // { vorstandDaten, vorstandskalender }
+let einrichtung = 0; // > 0, solange die Einrichtung eine neue Tabelle anlegt
+
+/**
+ * Nur in der Einrichtung und nur auf ausdrücklichen Klick eines Admins: eine NEUE Tabelle anlegen
+ * („Vorstand-Daten“ mit allen Blättern und Kopfzeilen). Das ändert nichts Vorhandenes; alle anderen
+ * Regeln gelten unverändert weiter.
+ */
+export async function inEinrichtung(fn) {
+  einrichtung++;
+  try {
+    return await fn();
+  } finally {
+    einrichtung--;
+  }
+}
 
 /**
  * Aus der geprüften Konfiguration setzen. Wirft – die App startet dann nicht –, wenn ein Ziel fehlt
  * oder eine Nur-lesen-Ressource als Ziel eingetragen ist.
  */
 export function zieleSetzen(cfg) {
+  zielePruefen(cfg);
+  ziele = { vorstandDaten: cfg.vorstandDaten, vorstandskalender: cfg.vorstandskalender };
+}
+
+/** Nur prüfen, nichts setzen (Einrichtung): wirft wie zieleSetzen */
+export function zielePruefen(cfg) {
   const nurLesen = new Set(
     [
       cfg.adressverzeichnis,
@@ -40,7 +61,6 @@ export function zieleSetzen(cfg) {
   for (const id of [cfg.vorstandDaten, cfg.vorstandskalender]) {
     if (nurLesen.has(id)) throw new Error(`Konfiguration: ${id} ist nur lesbar und darf kein Schreibziel sein.`);
   }
-  ziele = { vorstandDaten: cfg.vorstandDaten, vorstandskalender: cfg.vorstandskalender };
 }
 
 /** „'Aufgaben'!A5:O5“ → { blatt, zeile } – nur für genau eine ganze Zeile ab Zeile 2, sonst null */
@@ -94,9 +114,10 @@ function kalenderErlaubt(method, path, body) {
 
 export function assertWriteAllowed(method, url, body) {
   if (method === 'GET' || method === 'HEAD') return;
-  if (!ziele) throw new WriteBlockedError('Konfiguration noch nicht geladen.');
   const u = new URL(url);
   const path = decodeURIComponent(u.pathname);
+  if (einrichtung > 0 && method === 'POST' && u.hostname === 'sheets.googleapis.com' && path === '/v4/spreadsheets') return;
+  if (!ziele) throw new WriteBlockedError('Konfiguration noch nicht geladen.');
 
   if (u.hostname === 'sheets.googleapis.com') {
     if (tabelleErlaubt(method, u, path, body)) return;

@@ -1,9 +1,11 @@
 // Ausführen: node tests/vorstand-tabelle.test.mjs
 // Tabellen-Schicht gegen den Nachbau der Sheets-API; jede Anfrage läuft durch den Wächter.
-import { zieleSetzen, WriteBlockedError } from '../js/vorstand/waechter.js';
+import { zieleSetzen, assertWriteAllowed, WriteBlockedError } from '../js/vorstand/waechter.js';
 import { Tabelle, KonfliktError, spalte } from '../js/vorstand/tabelle.js';
 import { BLAETTER, spaltenVon } from '../js/vorstand/schema.js';
-import { sheetsNachbau } from './vorstand-sheets-nachbau.mjs';
+import { googleNachbau } from '../js/vorstand/nachbau.js';
+
+const sheetsNachbau = (tabellen) => googleNachbau({ tabellen }, { waechter: assertWriteAllowed });
 
 let ok = 0;
 let fehler = 0;

@@ -2,7 +2,7 @@
 import { html } from '../html.js';
 import { local } from './store.js';
 
-const KEY = 'fb.schrift';
+const KEY = 'fbv.schrift';
 
 export const STUFEN = [
   { id: 'klein', label: 'Klein', vorschau: 14 },

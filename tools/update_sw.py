@@ -1,5 +1,5 @@
 """
-Aktualisiert die Liste der Offline-Dateien im Service Worker (sw.js)
+Aktualisiert die Liste der Offline-Dateien im Service Worker (sw.js) der Vorstands-App
 und setzt optional eine neue Versionskennung.
 
     python tools/update_sw.py                 # nur Dateiliste aktualisieren
@@ -15,10 +15,9 @@ INCLUDE = [
     "index.html", "manifest.webmanifest", "config.js",
     "css/*.css", "js/*.js", "js/**/*.js",
     "assets/*.webp", "assets/*.png", "assets/icons/*.png", "assets/fonts/*.woff2",
-    "vendor/page-flip/*.js", "vendor/qrcode/*.js",
 ]
 # große Dateien werden erst bei Bedarf geladen und dann zwischengespeichert
-EXCLUDE = re.compile(r"(^|/)(tests|tools|apps-script|docs)/|\.pdf$|assets/demo/")
+EXCLUDE = re.compile(r"(^|/)(tests|tools|apps-script|docs)/|\.pdf$")
 
 
 def files():
@@ -40,7 +39,7 @@ def main():
     entries = ["  './',"] + [f"  './{f}'," for f in files()]
     s = re.sub(r"const CORE = \[\n.*?\n\];", "const CORE = [\n" + "\n".join(entries) + "\n];", s, flags=re.S)
     if args.version:
-        s = re.sub(r"const VERSION = 'fb-app-[^']*';", f"const VERSION = 'fb-app-{args.version}';", s)
+        s = re.sub(r"const VERSION = 'fbv-[^']*';", f"const VERSION = 'fbv-{args.version}';", s)
     sw.write_text(s, encoding="utf-8")
     print(f"sw.js: {len(entries)} Dateien" + (f", Version {args.version}" if args.version else ""))
 

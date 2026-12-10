@@ -9,34 +9,25 @@ import { config, currentBaseUrl } from './config.js';
 import { local } from './lib/store.js';
 
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
-const TOKEN_KEY = 'fb.token';
-const USER_KEY = 'fb.user';
-const STATE_KEY = 'fb.oauthState';
-const SILENT_KEY = 'fb.silentTry';
+const TOKEN_KEY = 'fbv.token';
+const USER_KEY = 'fbv.user';
+const STATE_KEY = 'fbv.oauthState';
+const SILENT_KEY = 'fbv.silentTry';
 
 export const SCOPES = {
-  // Lesen: Kalender, Tabellen, Drive (drive.readonly gilt auch für Google Tabellen).
-  // Schreiben nur Eigenes: eigene Zu-/Absage (calendar.events, vom Schreibschutz auf den
-  // eigenen Kalender beschränkt) und Dateien, die die App selbst angelegt hat (drive.file).
+  // Vorstands-App (V4): lesen über drive.readonly (auch Tabellen), schreiben nur „Vorstand-Daten“ (spreadsheets)
+  // und den Vorstandskalender (calendar.events) – beides vom Wächter (js/vorstand/waechter.js) eng begrenzt.
+  // Kein drive.file und kein voller Drive-Zugriff: Die App legt in Drive nichts an.
   base: [
     'openid',
     'email',
     'profile',
-    'https://www.googleapis.com/auth/calendar.events',
     'https://www.googleapis.com/auth/drive.readonly',
-    'https://www.googleapis.com/auth/drive.file',
+    'https://www.googleapis.com/auth/spreadsheets',
+    'https://www.googleapis.com/auth/calendar.events',
   ],
-  workspace: [
-    'https://www.googleapis.com/auth/directory.readonly',
-    'https://www.googleapis.com/auth/chat.spaces.readonly',
-    'https://www.googleapis.com/auth/chat.messages',
-    // Direktnachrichten und Gruppen anlegen, Personen hinzufügen (E30) – der Schreibschutz lässt
-    // damit nur das Anlegen mit Personen und das Hinzufügen von Personen zu
-    'https://www.googleapis.com/auth/chat.spaces.create',
-    'https://www.googleapis.com/auth/chat.memberships',
-  ],
-  // nur für Admins in der Einrichtung: neuen Kalender anlegen und freigeben
-  setup: ['https://www.googleapis.com/auth/calendar'],
+  // Namen und Fotos aus dem Workspace-Verzeichnis
+  workspace: ['https://www.googleapis.com/auth/directory.readonly'],
 };
 
 export function defaultScopes() {

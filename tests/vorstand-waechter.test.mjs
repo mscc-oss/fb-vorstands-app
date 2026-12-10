@@ -1,5 +1,5 @@
 // Ausführen: node tests/vorstand-waechter.test.mjs
-// Regeln des Wächters, jeweils erlaubt und gesperrt (docs/vorstand/LOESUNGSVORSCHLAG.md, Abschnitt 5)
+// Regeln des Wächters, jeweils erlaubt und gesperrt (docs/ENTWICKLUNG.md, „Wächter“)
 import { zieleSetzen, assertWriteAllowed } from '../js/vorstand/waechter.js';
 import { datensatzZuZeile, zeileZuDatensatz, spaltenVon } from '../js/vorstand/schema.js';
 

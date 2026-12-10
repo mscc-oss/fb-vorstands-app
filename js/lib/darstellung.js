@@ -4,7 +4,7 @@
 import { html } from '../html.js';
 import { local } from './store.js';
 
-const KEY = 'fb.darstellung';
+const KEY = 'fbv.darstellung';
 const SYSTEM_DUNKEL = '(prefers-color-scheme: dark)';
 /** Farbe der Browser-Leiste (theme-color) je Darstellung – wie --bg in css/app.css */
 export const LEISTENFARBE = { hell: '#f3f3f3', dunkel: '#141414' };

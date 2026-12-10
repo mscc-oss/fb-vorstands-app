@@ -1,4 +1,4 @@
-// Datenmodell der Tabelle „Vorstand-Daten“ (verbindliche Fassung, siehe docs/vorstand/LOESUNGSVORSCHLAG.md, Abschnitt 4)
+// Datenmodell der Tabelle „Vorstand-Daten“ (verbindliche Fassung; beschrieben in docs/ENTWICKLUNG.md, „Datenmodell“)
 // Jedes Blatt beginnt mit den Verwaltungsspalten; Zeile 1 enthält die Spaltennamen.
 // Gelöscht wird nie, nur archiviert.
 
@@ -33,7 +33,7 @@ export const BLAETTER = {
   Fristen: {
     spalten: ['titel', 'bereich', 'faellig', 'wiederholung', 'verantwortlich', 'kalenderId', 'erledigtAm'],
     pflicht: ['titel', 'faellig'],
-    werte: { bereich: BEREICHE, wiederholung: ['keine', 'monatlich', 'halbjährlich', 'jährlich'] },
+    werte: { bereich: BEREICHE, wiederholung: ['keine', 'monatlich', 'vierteljährlich', 'halbjährlich', 'jährlich'] },
   },
   // Änderungsprotokoll: schreibt nur die Tabellen-Schicht selbst, und nur durch Anhängen
   Verlauf: {
