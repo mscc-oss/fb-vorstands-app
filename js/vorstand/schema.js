@@ -1,0 +1,74 @@
+// Datenmodell der Tabelle „Vorstand-Daten“ (verbindliche Fassung, siehe docs/vorstand/LOESUNGSVORSCHLAG.md, Abschnitt 4)
+// Jedes Blatt beginnt mit den Verwaltungsspalten; Zeile 1 enthält die Spaltennamen.
+// Gelöscht wird nie, nur archiviert.
+
+export const VERWALTUNG = ['id', 'erstellt', 'erstelltVon', 'geaendert', 'geaendertVon', 'archiviert'];
+
+export const BEREICHE = ['Aktivitas', 'AHV', 'HBV', 'Haus', 'Allgemein'];
+
+export const BLAETTER = {
+  Aufgaben: {
+    spalten: ['titel', 'beschreibung', 'verantwortlich', 'bereich', 'faellig', 'status', 'prioritaet', 'sitzungId', 'topId'],
+    pflicht: ['titel'],
+    werte: { status: ['offen', 'in Arbeit', 'erledigt'], prioritaet: ['niedrig', 'normal', 'hoch'], bereich: BEREICHE },
+  },
+  Sitzungen: {
+    spalten: ['titel', 'art', 'beginn', 'ort', 'kalenderId', 'protokollId', 'status', 'anwesend'],
+    pflicht: ['titel', 'beginn'],
+    werte: { art: ['Vorstand', 'AHV', 'HBV', 'Konvent'], status: ['geplant', 'eingeladen', 'durchgeführt', 'protokolliert'] },
+  },
+  Tagesordnung: {
+    spalten: ['sitzungId', 'nr', 'titel', 'eingereichtVon', 'dauerMin', 'beschreibung', 'notizen', 'ergebnis'],
+    pflicht: ['sitzungId', 'titel'],
+  },
+  Beschluesse: {
+    spalten: ['sitzungId', 'topId', 'text', 'ja', 'nein', 'enthaltung', 'angenommen'],
+    pflicht: ['sitzungId', 'text'],
+  },
+  Vermietungen: {
+    spalten: ['objekt', 'art', 'mieter', 'kontakt', 'von', 'bis', 'miete', 'kaution', 'kautionZurueck', 'vertragId', 'status', 'bemerkung'],
+    pflicht: ['objekt', 'von'],
+    werte: { art: ['Zimmer', 'Veranstaltung'], status: ['Anfrage', 'zugesagt', 'aktiv', 'beendet'] },
+  },
+  Fristen: {
+    spalten: ['titel', 'bereich', 'faellig', 'wiederholung', 'verantwortlich', 'kalenderId', 'erledigtAm'],
+    pflicht: ['titel', 'faellig'],
+    werte: { bereich: BEREICHE, wiederholung: ['keine', 'monatlich', 'halbjährlich', 'jährlich'] },
+  },
+  // Änderungsprotokoll: schreibt nur die Tabellen-Schicht selbst, und nur durch Anhängen
+  Verlauf: {
+    spalten: ['wann', 'wer', 'blatt', 'datensatz', 'aktion', 'vorher', 'nachher'],
+    nurAnhaengen: true,
+    ohneVerwaltung: true,
+  },
+};
+
+/** Ist das ein Blatt aus dem Schema? */
+export function istBlatt(blatt) {
+  return Object.prototype.hasOwnProperty.call(BLAETTER, blatt);
+}
+
+/** Alle Spalten eines Blatts in der Reihenfolge der Tabelle */
+export function spaltenVon(blatt) {
+  if (!istBlatt(blatt)) throw new Error(`Unbekanntes Blatt: ${blatt}`);
+  const b = BLAETTER[blatt];
+  return b.ohneVerwaltung ? [...b.spalten] : [...VERWALTUNG, ...b.spalten];
+}
+
+/** Zeile (Array) → Datensatz (Objekt) */
+export function zeileZuDatensatz(blatt, zeile = []) {
+  return Object.fromEntries(spaltenVon(blatt).map((k, i) => [k, zeile[i] ?? '']));
+}
+
+/** Datensatz → Zeile; prüft Pflichtfelder und feste Wertelisten */
+export function datensatzZuZeile(blatt, d) {
+  const spalten = spaltenVon(blatt);
+  const { pflicht = [], werte = {} } = BLAETTER[blatt];
+  for (const k of pflicht) {
+    if (String(d[k] ?? '').trim() === '') throw new Error(`${blatt}: „${k}“ fehlt.`);
+  }
+  for (const [k, erlaubt] of Object.entries(werte)) {
+    if (d[k] && !erlaubt.includes(d[k])) throw new Error(`${blatt}.${k}: „${d[k]}“ ist nicht erlaubt.`);
+  }
+  return spalten.map((k) => String(d[k] ?? ''));
+}
