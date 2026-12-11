@@ -137,6 +137,11 @@ export function datumAusListe(v, { richtung = 'vor', tag = heute() } = {}) {
 
 const betrag = (v) => (text(v) === '' ? '' : String(zahl(v)));
 
+/** Index der Kopfzeile (die erste Zeile mit einer Spalte „Zimmer“ o. ä.) oder -1 */
+export function zimmerKopf(werte) {
+  return (werte || []).findIndex((z) => (z || []).some((v) => feldVon(v) === 'zimmer'));
+}
+
 /**
  * Bisherige Zimmerliste (Werte eines Blatts, Kopfzeile mit einer Spalte „Zimmer“) → Datensätze für das Blatt „Zimmer“.
  * Liefert { zimmer: [{ …felder, _hinweise, _quelle }], spalten: { feld: Spaltenname }, unbekannt: [Spaltennamen], hinweise }.
@@ -145,7 +150,7 @@ const betrag = (v) => (text(v) === '' ? '' : String(zahl(v)));
  */
 export function zimmerAusTabelle(werte, { tag = heute() } = {}) {
   const zeilen = (werte || []).map((z) => z || []);
-  const kopfNr = zeilen.findIndex((z) => z.some((v) => feldVon(v) === 'zimmer'));
+  const kopfNr = zimmerKopf(zeilen);
   if (kopfNr < 0) throw fehler('In diesem Blatt gibt es keine Spalte „Zimmer“ – ist das die richtige Tabelle und das richtige Blatt?');
   const kopf = zeilen[kopfNr];
   const spalten = {};

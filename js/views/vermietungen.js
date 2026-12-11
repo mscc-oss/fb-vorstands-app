@@ -79,9 +79,9 @@ function uebernahmeDialog(app, { alle }) {
     <p class="small" style="margin-top:0">Die App liest eure bisherige Zimmerliste aus Google Tabellen – nur lesen – und legt jedes Zimmer einmal an.
       Zimmer, die es hier schon gibt, werden übersprungen. Danach pflegt ihr die Zimmer nur noch in der App; die alte Tabelle könnt ihr archivieren.</p>
     <form class="dialog-form" data-form="quelle" novalidate>
-      ${eingabe('quelle', 'Bisherige Tabelle (Adresse oder ID)', { wert: app.mode === 'demo' ? 'demo-zimmerliste' : '', pflicht: true,
-        platzhalter: 'https://docs.google.com/spreadsheets/d/…' })}
-      ${eingabe('blatt', 'Blatt', { hint: 'leer = das erste Blatt' })}
+      ${eingabe('quelle', 'Bisherige Zimmerliste (Adresse oder ID)', { wert: app.mode === 'demo' ? 'demo-zimmerliste' : '', pflicht: true,
+        platzhalter: 'https://docs.google.com/spreadsheets/d/…', hint: 'die Tabelle, in der ihr die Zimmer bisher führt – nicht „Vorstand-Daten“' })}
+      ${eingabe('blatt', 'Blatt', { hint: 'leer = die App sucht das Blatt mit der Spalte „Zimmer“' })}
     </form>
     <div data-vorschau></div>`;
   const knopf = () => modal.el.closest('.modal').querySelector('.modal-foot .btn-primary');

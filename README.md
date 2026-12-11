@@ -71,7 +71,7 @@ python3 tests/klicktest.py                       # die ganze App im Browser (Pla
 
 ## Technik in Kürze
 
-Progressive Web App ohne Build-Schritt und ohne eigenen Server · Google Sheets, Calendar, Drive (nur lesen) und People API · OAuth 2.0 · Schreibschutz im Code · ein Backend für Google und Demo, die Demo läuft gegen einen Nachbau der Google-APIs mit demselben Wächter · offline lesbar (Service Worker) · Schriften lokal (DSGVO) · automatische Tests: 232 Prüfungen mit Node, 189 im Klicktest. Entstanden aus der Mitglieder-App der Frankonia-Brunonia.
+Progressive Web App ohne Build-Schritt und ohne eigenen Server · Google Sheets, Calendar, Drive (nur lesen) und People API · OAuth 2.0 · Schreibschutz im Code · ein Backend für Google und Demo, die Demo läuft gegen einen Nachbau der Google-APIs mit demselben Wächter · offline lesbar (Service Worker) · Schriften lokal (DSGVO) · automatische Tests: 237 Prüfungen mit Node, 190 im Klicktest. Entstanden aus der Mitglieder-App der Frankonia-Brunonia.
 
 ## Lizenzen
 

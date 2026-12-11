@@ -118,7 +118,7 @@ Getestet in `tests/vorstand-waechter.test.mjs` (jede Regel erlaubt und gesperrt)
 | `fristAnlegen(d, { kalender })`, `fristAendern`, `fristErledigt`, `fristArchivieren` | Fristen, auf Wunsch als ganztägiger Termin; wiederkehrende rücken weiter |
 | `mitglieder()` | Personen aus dem Adressverzeichnis (`null`, wenn keines eingetragen ist) |
 | `finanzen()` | Finanzübersicht (`null` ohne Eintrag) |
-| `zimmerQuelle(id, blatt)`, `zimmerUebernehmen(liste)` | bisherige Zimmerliste lesen (nur lesen, Datumswerte als Seriennummer) und einmal übernehmen; vorhandene Zimmer werden übersprungen (V12) |
+| `zimmerQuelle(id, blatt)`, `zimmerUebernehmen(liste)` | bisherige Zimmerliste lesen (nur lesen, Datumswerte als Seriennummer; ohne Blattangabe das erste Blatt mit einer Spalte „Zimmer“; „Vorstand-Daten“ selbst wird abgelehnt) und einmal übernehmen; vorhandene Zimmer werden übersprungen (V12) |
 | `dateien(art)` | Dateien im Ordner `protokolle` oder `vertraege` (nur lesen) |
 | `verzeichnis()`, `personen()` | Workspace-Verzeichnis; der Vorstand mit Namen, Fotos und Ämtern |
 
@@ -154,9 +154,9 @@ Das Skript liest Datum, Betrag (eine Spalte mit Vorzeichen oder zwei Spalten Ein
 | `node tests/vorstand-tabelle.test.mjs` | Tabellen-Schicht gegen den Nachbau: anlegen, ändern, Konflikt, Archiv, Verlauf, Formeln bleiben Text, Kopfzeile, fehlendes Blatt (Lesen läuft weiter, Schreiben meldet es klar), Sortieren in Google, Nur-lesen-Tabelle unverändert, 0 Verstöße | 30 |
 | `node tests/vorstand-logik.test.mjs` | Datum, Fälligkeiten, Wiederholungen, Sortierung, Beträge, Zählungen, Geburtstage, Jubiläen, Finanzübersicht und Adressverzeichnis lesen | 34 |
 | `node tests/vorstand-zimmer.test.mjs` | Zimmer: Stand, Kennzahlen, Warmmiete, Mieterwechsel; Übernahme mit den Spaltennamen der echten Liste (erfundene Werte): „FREI“, Gästezimmer, Seriennummern, Daten ohne Jahr, abweichende Warmmiete, unbekannte Spalten, Doppeltes | 42 |
-| `node tests/vorstand-backend.test.mjs` | Backend gegen den Nachbau: alle Blätter mit einer Anfrage, beide Kalender, Sitzung und Frist mit Termin (wandert mit, wird mit gelöscht, Rücknahme bei Fehler), wiederkehrende Fristen, ganztägig ↔ Uhrzeit, Mitglieder, Finanzen, Verträge; Zimmer übernehmen (nur lesen, nichts doppelt); kein Weg am Wächter vorbei; Prüfung der privaten Konfiguration | 43 |
+| `node tests/vorstand-backend.test.mjs` | Backend gegen den Nachbau: alle Blätter mit einer Anfrage, beide Kalender, Sitzung und Frist mit Termin (wandert mit, wird mit gelöscht, Rücknahme bei Fehler), wiederkehrende Fristen, ganztägig ↔ Uhrzeit, Mitglieder, Finanzen, Verträge; Zimmer übernehmen (nur lesen, nichts doppelt, richtiges Blatt gefunden, „Vorstand-Daten“ abgelehnt, klare Meldungen); kein Weg am Wächter vorbei; Prüfung der privaten Konfiguration | 48 |
 | `node tests/finanzuebersicht.test.mjs` | `Finanzuebersicht.gs` mit nachgebauten Tabellen: Summen, keine Namen, anderer Verband bleibt, zweiter Lauf verdoppelt nichts | 8 |
-| `python3 tests/klicktest.py` | die ganze App im Browser (Handy, Tablet, Computer, „Sehr groß“): Seiten, Abläufe (Aufgabe, Sitzung, TOP, Beschluss, Protokoll, Frist, Termin, Zimmer anlegen, Nachmieter zieht ein, Filter, Übernahme samt zweitem Lauf; Blatt fehlt → Hinweis → Einrichtung ergänzt), alter Zwischenspeicher wird verworfen, kein seitlicher Überstand, 0 blockierte Anfragen; Hinweis zum Zugangsschlüssel in der Einrichtung | 189 |
+| `python3 tests/klicktest.py` | die ganze App im Browser (Handy, Tablet, Computer, „Sehr groß“): Seiten, Abläufe (Aufgabe, Sitzung, TOP, Beschluss, Protokoll, Frist, Termin, Zimmer anlegen, Nachmieter zieht ein, Filter, Übernahme samt zweitem Lauf und abgelehnter „Vorstand-Daten“; Blatt fehlt → Hinweis → Einrichtung ergänzt), alter Zwischenspeicher wird verworfen, kein seitlicher Überstand, 0 blockierte Anfragen; Hinweis zum Zugangsschlüssel in der Einrichtung | 190 |
 
 Der Klicktest braucht Python mit Playwright und Chrome (`--chrome PFAD`, Standard `/usr/bin/google-chrome`); Bildschirmfotos landen in `tests/ausgabe/` (nicht im Repository).
 
