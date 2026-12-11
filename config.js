@@ -13,7 +13,7 @@ window.FB_CONFIG = {
 
   // Eigene OAuth-Client-ID der Vorstands-App (Google Cloud Console, Typ „Webanwendung“, Zielgruppe „Intern“).
   // Leer = Anmeldung noch nicht eingerichtet; die Demo läuft trotzdem.
-  googleClientId: '',
+  googleClientId: '180105573225-itbj42f9shvqoi2qnkf6k2oe3gom8tgq.apps.googleusercontent.com',
 
   // Domain des Google Workspace: nur Konten dieser Domain können sich anmelden
   workspaceDomain: 'frankonia-brunonia.de',
