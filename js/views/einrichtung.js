@@ -194,9 +194,11 @@ export default async function einrichtung(ctx) {
       <div class="steps">
         <section class="card step${isGoogleConfigured() ? ' done' : ''}">
           <h3>Google-Anmeldung</h3>
-          <p>Die Vorstands-App braucht eine eigene OAuth-Client-ID (Google Cloud Console → „APIs und Dienste“ → „Anmeldedaten“, Typ „Webanwendung“, Zielgruppe „Intern“).
-            Als autorisierten JavaScript-Ursprung und Weiterleitungs-URI eintragen:</p>
-          <p><code>${currentBaseUrl()}</code></p>
+          <p>Die Vorstands-App braucht eine eigene OAuth-Client-ID (Google Cloud Console → „Google Auth Platform“ → „Clients“, Typ „Webanwendung“, Zielgruppe „Intern“), angelegt mit dem Admin-Konto der Verbindung. Dort eintragen:</p>
+          <dl class="facts">
+            <div><dt>Autorisierte JavaScript-Quelle</dt><dd><code data-quelle>${location.origin}</code></dd></div>
+            <div><dt>Autorisierte Weiterleitungs-URI</dt><dd><code data-weiterleitung>${currentBaseUrl()}</code></dd></div>
+          </dl>
           <form class="row wrap" data-form="client" style="align-items:flex-end">
             <div class="grow">${eingabe('googleClientId', 'Client-ID', { wert: config.googleClientId || '', platzhalter: '…apps.googleusercontent.com' })}</div>
             <button class="btn btn-primary" type="submit" style="margin-bottom:.875rem">Auf diesem Gerät übernehmen</button>

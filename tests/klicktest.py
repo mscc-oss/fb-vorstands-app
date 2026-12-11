@@ -247,6 +247,12 @@ def ablaeufe(browser, basis, bilder):
 def anmeldeseite(browser, basis, bilder):
     ctx, page, meldungen = neue_seite(browser, basis, 'handy', demo=False)
     pruefe('Anmeldeseite: Hinweis ohne Client-ID', page.locator('.login .notice-gold').count() == 1)
+    oeffnen(page, '#/einrichtung')
+    quelle = page.inner_text('[data-quelle]').strip()
+    weiter = page.inner_text('[data-weiterleitung]').strip()
+    pruefe('Einrichtung ohne Anmeldung: JavaScript-Quelle ohne Pfad', quelle == basis.rstrip('/'), quelle)
+    pruefe('Einrichtung ohne Anmeldung: Weiterleitungs-URI mit Schrägstrich', weiter == basis, weiter)
+    oeffnen(page, '#/')
     if bilder:
         page.screenshot(path=str(bilder / 'handy-anmeldung.png'), full_page=True)
     page.click('[data-action=demo]')

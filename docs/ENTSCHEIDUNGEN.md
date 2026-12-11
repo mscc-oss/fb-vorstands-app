@@ -14,6 +14,8 @@ Jede grundlegende Entscheidung steht hier als Eintrag mit Kontext, Entscheidung 
 
 **Folgen:** Die Mitglieder-App bleibt unverändert und behält ihre schmalen Rechte. Verbesserungen am gemeinsamen Unterbau werden von Hand übertragen. Push für Aufgaben und Fristen ist später denkbar (eigene Entscheidung nötig).
 
+Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt es bewusst nicht: Beide Apps fordern `include_granted_scopes` an, mit einem gemeinsamen Schlüssel kämen in jedes Token die Rechte beider Apps (die Mitglieder-App bekäme bei Vorstandsmitgliedern `spreadsheets`, die Vorstands-App die Drive- und Chat-Rechte der Mitglieder-App). Außerdem zeigte Google beim Zustimmen den Namen der Mitglieder-App, und Admin-Konsole und Widerruf könnten die beiden nicht trennen. Der eigene Schlüssel liegt in einem eigenen Cloud-Projekt der Organisation, angelegt mit dem Admin-Konto ([EINRICHTUNG.md](EINRICHTUNG.md), Abschnitt 4).
+
 ## V2 · Die Daten gehören dem Verein, nicht dem Amtsinhaber
 
 **Kontext:** In der Mitglieder-App liegen eigene Dateien im Drive des jeweiligen Mitglieds. Für Vorstandsunterlagen wäre das falsch: Beim Amtswechsel gingen sie verloren.
