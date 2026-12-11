@@ -12,16 +12,24 @@
 import { Tabelle } from '../vorstand/tabelle.js';
 import { adressenAusZeilen, adressBlatt } from '../vorstand/adressen.js';
 import { finanzenAusZeilen } from '../vorstand/finanzen.js';
-import { naechsteFaelligkeit, alsDatum, alsIso, heute } from '../vorstand/logik.js';
+import { naechsteFaelligkeit, alsDatum, alsIso, heute, topsVon } from '../vorstand/logik.js';
 import { ohneHilfsfelder, zimmerKopf } from '../vorstand/zimmer.js';
 import { istBlatt } from '../vorstand/schema.js';
 import { norm } from '../lib/text.js';
 import { isoDate, addDays } from '../lib/dates.js';
+import {
+  TEILE, TEIL_NAMEN, abschnittAnfragen, ersetzenAnfragen, bereicheReparieren, bereicheVon, bereichePruefen, grenzenReparieren,
+  dokEnde, dokLeer, letzterAbsatzLeer, ueberschriftBei, kopfText, tagesordnungText, anwesendText, ergebnisseText,
+} from '../vorstand/protokolldok.js';
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 const CAL = 'https://www.googleapis.com/calendar/v3';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
 const PEOPLE = 'https://people.googleapis.com/v1';
+const DOCS = 'https://docs.googleapis.com/v1/documents';
+// Vom Protokoll-Dokument nur, was die App braucht: Text mit Positionen, Absatzformat, benannte Bereiche (V16)
+const DOK_FELDER = 'documentId,title,revisionId,namedRanges,body/content(startIndex,endIndex,sectionBreak,table/rows,'
+  + 'paragraph(elements(startIndex,endIndex,textRun/content),paragraphStyle(namedStyleType,headingId),bullet/listId))';
 const enc = encodeURIComponent;
 
 /** Die Blätter, die die Ansichten brauchen – mit einer Anfrage geladen */
@@ -234,14 +242,26 @@ export class VorstandBackend {
    */
   async sitzungMitTagesordnung(felder, tops = []) {
     const sitzung = await this.sitzungAnlegen(felder);
+    let liste;
     try {
-      const liste = await this.anlegenMehrere('Tagesordnung',
+      liste = await this.anlegenMehrere('Tagesordnung',
         tops.map((t, i) => ({ ...t, sitzungId: sitzung.id, nr: String(i + 1), eingereichtVon: t.eingereichtVon || this.user.email })));
-      return { sitzung, tops: liste };
     } catch (e) {
       await this.sitzungArchivieren(sitzung).catch(() => {});
       throw e;
     }
+    // Abschnitt im Protokoll-Dokument (V16): scheitert er, bleibt die Sitzung – die App bietet das Anlegen später an
+    let s = sitzung;
+    let dokFehler = null;
+    if (this.cfg.protokollDoc) {
+      try {
+        s = await this.protokollAbschnittAnlegen(sitzung, liste);
+      } catch (e) {
+        dokFehler = e;
+        console.warn('Abschnitt im Protokoll-Dokument nicht angelegt', e);
+      }
+    }
+    return { sitzung: s, tops: liste, dokFehler };
   }
 
   /**
@@ -252,7 +272,7 @@ export class VorstandBackend {
    * Versuch nach einem Fehler nichts doppelt anlegt.
    * @param {{ aendern?: object[], neueTops?: object[], neueBeschluesse?: object[], neueAufgaben?: object[] }} plan
    */
-  async protokollSpeichern(sitzung, plan, { nachSchritt = () => {} } = {}) {
+  async protokollSpeichern(sitzung, plan, { nachSchritt = () => {}, personen = [] } = {}) {
     const aus = { geaendert: [], tops: [], beschluesse: [], aufgaben: [] };
     if (plan.aendern?.length) {
       aus.geaendert = await this.aendernMehrere(plan.aendern);
@@ -276,7 +296,190 @@ export class VorstandBackend {
         ({ status: 'offen', prioritaet: 'normal', bereich: 'Allgemein', ...a, sitzungId: sitzung.id, topId: topId(top) })));
       nachSchritt('aufgaben', aus.aufgaben);
     }
+    // Protokoll-Dokument (V16): Anwesend, Ergebnisse, Beschlüsse und Aufgaben in den Abschnitt der Sitzung –
+    // mit dem frischen Stand aller Blätter; scheitert das, ist in der App trotzdem alles gespeichert
+    if (this.cfg.protokollDoc) {
+      try {
+        await this.dokReihe(async () => {
+          const d = await this.daten();
+          const s = d.Sitzungen.find((x) => x.id === sitzung.id) || sitzung;
+          await this.protokollAbschnittAktualisieren(s, { tagesordnung: d.Tagesordnung, beschluesse: d.Beschluesse, aufgaben: d.Aufgaben, personen });
+        });
+      } catch (e) {
+        aus.dokFehler = e;
+        console.warn('Protokoll-Dokument nicht aktualisiert', e);
+      }
+    }
     return aus;
+  }
+
+  /* ---------------------------------------------------------------- Protokoll-Dokument (V16) */
+
+  /** Das fortlaufende Protokoll-Dokument (erster Reiter) – nur die nötigen Felder; lehnt Google die Auswahl ab, alles */
+  async dokument() {
+    const url = `${DOCS}/${enc(this.cfg.protokollDoc)}`;
+    if (this.dokOhneAuswahl) return this.anfrage('GET', url);
+    try {
+      // Vorschläge im Text mitzählen – nur dann passen die Positionen zu documents.batchUpdate
+      return await this.anfrage('GET', `${url}${query({ fields: DOK_FELDER, suggestionsViewMode: 'SUGGESTIONS_INLINE' })}`);
+    } catch (e) {
+      if (e?.status !== 400 || !/field/i.test(String(e.message))) throw e;
+      this.dokOhneAuswahl = true;
+      return this.anfrage('GET', url);
+    }
+  }
+
+  /** Liegt der Abschnitt der Sitzung in einem früheren Protokoll-Dokument? Dann bleibt er dort, wie er ist. */
+  anderesDokument(s) {
+    const doc = String(s?.protokollId || '').split('#')[0];
+    return !!doc && doc !== this.cfg.protokollDoc;
+  }
+
+  /** batchUpdate auf dem Stand, auf dem die Anfragen beruhen – hat jemand dazwischen geschrieben, lehnt Google ab */
+  dokumentAendern(requests, revisionId) {
+    if (!requests?.length) return Promise.resolve(null);
+    return this.anfrage('POST', `${DOCS}/${enc(this.cfg.protokollDoc)}:batchUpdate`,
+      { requests, writeControl: { requiredRevisionId: revisionId } });
+  }
+
+  /** Änderungen am Dokument von diesem Gerät nacheinander – sonst könnte eine ältere Fassung eine neuere überholen */
+  dokReihe(fn) {
+    const p = (this._dokReihe || Promise.resolve()).then(fn, fn);
+    this._dokReihe = p.catch(() => {});
+    return p;
+  }
+
+  /**
+   * Nach Änderungen an der Tagesordnung (Punkt eingereicht, geändert, verschoben, entfernt): die Tagesordnung im
+   * Abschnitt der Sitzung nachziehen – nur, wenn es den Abschnitt schon gibt. Liest die Daten frisch.
+   */
+  tagesordnungNachziehen(sitzungId) {
+    if (!this.cfg.protokollDoc || !sitzungId) return Promise.resolve(null);
+    return this.dokReihe(async () => {
+      const d = await this.daten();
+      const s = d.Sitzungen.find((x) => x.id === sitzungId);
+      if (!s?.protokollId) return null;
+      return this.protokollAbschnittAktualisieren(s, { tagesordnung: d.Tagesordnung }, { teile: ['tagesordnung'], anlegen: false });
+    });
+  }
+
+  /**
+   * fn(dok) mit frischem Stand (beim ersten Mal ggf. dem schon geladenen). Verlangt fn es (`nochmal`), gleich noch
+   * einmal; schreibt gerade jemand im Dokument (Google lehnt die Revision ab), nach einer kurzen, wachsenden Pause –
+   * wer mitschreibt, macht irgendwann eine. Höchstens fünf Versuche.
+   */
+  async mitDokument(fn, geladen = null, { pause = 250 } = {}) {
+    for (let versuch = 0; ; versuch++) {
+      const dok = versuch === 0 && geladen ? geladen : await this.dokument();
+      try {
+        return await fn(dok);
+      } catch (e) {
+        const besetzt = e?.status === 400 && /revision/i.test(String(e.message));
+        if (versuch >= 4 || !(e?.nochmal || besetzt)) throw e;
+        if (besetzt && pause) await new Promise((r) => { setTimeout(r, pause * 2 ** versuch); });
+      }
+    }
+  }
+
+  /**
+   * Abschnitt einer Sitzung unten im Protokoll-Dokument anlegen – nur einmal je Sitzung. Danach steht der Link zum
+   * Abschnitt in der Sitzung (`protokollId` = „<Dokument>#heading=h.…“). Gibt die Sitzung mit neuem Stand zurück.
+   */
+  protokollAbschnittAnlegen(sitzung, tops = []) {
+    return this.dokReihe(() => this.abschnittAnlegen(sitzung, tops));
+  }
+
+  async abschnittAnlegen(sitzung, tops = []) {
+    if (!this.cfg.protokollDoc || this.anderesDokument(sitzung)) return sitzung;
+    let vorher = null;
+    let rev = '';
+    const kopfStart = await this.mitDokument(async (dok) => {
+      // Gibt es schon einen Teil des Abschnitts (auch wenn jemand die Überschrift gelöscht hat), kein zweiter
+      const da = bereicheVon(dok, sitzung.id);
+      if (Object.keys(da).length) return da.kopf?.start ?? null;
+      const { requests, kopfStart: start } = abschnittAnfragen({
+        sitzung, tops, ende: dokEnde(dok), leer: letzterAbsatzLeer(dok), einleitung: dokLeer(dok),
+      });
+      rev = (await this.dokumentAendern(requests, dok.revisionId))?.writeControl?.requiredRevisionId || '';
+      vorher = dok;
+      return start;
+    });
+    let dok = await this.dokument();
+    // Hat Google einen Bereich davor bis in den neuen Abschnitt verlängert? Dann zurücksetzen – aber nur, wenn
+    // seitdem niemand sonst geschrieben hat (sonst stimmen die alten Positionen nicht mehr).
+    if (vorher && rev && dok.revisionId === rev) {
+      const reparatur = grenzenReparieren(vorher, dok);
+      if (reparatur.length) {
+        await this.dokumentAendern(reparatur, dok.revisionId);
+        dok = await this.dokument();
+      }
+    }
+    if (kopfStart === null && sitzung.protokollId) return sitzung;
+    const hid = kopfStart === null ? '' : ueberschriftBei(dok, kopfStart);
+    const protokollId = `${this.cfg.protokollDoc}${hid ? `#heading=${hid}` : ''}`;
+    if (sitzung.protokollId === protokollId) return sitzung;
+    return this.aendern('Sitzungen', sitzung.id, { protokollId }, { stand: sitzung.geaendert, zeile: sitzung._zeile });
+  }
+
+  /**
+   * Die Bereiche der App im Abschnitt neu füllen: Überschrift, Tagesordnung, Anwesend, Ergebnisse/Beschlüsse/Aufgaben.
+   * Die Notizen dazwischen schreiben Menschen; die bleiben unberührt. Fehlt der Abschnitt, legt die App ihn an (`anlegen`).
+   */
+  async protokollAbschnittAktualisieren(sitzung, { tagesordnung = [], beschluesse = [], aufgaben = [], personen = [] } = {},
+    { teile = TEILE, anlegen = true } = {}) {
+    if (!this.cfg.protokollDoc || this.anderesDokument(sitzung)) return sitzung;
+    let s = sitzung;
+    let dok = await this.dokument();
+    if (!Object.keys(bereicheVon(dok, s.id)).length) {
+      if (!anlegen) return s;
+      s = await this.abschnittAnlegen(s, topsVon(tagesordnung, s.id));
+      dok = null;
+    }
+    const alle = {
+      kopf: () => kopfText(s),
+      tagesordnung: () => tagesordnungText(topsVon(tagesordnung, s.id)),
+      anwesend: () => anwesendText(s, personen),
+      ergebnisse: () => ergebnisseText({ sitzung: s, tagesordnung, beschluesse, aufgaben, personen }),
+    };
+    const texte = Object.fromEntries(teile.map((t) => [t, alle[t]()]));
+    // Vor dem Überschreiben prüfen: Fremde Zeilen am Rand eines Bereichs kommen erst aus dem Bereich heraus – in einer
+    // eigenen Anfrage (der Wächter lässt einen Bereich nicht in derselben Anfrage setzen und überschreiben), danach
+    // geht es mit dem neuen Stand weiter. Teile mit Fremdem mittendrin bleiben, wie sie sind (`fremd`).
+    let fremd = [];
+    const ersetzt = await this.mitDokument(async (d) => {
+      const p = bereichePruefen(d, s.id, teile);
+      fremd = p.fremd;
+      if (p.kuerzen.length) {
+        await this.dokumentAendern(p.kuerzen, d.revisionId);
+        throw Object.assign(new Error('Die Bereiche der App im Protokoll-Dokument ließen sich nicht sauber abgrenzen – bitte dort prüfen.'), { nochmal: true });
+      }
+      const { requests, nachher } = ersetzenAnfragen(s.id, p.bereiche, Object.fromEntries(Object.entries(texte).filter(([t]) => p.bereiche[t])));
+      const antwort = await this.dokumentAendern(requests, d.revisionId);
+      return { nachher, rev: antwort?.writeControl?.requiredRevisionId };
+    }, dok);
+    // Nachkontrolle: Decken die Bereiche genau den neuen Text ab? (Google beschreibt das Ersetzen nicht genau.)
+    // Hat inzwischen jemand im Dokument geschrieben, stimmen die erwarteten Positionen nicht mehr – dann nicht anfassen.
+    dok = await this.dokument();
+    if (!ersetzt.rev || dok.revisionId === ersetzt.rev) await this.dokumentAendern(bereicheReparieren(dok, s.id, ersetzt.nachher), dok.revisionId);
+    s = await this.linkPruefen(s, dok, ersetzt.nachher.kopf?.start ?? bereicheVon(dok, s.id).kopf?.start);
+    if (fremd.length) {
+      throw Object.assign(new Error(`Im Protokoll-Dokument steht bei ${fremd.map((t) => `„${TEIL_NAMEN[t]}“`).join(', ')} Text, der nicht von der App stammt.`),
+        { code: 'dokFremd', teile: fremd });
+    }
+    return s;
+  }
+
+  /** Führt der Link der Sitzung noch zur Überschrift ihres Abschnitts? Sonst den neuen eintragen (Fehler nur melden). */
+  async linkPruefen(s, dok, kopfStart) {
+    const hid = Number.isInteger(kopfStart) ? ueberschriftBei(dok, kopfStart) : '';
+    const protokollId = `${this.cfg.protokollDoc}#heading=${hid}`;
+    if (!hid || s.protokollId === protokollId) return s;
+    try {
+      return await this.aendern('Sitzungen', s.id, { protokollId }, { stand: s.geaendert, zeile: s._zeile });
+    } catch (e) {
+      console.warn('Link zum Abschnitt nicht angepasst', e);
+      return s;
+    }
   }
 
   async sitzungAendern(s, felder) {
@@ -285,6 +488,10 @@ export class VorstandBackend {
     if (s.kalenderId && kalender.length) {
       await this.terminAendern(s.kalenderId, { titel: neu.titel, beginn: neu.beginn, ort: neu.ort })
         .catch((e) => console.warn('Termin der Sitzung nicht angepasst', e));
+    }
+    if (this.cfg.protokollDoc && neu.protokollId && kalender.length) {
+      await this.dokReihe(() => this.protokollAbschnittAktualisieren(neu, {}, { teile: ['kopf'], anlegen: false }))
+        .catch((e) => console.warn('Überschrift im Protokoll-Dokument nicht angepasst', e));
     }
     return neu;
   }

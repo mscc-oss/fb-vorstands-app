@@ -6,8 +6,8 @@ Klicktest der Vorstands-App im Demo-Modus (Chrome über Playwright).
 
 Prüft auf Handy, Tablet und Computer: jede Seite lädt ohne Fehlermeldung und ohne Konsolenfehler, nichts steht
 seitlich über (auch bei Schriftgröße „Sehr groß“), und die wichtigsten Abläufe funktionieren – Aufgabe anlegen
-und abhaken, Sitzung anlegen, Tagesordnung, Beschluss und Notizen, Protokoll, Frist und Termin, Zimmer und Übernahme,
-Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein einziger darf blockiert werden).
+und abhaken, Sitzung anlegen, Tagesordnung, Ergebnis und Beschluss, Protokoll und Protokoll-Dokument, Frist und Termin,
+Zimmer und Übernahme, Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein einziger darf blockiert werden).
 
 Benötigt: pip install playwright; Chrome oder `playwright install chromium`.
 """
@@ -116,6 +116,23 @@ def verwerfen(page):
     page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
 
 
+def dok_vorschau(page, nur_hier=True):
+    """Demo: Vorschau des Protokoll-Dokuments öffnen, Text lesen (nur der Abschnitt der Sitzung), schließen"""
+    page.click('.view [data-action=dok-vorschau]')
+    page.wait_for_selector('.modal .dok-vorschau')
+    text = page.evaluate("""(nurHier) => {
+      const box = document.querySelector('.modal .dok-vorschau');
+      const h = box.querySelector('[data-hier]');
+      if (!nurHier || !h) return box.innerText;
+      const out = [];
+      for (let e = h; e; e = e.nextElementSibling) { if (e !== h && e.tagName === 'H2') break; out.push(e.textContent); }
+      return out.join('\\n');
+    }""", nur_hier)
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
+    return text
+
+
 def seiten_pruefen(browser, basis, geraet, schrift, bilder):
     ctx, page, meldungen = neue_seite(browser, basis, geraet, schrift)
     for r in ROUTES:
@@ -215,6 +232,12 @@ def ablaeufe(browser, basis, bilder):
     pruefe('Sitzung samt Tagesordnung angelegt', 'Vorstandssitzung' in page.inner_text('.view .hero-box h1') and len(titel_neu) == len(tops_text)
            and 'Klicktest: Kassenbericht' in titel_neu and '15 Min.' in page.locator('.top', has_text='Klicktest: Kassenbericht').inner_text(), str(titel_neu))
 
+    # Protokoll-Dokument (V16): Die neue Sitzung hat gleich ihren Abschnitt – in der Demo als Vorschau
+    pruefe('Neue Sitzung: Abschnitt im Protokoll-Dokument', page.locator('.view [data-action=dok-vorschau]').count() == 1)
+    abschnitt = dok_vorschau(page)
+    pruefe('Protokoll-Dokument: neuer Abschnitt mit Tagesordnung und Platz für Notizen', 'Klicktest: Kassenbericht (15 Min.)' in abschnitt
+           and 'Notizen' in abschnitt and 'Anwesend: –' in abschnitt, abschnitt[:400])
+
     # Punkt einreichen ohne Dialog (V15): tippen, Enter – und gleich den nächsten
     oeffnen(page, '#/sitzung/s3')
     tops = page.locator('.top').count()
@@ -225,15 +248,16 @@ def ablaeufe(browser, basis, bilder):
     pruefe('Punkt eingereicht, Feld bleibt bereit', page.evaluate("() => document.activeElement?.name") == 'punkt'
            and '10 Min.' in page.locator('.top', has_text='Klicktest: Getränkelager').inner_text())
 
-    # Protokoll in einem Fenster (V15): Anwesenheit, Notizen, Ergebnis, Beschluss, Aufgabe, weiterer Punkt
-    page.locator('.top').first.locator('[data-fokus=notizen]').click()
+    # Protokoll in einem Fenster (V15): Anwesenheit, Ergebnis, Beschluss, Aufgabe, weiterer Punkt – Notizen im Dokument (V16)
+    page.locator('.top').first.locator('[data-fokus=ergebnis]').click()
     page.wait_for_selector('.modal .pf')
     page.wait_for_timeout(150)
-    pruefe('Protokoll-Fenster: Fokus gleich in den Notizen des Punkts', page.evaluate("() => document.activeElement?.dataset?.f") == 'notizen'
+    pruefe('Protokoll-Fenster: Fokus gleich im Ergebnis des Punkts', page.evaluate("() => document.activeElement?.dataset?.f") == 'ergebnis'
            and page.evaluate("() => !!document.activeElement.closest('[data-t=\"0\"]')"))
-    page.keyboard.type('Notiz aus dem Klicktest')
+    pruefe('Protokoll-Fenster: keine Notizen je Punkt, dafür der Weg ins Protokoll-Dokument', page.locator('.modal [data-f=notizen]').count() == 0
+           and page.locator('.modal [data-bereich=notizen] [data-action=dok-vorschau]').count() == 1)
+    page.keyboard.type('Ergebnis aus dem Klicktest')
     t0 = page.locator('.modal [data-t="0"]')
-    t0.locator('[data-f=ergebnis]').fill('Ergebnis aus dem Klicktest')
     t0.locator('[data-b="0"] [data-f=text]').fill('Klicktest-Beschluss')
     t0.locator('[data-b="0"] [data-f=ja]').fill('5')
     t0.locator('[data-b="0"] [data-f=nein]').fill('1')
@@ -246,26 +270,32 @@ def ablaeufe(browser, basis, bilder):
     page.locator('.modal .pf-top.leer > .pf-titel [data-f=titel]').fill('Klicktest: spontaner Punkt')
     dialog_speichern(page)
     erster_text = page.locator('.top').first.inner_text()
-    pruefe('Protokoll gespeichert: Notizen, Ergebnis, Beschluss, Aufgabe', all(x in erster_text for x in
-           ['Notiz aus dem Klicktest', 'Ergebnis aus dem Klicktest', 'Klicktest-Beschluss', '5 ja · 1 nein', 'Klicktest-Aufgabe aus dem Protokoll']), erster_text[:400])
+    pruefe('Protokoll gespeichert: Ergebnis, Beschluss, Aufgabe', all(x in erster_text for x in
+           ['Ergebnis aus dem Klicktest', 'Klicktest-Beschluss', '5 ja · 1 nein', 'Klicktest-Aufgabe aus dem Protokoll']), erster_text[:400])
     pruefe('Protokoll gespeichert: weiterer Punkt und Anwesenheit', page.locator('.top', has_text='Klicktest: spontaner Punkt').count() == 1
            and '2 Personen' in page.inner_text('.view .card.stack'))
+    abschnitt = dok_vorschau(page)
+    pruefe('Protokoll-Dokument: Anwesende, Ergebnis, Beschluss und Aufgabe eingetragen', 'Anwesend: –' not in abschnitt and all(x in abschnitt for x in [
+        'Ergebnis: Ergebnis aus dem Klicktest', 'Beschluss: Klicktest-Beschluss (angenommen; 5 ja, 1 nein, 0 Enthaltungen)',
+        'Aufgabe: Klicktest-Aufgabe aus dem Protokoll']), abschnitt[-600:])
+    pruefe('Protokoll-Dokument: eingereichter und weiterer Punkt in der Tagesordnung', 'Klicktest: Getränkelager (10 Min.)' in abschnitt
+           and 'Klicktest: spontaner Punkt' in abschnitt, abschnitt[:600])
 
     # Entwurf: Fenster ohne Speichern schließen – beim nächsten Öffnen ist alles wieder da
     page.click('[data-action=protokoll]')
     page.wait_for_selector('.modal .pf')
-    page.locator('.modal [data-t="1"] [data-f=notizen]').fill('Entwurf aus dem Klicktest')
+    page.locator('.modal [data-t="1"] [data-f=ergebnis]').fill('Entwurf aus dem Klicktest')
     page.keyboard.press('Escape')  # wie „Später“: schließt und behält den Entwurf
     page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
     page.click('[data-action=protokoll]')
     page.wait_for_selector('.modal .pf')
-    pruefe('Entwurf wiederhergestellt', page.input_value('.modal [data-t="1"] [data-f=notizen]') == 'Entwurf aus dem Klicktest'
+    pruefe('Entwurf wiederhergestellt', page.input_value('.modal [data-t="1"] [data-f=ergebnis]') == 'Entwurf aus dem Klicktest'
            and 'Entwurf wiederhergestellt' in page.inner_text('.modal [data-oben]'))
     page.click('.modal [data-action=entwurf-verwerfen]')
     page.locator('.modal-backdrop').last.locator('.modal-foot .btn-danger').click()
     page.wait_for_timeout(200)
     pruefe('Entwurf verworfen: wieder der gespeicherte Stand', page.locator('.modal').count() == 1
-           and page.input_value('.modal [data-t="1"] [data-f=notizen]') == '' and page.locator('.modal [data-oben] .notice').count() == 0)
+           and page.input_value('.modal [data-t="1"] [data-f=ergebnis]') == '' and page.locator('.modal [data-oben] .notice').count() == 0)
     page.locator('.modal-foot .btn-ghost', has_text='Später').click()
     page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
     titel = lambda: page.evaluate("() => [...document.querySelectorAll('.top h3')].map((h) => h.lastChild.textContent.trim())")
@@ -281,10 +311,25 @@ def ablaeufe(browser, basis, bilder):
     # Protokoll
     oeffnen(page, '#/sitzung/s3/protokoll')
     text = page.inner_text('.protokoll')
-    pruefe('Protokoll mit TOPs, Notizen, Beschluss, Aufgabe und weiterem Punkt', 'TOP 1' in text and 'Notiz aus dem Klicktest' in text
-           and 'Klicktest-Beschluss' in text and 'Klicktest-Aufgabe aus dem Protokoll' in text and 'spontaner Punkt' in text)
+    pruefe('Protokoll mit TOPs, Ergebnis, Beschluss, Aufgabe, weiterem Punkt und Weg zu den Notizen', 'TOP 1' in text and 'Ergebnis aus dem Klicktest' in text
+           and 'Klicktest-Beschluss' in text and 'Klicktest-Aufgabe aus dem Protokoll' in text and 'spontaner Punkt' in text and 'im Protokoll-Dokument' in text)
     if bilder:
         page.screenshot(path=str(bilder / 'handy-protokoll-nach-klicktest.png'), full_page=True)
+
+    # Sitzung aus der Zeit vor dem Protokoll-Dokument: Abschnitt mit einem Klick (V16)
+    oeffnen(page, '#/sitzung/s4')
+    page.click('.view [data-action=abschnitt-anlegen]')
+    page.wait_for_selector('.view [data-action=dok-vorschau]', timeout=8000)
+    abschnitt = dok_vorschau(page)
+    pruefe('Abschnitt nachträglich angelegt: Überschrift und Tagesordnung', 'Mitgliederversammlung Hausbauverein' in abschnitt
+           and '1. Jahresabschluss und Bericht der Kassenprüfer (30 Min.)' in abschnitt, abschnitt[:300])
+    if bilder:
+        page.click('.view [data-action=dok-vorschau]')
+        page.wait_for_selector('.modal .dok-vorschau [data-hier]')
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(bilder / 'handy-protokoll-dokument.png'))
+        page.click('.modal-foot .btn-primary')
+        page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
 
     # Frist anlegen und erledigen, Termin eintragen
     oeffnen(page, '#/termine')
@@ -364,6 +409,11 @@ def ablaeufe(browser, basis, bilder):
     page.click('[data-action=pruefen]')
     page.wait_for_selector('[data-ergebnis] .notice', timeout=8000)
     pruefe('Einrichtung: alles bereit', page.locator('[data-ergebnis] .notice-green').count() == 1, page.inner_text('[data-ergebnis]')[:300])
+    pruefe('Einrichtung: Protokoll-Dokument geprüft', page.locator('[data-ergebnis] li.res-ok', has_text='Protokoll-Dokument').count() == 1)
+    page.click('[data-action=dok-anlegen]')
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_selector('[data-neu-dok] .notice-green', timeout=8000)
+    pruefe('Einrichtung: Protokoll-Dokument neu angelegt, ID eingetragen', page.input_value('input[name=protokollDoc]').startswith('dok'))
 
     # Ältere „Vorstand-Daten“ ohne Blatt „Zimmer“ (V13): App läuft weiter, Hinweis, Einrichtung ergänzt das Blatt
     page.evaluate("() => { delete window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten'].Zimmer; }")

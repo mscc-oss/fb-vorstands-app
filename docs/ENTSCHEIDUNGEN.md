@@ -37,7 +37,7 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 
 **Folgen:** Einige tausend Zeilen je Blatt sind kein Problem. Neue Spalten nur hinten anfügen; in vorhandenen Tabellen ergänzt die Einrichtung die Kopfzeile mit einem Klick (V13), sonst meldet die App „Tabelle passt nicht“. Spalten rechts neben dem Schema liest und schreibt die App nicht.
 
-## V4 · Schreiben ja – aber nur in zwei Ziele
+## V4 · Schreiben ja – aber nur in zwei Ziele (ergänzt durch V16: Protokoll-Dokument als drittes Ziel)
 
 **Kontext:** Für Aufgaben und Sitzungen muss die App schreiben. Google kennt keinen Scope „nur diese eine Tabelle“, und `drive.file` reicht nicht, weil mehrere Konten in dieselbe Tabelle schreiben (es gilt nur für Dateien, die das jeweilige Konto mit der App angelegt hat).
 
@@ -49,13 +49,15 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 
 **Folgen:** Kassenwarte und Schriftwart können ihre Tabellen bei Google weiter selbst bearbeiten – aus der App heraus nicht. Jede neue Schreibfunktion braucht eine enge Regel und Tests (erlaubt und gesperrt) in `tests/vorstand-waechter.test.mjs`. Die strenge CSP aus der Mitglieder-App bleibt, damit kein fremder Code mit diesen Rechten läuft.
 
-## V5 · Notizen gehören zur Sitzung, das Protokoll entsteht daraus
+## V5 · Notizen gehören zur Sitzung, das Protokoll entsteht daraus (Notizen je Punkt: ersetzt durch V16)
 
 **Kontext:** Ein Google-Dokument direkt aus der App anzulegen hieße, in Drive zu schreiben – das schließt V4 aus (in vorhandene Ordner der Ablage ginge es nur mit vollem Drive-Zugriff oder dem Google Picker; beides hat schon die Mitglieder-App verworfen, E46).
 
 **Entscheidung:** Notizen, Ergebnisse und Beschlüsse werden je TOP in „Vorstand-Daten“ festgehalten. Die App zeigt daraus das **Protokoll als Druckansicht** (`#/sitzung/<id>/protokoll`: drucken, als PDF sichern, als Text kopieren, „protokolliert“ setzen). Ein Google-Dokument kann später ein optionales Skript `Protokoll.gs` im Konto eines Verantwortlichen anlegen (noch nicht gebaut; die Spalte `protokollId` ist dafür vorgesehen). Verträge legt der Hauswart wie gewohnt in Drive ab; die App verlinkt sie nur.
 
 **Folgen:** Kein Drive-Schreibrecht nötig. Wer ein Dokument im Ordner „Protokolle“ braucht, speichert die Druckansicht als PDF und lädt sie hoch – bis `Protokoll.gs` existiert.
+
+*Seit V16:* Die Notizen schreibt der Vorstand gemeinsam in ein fortlaufendes Google-Dokument; die App setzt dort je Sitzung einen Abschnitt und trägt Ergebnisse, Beschlüsse und Aufgaben ein. `protokollId` enthält jetzt den Link zu diesem Abschnitt, `Protokoll.gs` entfällt. Druckansicht, Ergebnisse und Beschlüsse je Punkt bleiben.
 
 ## V6 · Finanzen nur lesen – und nur Summen
 
@@ -155,3 +157,23 @@ Bei der Übernahme gilt: Ohne Blattangabe sucht die App das erste Blatt mit eine
 - **Konflikte ohne Datenverlust.** Hat beim Speichern des Protokolls jemand anderes etwas geändert, holt das Fenster den neuen Stand, übernimmt ihn für alles, was man selbst nicht angefasst hat, und speichert gleich noch einmal. Nur wenn dasselbe Feld auf beiden Seiten geändert wurde, bleibt das Fenster offen und nennt die Stellen; ein zweites Speichern übernimmt dann die eigene Fassung. Die Stand-Prüfung je Zeile (V3) bleibt.
 
 **Folgen:** Neue Funktionen folgen derselben Regel (AGENTS.md, Regel 11): Was zusammengehört, steht in einem Fenster; keine Klicks für das, was die App vorschlagen kann; Rückfragen nur, wo etwas verloren ginge oder gelöscht wird. Die Einzeldialoge für Beschlüsse und Anwesenheit entfallen; einen einzelnen Punkt bearbeitet man über seinen Titel (Titel, Beschreibung, Dauer), eine einzelne Aufgabe wie bisher über ihre Zeile. Geprüft in `tests/vorstand-tabelle.test.mjs` (Sammel-Schreiben, Konflikt, Zeilenhinweis), `tests/vorstand-logik.test.mjs` (Tagesordnung aus Text, Standardpunkte, offene Punkte, Vorschlag), `tests/vorstand-backend.test.mjs` (Sitzung mit Tagesordnung samt Rücknahme, Protokoll in Schritten, Konflikt) und im Klicktest (alle drei Fenster, Schnelleingabe, Entwurf, Rückfrage, 375 px „Sehr groß“).
+
+## V16 · Ein fortlaufendes Protokoll-Dokument: Notizen gemeinsam in Google Docs, die App schreibt mit
+
+**Kontext:** Notizen je Punkt der Tagesordnung passen nicht zu einer Sitzung: Man schreibt mit, oft zu mehreren und nicht Punkt für Punkt in getrennte Felder. Wunsch des Vorstands: eine Notiz für alle – ein fortlaufendes Google-Dokument wie die Besprechungsnotizen im Google Kalender, in das die App für jede Sitzung einen Abschnitt setzt und Ergebnisse, Beschlüsse und Aufgaben nachträgt. Dafür muss die App in ein Google-Dokument schreiben; V4 schloss das bisher aus, und Google kennt keinen Scope „nur dieses eine Dokument“ (`drive.file` hilft nicht, weil mehrere Konten in dasselbe Dokument schreiben, siehe V4).
+
+**Entscheidung:**
+- **Ein Dokument für alle Sitzungen**, eingetragen als `protokollDoc` in `config_vorstand.json` (freiwillig – ohne Eintrag bleibt alles wie bisher). Es liegt in der Ablage „Vorstand“, die Gruppe des Vorstands darf es bearbeiten. Die Einrichtung prüft es (lesbar, nicht im Papierkorb, bearbeitbar) und legt auf Wunsch ein leeres an.
+- **Je Sitzung ein Abschnitt, unten angehängt** – chronologisch wie ein Protokollbuch: Überschrift (Titel · Datum, Uhrzeit · Ort), „Tagesordnung“, „Anwesend“, „Notizen“ mit einer leeren Zeile für alle, „Ergebnisse, Beschlüsse und Aufgaben“ und eine Leerzeile. Der Abschnitt entsteht mit der Sitzung; ältere Sitzungen bekommen ihn mit einem Klick, spätestens beim Speichern des Protokolls. Ein ganz leeres Dokument bekommt oben eine kurze Erklärung. Der Link zur Überschrift steht in der vorhandenen Spalte `protokollId` (`<Dokument>#heading=h.…`) – kein neues Feld, kein Umbau der Tabelle.
+- **Was die App einträgt, steht in benannten Bereichen** (`fbv:<Sitzung>:kopf|tagesordnung|anwesend|ergebnisse`) und ist ein Spiegel der App: die Überschrift beim Ändern der Sitzung, die Tagesordnung beim Einreichen, Ändern, Verschieben und Entfernen von Punkten, alles zusammen beim Speichern des Protokolls. Geändert werden diese Teile in der App. Die Notizen und alles andere im Dokument schreiben Menschen; die App fasst sie nicht an.
+- **Je Punkt bleiben Ergebnis, Beschlüsse und Aufgaben in der App** (strukturiert, für Aufgaben, Fristen und Auswertungen). Das Feld „Notizen“ je Punkt entfällt; das Protokoll-Fenster führt stattdessen zum Abschnitt im Dokument. Ältere Notizen bleiben in der Tabelle und werden weiter angezeigt.
+- **Neuer Scope `https://www.googleapis.com/auth/documents`.** Er gilt für alle Dokumente, die das Konto bearbeiten darf; den engen Rahmen setzt der Wächter: nur `documents.batchUpdate` auf das eingetragene Dokument; nur Text einfügen (nie löschen), Absatzformat Text oder Überschrift 2/3, fett und kursiv, eigene benannte Bereiche (`fbv:…`) anlegen, löschen und neu füllen; nur im Haupttext; keine Bilder, Tabellen, Links, Kopf- oder Fußzeilen; ein Bereich, der in derselben Anfrage erst entsteht, darf nicht gleich überschrieben werden (sonst ließe sich fremder Text „einfangen“); geändert wird nur auf dem gelesenen Stand (`requiredRevisionId`). In der Einrichtung darf die App ein leeres Dokument anlegen – nur mit Titel. Die CSP bleibt (`connect-src https://*.googleapis.com` deckt `docs.googleapis.com` schon ab).
+- **Vorsicht an den Rändern.** Was mit einem benannten Bereich passiert, wenn genau an seinem Rand getippt wird, beschreibt Google nicht. Die App verlässt sich auf keins von beidem: Vor jedem Überschreiben prüft sie, ob im Bereich nur ihre eigenen Zeilen stehen. Fremde Zeilen am Anfang oder Ende bleiben draußen (der Bereich wird vorher gekürzt), Fremdes mittendrin lässt diesen Teil unangetastet, und die App meldet es. Nach einem neuen Abschnitt setzt sie Bereiche davor zurück, falls Google sie bis in den neuen Abschnitt verlängert hat. Ein Bereich aus mehreren Stücken wird vor dem Ersetzen auf das erste gekürzt – Google löscht beim Ersetzen sonst die übrigen Stücke samt Inhalt. Nach dem Ersetzen prüft sie, ob die Bereiche genau den neuen Text abdecken, und setzt sie sonst neu.
+- **Die App-Daten haben Vorrang.** Scheitert das Dokument (Zugriff fehlt, Schnittstelle aus, gerade bearbeitet, Fremdes im Bereich), ist in der App trotzdem alles gespeichert; die App sagt es, bei fehlendem Zugriff mit „Neu anmelden“, und das nächste Speichern holt es nach. Schreibt jemand gleichzeitig im Dokument, versucht sie es mit dem neuen Stand noch einmal; Änderungen von einem Gerät laufen nacheinander.
+
+**Folgen:**
+- V4 hat ein drittes Schreibziel; V5 bleibt für Druckansicht, Ergebnisse und Beschlüsse.
+- Admins schalten im Cloud-Projekt die Google Docs API ein und ergänzen den Scope im Zustimmungsbildschirm ([EINRICHTUNG.md](EINRICHTUNG.md)). Alle stimmen beim nächsten Anmelden einmal neu zu; bis dahin zeigt die App einen Hinweis mit „Neu anmelden“.
+- Die App lädt vom Dokument nur die nötigen Felder (Text mit Positionen, Absatzformat, benannte Bereiche). Wird es trotzdem sehr lang, legt man ein neues an und trägt es ein; Abschnitte älterer Sitzungen bleiben im alten Dokument und werden nicht mehr geändert.
+- Wird eine Sitzung gelöscht, bleibt ihr Abschnitt im Dokument; man löscht ihn dort von Hand.
+- Der Nachbau bildet die genutzte Docs-Schnittstelle nach (`js/vorstand/nachbau.js`) – mit beiden denkbaren Verhalten an Bereichsrändern und beim Ersetzen –, damit Demo und Tests denselben Weg nehmen. Geprüft in `tests/vorstand-waechter.test.mjs` (jede Regel erlaubt und gesperrt), `tests/vorstand-protokolldok.test.mjs` (Abschnitt, Bereiche, Notizen bleiben, Menschen am Rand und mittendrin, zerteilte Bereiche, frühere Dokumente, in allen vier Spielarten), `tests/vorstand-backend.test.mjs` und im Klicktest (Vorschau in der Demo, Abschnitt nachträglich anlegen, Einrichtung).

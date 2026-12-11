@@ -17,24 +17,25 @@ Warum eine geteilte Ablage: Dateien gehören dann dem Verein, nicht dem Amtsinha
 1. **Vorstandskalender:** In Google Kalender einen neuen Kalender „Vorstand“ anlegen – am besten mit einem Amtskonto, das beim Amtswechsel weitergegeben wird, sonst die Inhaberschaft später übertragen. Unter „Für bestimmte Personen oder Gruppen freigeben“ die Gruppe `vorstand@…` mit **„Änderungen an Terminen vornehmen“** hinzufügen. Die Kalender-ID steht unter „Kalender integrieren“ (`…@group.calendar.google.com`).
 2. **Kalender der Verbindung** (freiwillig): die ID des vorhandenen Kalenders; Lesen genügt. Die App schreibt nie hinein.
 
-## 3. Tabellen
+## 3. Tabellen und Protokoll-Dokument
 
 - **„Vorstand-Daten“** legt am einfachsten die App an (Abschnitt 5, „Neu anlegen“). Von Hand: eine Tabelle mit den Blättern `Aufgaben`, `Sitzungen`, `Tagesordnung`, `Beschluesse`, `Zimmer`, `Fristen`, `Verlauf` und den Kopfzeilen aus [ENTWICKLUNG.md](ENTWICKLUNG.md), Abschnitt 4. Sie gehört in die Ablage „Vorstand“.
 - **„Finanzübersicht“:** eine leere Tabelle in der Ablage „Vorstand“. Die Blätter „Stand“ und „Kategorien“ legt das Skript beim ersten Lauf selbst an (Abschnitt 6). Tipp: Wer verhindern will, dass jemand die Zahlen von Hand ändert, schützt beide Blätter (Daten → Geschützte Blätter und Bereiche) und erlaubt das Bearbeiten nur den Kassenwarten.
 - **Kassenbücher AHV und HBV** bleiben, wo sie sind – **nicht** in der Ablage „Vorstand“, sonst kann sie der ganze Vorstand lesen. Freigegeben nur für Kassenwart und Vorsitz (V6).
 - **Adressverzeichnis** (freiwillig): die vorhandene Tabelle des Schriftwarts; die Gruppe braucht Leserechte. Die App liest nur.
+- **Protokoll-Dokument** (freiwillig, V16): ein Google-Dokument für alle Sitzungen, in das der Vorstand gemeinsam mitschreibt. Am einfachsten legt es die App an (Abschnitt 5, „Neu anlegen“); danach in die Ablage „Vorstand“ verschieben – als Mitbearbeiter der Ablage darf die Gruppe es bearbeiten. Ein vorhandenes Dokument geht auch: Die App hängt ihre Abschnitte unten an und ändert nichts, was schon darin steht.
 
 ## 4. Zugangsschlüssel (OAuth-Client) in der Google Cloud Console
 
 Mit dem **Admin-Konto** der Verbindung, nicht mit einem privaten Konto: Die Zielgruppe „Intern“ (nur Konten der Domain) gibt es nur für Projekte, die zur Organisation der Domain gehören, und Projekt und Schlüssel gehören so der Verbindung statt einer Person. Ein Rechnungskonto ist nicht nötig. Begriffe in Klammern: englische Oberfläche.
 
 1. **Projekt anlegen:** https://console.cloud.google.com öffnen (oben rechts das Admin-Konto) → Projektauswahl → „Neues Projekt“ (New project) → Projektname `Vorstands-App`, Organisation und Speicherort `frankonia-brunonia.de` → „Erstellen“. Danach das neue Projekt oben in der Projektauswahl **auswählen**. Meldet die Console, der Dienst sei für das Konto deaktiviert: Admin-Konsole → Apps → Zusätzliche Google-Dienste → „Google Cloud“ einschalten.
-2. **APIs aktivieren:** Menü → „APIs und Dienste“ → „Bibliothek“ (Library) → nacheinander **Google Sheets API**, **Google Calendar API**, **Google Drive API** und **People API** öffnen und „Aktivieren“ (Enable).
+2. **APIs aktivieren:** Menü → „APIs und Dienste“ → „Bibliothek“ (Library) → nacheinander **Google Sheets API**, **Google Calendar API**, **Google Drive API**, **Google Docs API** und **People API** öffnen und „Aktivieren“ (Enable).
 3. **Google Auth Platform einrichten:** Menü → „Google Auth Platform“ → „Jetzt starten“ (Get started):
    - App-Informationen: App-Name `Vorstand Frankonia-Brunonia`, Nutzersupport-E-Mail: das Admin-Konto
    - Zielgruppe: **„Intern“** – nicht „Extern“ und nicht den persönlichen Modus (lässt sich nicht mehr ändern). Ist „Intern“ nicht wählbar, gehört das Projekt nicht zur Organisation (Schritt 1).
    - Kontaktdaten: das Admin-Konto; der Nutzerdatenrichtlinie zustimmen → „Erstellen“
-   - Unter „Datenzugriff“ ist bei „Intern“ nichts einzutragen. Die App fragt ihre Bereiche bei der Anmeldung selbst an: `openid`, `email`, `profile`, `drive.readonly`, `spreadsheets`, `calendar.events`, `directory.readonly`.
+   - Unter „Datenzugriff“ ist bei „Intern“ nichts einzutragen. Die App fragt ihre Bereiche bei der Anmeldung selbst an: `openid`, `email`, `profile`, `drive.readonly`, `spreadsheets`, `calendar.events`, `documents`, `directory.readonly`.
 4. **Client erstellen:** „Clients“ → „Client erstellen“ (Create client) → Anwendungstyp **„Webanwendung“** (Web application), Name `Vorstands-App`:
    - Autorisierte JavaScript-Quellen: `https://mscc-oss.github.io` – **ohne** Pfad und ohne Schrägstrich am Ende; zum Entwickeln zusätzlich `http://localhost:8080`
    - Autorisierte Weiterleitungs-URIs: `https://mscc-oss.github.io/fb-vorstands-app/` – **mit** Schrägstrich am Ende; zum Entwickeln zusätzlich `http://localhost:8080/`
@@ -42,14 +43,14 @@ Mit dem **Admin-Konto** der Verbindung, nicht mit einem privaten Konto: Die Ziel
 
 Änderungen an diesen Einstellungen brauchen laut Google 5 Minuten bis einige Stunden, bis sie wirken. Die Einrichtung in der App zeigt Quelle und Weiterleitungs-URI für die Adresse an, unter der sie gerade läuft.
 
-Warum genau diese Rechte und nicht mehr: V4 in [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md). Was die App mit `spreadsheets` und `calendar.events` darf, begrenzt zusätzlich der Wächter im Code. Warum ein eigener Schlüssel und nicht der der Mitglieder-App: V1.
+Warum genau diese Rechte und nicht mehr: V4 und V16 in [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md). Was die App mit `spreadsheets`, `calendar.events` und `documents` darf, begrenzt zusätzlich der Wächter im Code – ins Protokoll-Dokument zum Beispiel nur ihre eigenen Abschnitte, in andere Dokumente gar nichts. Warum ein eigener Schlüssel und nicht der der Mitglieder-App: V1.
 
 ## 5. App verbinden
 
 1. **GitHub Pages einschalten:** Repository → Settings → Pages → Source: **„GitHub Actions“**. Jeder Push auf `main` veröffentlicht die App unter `https://mscc-oss.github.io/fb-vorstands-app/` (`.github/workflows/pages.yml`).
 2. **Client-ID eintragen:** am einfachsten gleich dauerhaft – auf GitHub `config.js` öffnen → Stift (Edit) → die Client-ID zwischen die Anführungszeichen bei `googleClientId` setzen → „Commit changes“; nach etwa einer Minute ist die Anmeldung für alle da. Zum Ausprobieren geht auch: App → **Einrichtung** → Client-ID → „Auf diesem Gerät übernehmen“. Dann **mit dem eigenen Vorstandskonto** anmelden, nicht mit dem Admin-Konto: Nach der Einrichtung kommt nur hinein, wer in der Gruppe `vorstand@…` ist. Solange noch keine private Konfiguration eingetragen ist, darf jedes Konto der Domain die Einrichtung öffnen (V9).
 3. **Tabelle „Vorstand-Daten“:** ID eintragen oder **„Neu anlegen“**. Die neue Tabelle entsteht im eigenen Drive; danach in die Ablage „Vorstand“ verschieben (die ID bleibt gleich).
-4. Vorstandskalender, Kalender der Verbindung, Adressverzeichnis (und ggf. Blattname), Finanzübersicht, Kassenbücher (nur für Link und Prüfung), Ordner, **Admins**, **Rollen** (E-Mail → Amt, z. B. „x – Sprecher“), Gruppe des Vorstands und Statusgruppen eintragen. Statt einer ID geht auch die ganze Adresse aus dem Browser.
+4. Vorstandskalender, **Protokoll-Dokument** (ID eintragen oder „Neu anlegen“, dann in die Ablage verschieben), Kalender der Verbindung, Adressverzeichnis (und ggf. Blattname), Finanzübersicht, Kassenbücher (nur für Link und Prüfung), Ordner, **Admins**, **Rollen** (E-Mail → Amt, z. B. „x – Sprecher“), Gruppe des Vorstands und Statusgruppen eintragen. Statt einer ID geht auch die ganze Adresse aus dem Browser.
 5. **„Verbindung prüfen“**, bis alles grün ist. Gelb heißt freiwillig oder nur ein Hinweis; ein nicht lesbares Kassenbuch ist richtig so, wenn nur Kassenwart und Vorsitz Zugriff haben.
 6. **`config_vorstand.json` herunterladen** und in die Ablage „Vorstand“ hochladen (Vorlage zum Vergleich: `config_vorstand.beispiel.json`). Herunterladen geht erst, wenn die Datei vollständig ist – mindestens ein Admin, „Vorstand-Daten“ und Vorstandskalender. Dann in Drive den **Link der Datei** kopieren (nicht den des Ordners), in der Einrichtung bei „Drive-ID von config_vorstand.json“ eintragen und „Auf diesem Gerät übernehmen“: Die App liest die Datei vorher probehalber und übernimmt nichts, womit sie nicht starten würde.
 7. **`config.js` herunterladen**, im Repository ersetzen und auf `main` hochladen. Ab jetzt prüft die App bei jeder Anmeldung, ob das Konto `config_vorstand.json` lesen kann – wer nicht in der Gruppe ist, sieht „Diese App ist dem Vorstand vorbehalten“.
@@ -71,7 +72,8 @@ In die Übersicht kommen nur Summen: Kontostand, Einnahmen und Ausgaben des Jahr
 
 - Adresse: `https://mscc-oss.github.io/fb-vorstands-app/` – installierbar: iPhone in Safari über Teilen → „Zum Home-Bildschirm“, Android in Chrome über das Menü → „Zum Startbildschirm hinzufügen“.
 - Anmelden mit dem Verbindungskonto; beim ersten Mal die Berechtigungen bestätigen.
-- Tipp für die erste Sitzung: Sitzung anlegen, jeder trägt seine TOPs ein, in der Sitzung je TOP Notizen, Beschlüsse und Aufgaben festhalten, danach „Protokoll“ → drucken oder als PDF in „Protokolle“ ablegen.
+- Tipp für die erste Sitzung: Sitzung anlegen, jeder reicht seine TOPs ein. In der Sitzung schreiben alle gemeinsam im Protokoll-Dokument unter „Notizen“ mit (Link auf der Sitzungsseite und im Protokoll-Fenster); Anwesende sowie je TOP Ergebnis, Beschlüsse und Aufgaben kommen ins Protokoll-Fenster der App – beim Speichern trägt sie die App in den Abschnitt der Sitzung ein. Überschrift, Tagesordnung, „Anwesend“ und „Ergebnisse, Beschlüsse und Aufgaben“ im Dokument ändert man in der App; was man dort direkt ändert, überschreibt sie beim nächsten Speichern.
+- Beim ersten Anmelden nach dem Update auf das Protokoll-Dokument fragt Google einmal nach dem Zugriff auf Google Docs – zustimmen. Wer noch angemeldet ist, sieht in der App den Hinweis „Zugriff auf Google Docs fehlt“ mit „Neu anmelden“.
 
 ## 8. Amtswechsel
 
@@ -80,7 +82,19 @@ In die Übersicht kommen nur Summen: Kontostand, Einnahmen und Ausgaben des Jahr
 3. Vorstandskalender: Liegt er im Konto einer Person statt eines Amtskontos, die Inhaberschaft übertragen.
 4. Finanzübersicht: Der tägliche Lauf läuft im Konto dessen, der `einrichten` ausgeführt hat. Der neue Kassenwart führt `einrichten` einmal selbst aus; der alte Lauf endet, sobald das alte Konto keinen Zugriff mehr hat.
 
-## 9. Fehlerbehebung
+## 9. Protokoll-Dokument nachträglich einrichten
+
+Für eine schon eingerichtete App (Update auf V16):
+
+1. Cloud Console (Admin-Konto, Projekt `Vorstands-App`) → „APIs und Dienste“ → „Bibliothek“ → **Google Docs API** → „Aktivieren“.
+2. App → **Einrichtung** → „Protokoll-Dokument“ → **„Neu anlegen“** (oder die Adresse eines vorhandenen Dokuments eintragen). Das neue Dokument in die Ablage „Vorstand“ verschieben – die ID bleibt gleich.
+3. **„Verbindung prüfen“** – die Zeile „Protokoll-Dokument“ muss grün sein.
+4. **`config_vorstand.json` herunterladen** und in Drive über **Rechtsklick → Dateiinformationen → Versionen verwalten → Neue Version hochladen** ersetzen – nicht als neue Datei hochladen, sonst stimmt die Drive-ID in `config.js` nicht mehr.
+5. Alle melden sich einmal neu an und erlauben den Zugriff auf Google Docs. Neue Sitzungen bekommen ihren Abschnitt sofort, bestehende auf der Sitzungsseite mit „Abschnitt im Protokoll-Dokument anlegen“ oder spätestens beim Speichern des Protokolls.
+
+Wird das Dokument nach Jahren sehr lang, ein neues anlegen und eintragen; die Abschnitte älterer Sitzungen bleiben im alten Dokument, ihre Links funktionieren weiter. Wird eine Sitzung in der App gelöscht, bleibt ihr Abschnitt im Dokument – dort von Hand löschen.
+
+## 10. Fehlerbehebung
 
 | Meldung | Ursache und Abhilfe |
 |---|---|
@@ -97,6 +111,10 @@ In die Übersicht kommen nur Summen: Kontostand, Einnahmen und Ausgaben des Jahr
 | „… gibt es keine Spalte ‚Zimmer‘“ bei der Übernahme | Falsche Tabelle eingetragen: gebraucht wird die bisherige Zimmerliste, nicht „Vorstand-Daten“. Die Meldung nennt die Blätter der Tabelle; steht die Liste in einem anderen Blatt, dessen Namen unter „Blatt“ eintragen. |
 | „Tabelle passt nicht“ (Kopfzeile) | In „Vorstand-Daten“ wurde eine Kopfzeile von Hand geändert oder eine Spalte eingefügt. Zeile 1 wiederherstellen (Versionsverlauf); eigene Spalten nur rechts neben dem Schema. |
 | „Inzwischen geändert“ (Konflikt) | Jemand anderes hat denselben Eintrag gerade gespeichert. Die App lädt den neuen Stand – Änderung erneut eintragen. |
-| „Nicht erlaubt“ | Der Wächter hat eine Anfrage außerhalb der beiden Schreibziele verhindert. Im normalen Betrieb kommt das nicht vor – bitte mit dem Ablauf den Entwicklern melden. |
+| „Zugriff auf Google Docs fehlt“ / „Für das Protokoll-Dokument bitte einmal neu anmelden“ | Das Konto hat dem neuen Recht `documents` noch nicht zugestimmt. „Neu anmelden“ und bei Google alles erlauben. In der App ist alles gespeichert; das nächste Speichern trägt es ins Dokument nach. |
+| „Die Google-Docs-Schnittstelle ist … nicht eingeschaltet“ | Google Docs API im Cloud-Projekt aktivieren (Abschnitt 9, Schritt 1). |
+| „Das Protokoll-Dokument ist für dich nicht erreichbar“ | Falsche ID, Dokument im Papierkorb oder nicht für die Gruppe freigegeben. Einrichtung → „Verbindung prüfen“ zeigt den Grund. |
+| „Im Protokoll-Dokument steht bei „…“ Text, der nicht von der App stammt“ | Jemand hat mitten in einen Teil geschrieben, den die App pflegt (Überschrift, Tagesordnung, Anwesend oder Ergebnisse). Die App lässt diesen Teil unverändert. Den eigenen Text dort herausnehmen (z. B. unter „Notizen“ einfügen) – beim nächsten Speichern trägt die App den Teil wieder ein. |
+| „Nicht erlaubt“ | Der Wächter hat eine Anfrage außerhalb der Schreibziele verhindert. Im normalen Betrieb kommt das nicht vor – bitte mit dem Ablauf den Entwicklern melden. |
 | Vorstandskalender „nur lesbar“ | Freigabe für die Gruppe auf „Änderungen an Terminen vornehmen“ stellen. |
 | Finanzen leer | Läuft das Skript in den Kassenbüchern? In Apps Script unter „Ausführungen“ nachsehen, ggf. `aktualisieren` von Hand starten. |

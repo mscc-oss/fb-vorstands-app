@@ -1,17 +1,22 @@
-// Protokoll in einem Fenster (V15): Anwesenheit, je Punkt Notizen, Ergebnis, Beschlüsse und Aufgaben, weitere Punkte
-// und der Stand der Sitzung – ein „Speichern“. Leere Zeilen für neue Beschlüsse, Aufgaben und Punkte stehen schon da;
-// sobald man darin tippt, kommt die nächste dazu (kein „Hinzufügen“-Klick).
+// Protokoll in einem Fenster (V15): Anwesenheit, je Punkt Ergebnis, Beschlüsse und Aufgaben, weitere Punkte und der
+// Stand der Sitzung – ein „Speichern“. Leere Zeilen für neue Beschlüsse, Aufgaben und Punkte stehen schon da; sobald
+// man darin tippt, kommt die nächste dazu (kein „Hinzufügen“-Klick).
+// Die Notizen schreiben alle gemeinsam im fortlaufenden Protokoll-Dokument (V16): Das Fenster führt zum Abschnitt der
+// Sitzung, und beim Speichern trägt die App Anwesende, Ergebnisse, Beschlüsse und Aufgaben dort ein.
 // Was getippt ist, liegt bis zum Speichern als Entwurf auf diesem Gerät. Hat jemand anderes inzwischen etwas geändert,
 // übernimmt das Fenster dessen Stand für alles, was man selbst nicht angefasst hat, und speichert gleich noch einmal;
 // nur wenn dasselbe Feld auf beiden Seiten geändert wurde, fragt es nach (Stand-Prüfung V3 bleibt).
 import { html, raw, setHtml, icon, openModal, toast, showError, notice, confirmDialog } from '../ui.js';
-import { DATEN_SCHLUESSEL, nachAenderung, personFeld, element } from './teile.js';
+import {
+  DATEN_SCHLUESSEL, nachAenderung, personFeld, element, notizenKnopf, dokVorschau, dokFehlerMelden, docsRechtHinweis,
+} from './teile.js';
 import { topsVon, beschlussAngenommen, tageBis } from '../vorstand/logik.js';
 import { BLAETTER } from '../vorstand/schema.js';
 import { local } from '../lib/store.js';
 
+// Notizen je Punkt gibt es nicht mehr (V16) – ältere stehen weiter in der Tabelle und werden nur angezeigt
 const FELDER = {
-  top: ['titel', 'notizen', 'ergebnis'],
+  top: ['titel', 'ergebnis'],
   beschluss: ['text', 'ja', 'nein', 'enthaltung', 'angenommen'],
   aufgabe: ['titel', 'verantwortlich', 'faellig'],
 };
@@ -49,6 +54,7 @@ export function modellAus(daten, sitzungId, personen = []) {
     sitzung: { id: s.id, stand: s.geaendert, zeile: s._zeile, werte: { anwesend, status: s.status || 'geplant' }, orig: { anwesend, status: s.status || 'geplant' } },
     tops: topsVon(daten.Tagesordnung, s.id).map((t) => ({
       ...obj(t, 'top'),
+      alt: String(t.notizen || '').trim(),
       beschluesse: daten.Beschluesse.filter((b) => b.sitzungId === s.id && b.topId === t.id).map((b) => ({ ...obj(b, 'beschluss'), manuell: true })),
       aufgaben: daten.Aufgaben.filter((a) => a.sitzungId === s.id && a.topId === t.id).map((a) => obj(a, 'aufgabe')),
     })),
@@ -128,7 +134,7 @@ export function planAus(m, sitzungTitel = '') {
     if (t.entfernt) continue;
     if (t.id) aendern('Tagesordnung', t);
     else if (t.werte.titel.trim()) {
-      plan.neueTops.push({ schluessel: t.schluessel, nr: String(++nr), titel: t.werte.titel.trim(), notizen: t.werte.notizen, ergebnis: t.werte.ergebnis, _ziel: t });
+      plan.neueTops.push({ schluessel: t.schluessel, nr: String(++nr), titel: t.werte.titel.trim(), ergebnis: t.werte.ergebnis, _ziel: t });
     } else continue;
     const top = t.id || t.schluessel;
     for (const b of t.beschluesse) {
@@ -224,7 +230,7 @@ function topHtml(t, i, personen) {
       ${neuerPunkt ? html`<input class="input" data-f="titel" value="${t.werte.titel}" placeholder="Weiterer Punkt …" aria-label="Weiterer Punkt" autocomplete="off">`
         : html`<span><span class="sr-only">TOP ${i + 1}: </span>${t.werte.titel}</span>`}</h3>
     <div class="pf-inhalt">
-      <textarea class="textarea" data-f="notizen" rows="2" placeholder="Notizen – was wurde besprochen?" aria-label="Notizen">${t.werte.notizen}</textarea>
+      ${t.alt ? html`<p class="description small muted pf-alt"><span class="label">Notizen</span> ${t.alt}</p>` : ''}
       <input class="input" data-f="ergebnis" value="${t.werte.ergebnis}" placeholder="Ergebnis – kurz, erscheint im Protokoll" aria-label="Ergebnis" autocomplete="off">
       <div class="pf-liste" data-art="beschluesse">${t.beschluesse.map((b, j) => (b.entfernt ? '' : beschlussHtml(b, j)))}</div>
       <div class="pf-liste" data-art="aufgaben">${t.aufgaben.map((a, j) => (a.entfernt ? '' : aufgabeHtml(a, j, personen)))}</div>
@@ -232,7 +238,24 @@ function topHtml(t, i, personen) {
   </section>`;
 }
 
-function inhaltHtml(m, personen, oben) {
+/** Notizen: ein gemeinsamer Abschnitt im Protokoll-Dokument statt eines Felds je Punkt (V16) */
+function notizenHtml(app, sitzung) {
+  let text = 'Gemeinsame Notizen schreibt ihr im Protokoll-Dokument – die Admins legen es in der Einrichtung fest.';
+  if (sitzung.protokollId) {
+    text = app.cfg?.protokollDoc && !app.backend?.anderesDokument?.(sitzung)
+      ? 'Alle schreiben gemeinsam im Abschnitt dieser Sitzung. Anwesende, Ergebnisse, Beschlüsse und Aufgaben trägt die App beim Speichern dort ein.'
+      : 'Der Abschnitt dieser Sitzung liegt in einem früheren Protokoll-Dokument; die App ändert ihn nicht mehr.';
+  } else if (app.cfg?.protokollDoc) text = 'Diese Sitzung hat noch keinen Abschnitt im Protokoll-Dokument – beim Speichern legt die App ihn an.';
+  const knopf = notizenKnopf(app, sitzung, { klein: true });
+  return html`<section class="pf-block" data-bereich="notizen">
+    <h3 class="pf-titel">${icon('file', 'icon-sm')}Notizen</h3>
+    ${docsRechtHinweis(app)}
+    <p class="small muted" style="margin:0">${text}</p>
+    ${knopf ? html`<div class="row wrap">${knopf}</div>` : ''}
+  </section>`;
+}
+
+function inhaltHtml(m, personen, oben, notizen = '') {
   const da = new Set(anwesendeVon(m.sitzung.werte.anwesend).map((x) => x.toLowerCase()));
   const weitere = anwesendeVon(m.sitzung.werte.anwesend).filter((x) => !personen.some((p) => p.email === x.toLowerCase()));
   return html`
@@ -243,6 +266,7 @@ function inhaltHtml(m, personen, oben) {
         <button type="button" class="chip" data-anwesend="${p.email}" aria-pressed="${da.has(p.email)}">${p.name}</button>`)}</div>` : ''}
       <input class="input" name="weitere" value="${weitere.join(', ')}" placeholder="Weitere, z. B. Gäste – durch Komma getrennt" aria-label="Weitere Anwesende" autocomplete="off">
     </section>
+    ${notizen}
     ${m.tops.map((t, i) => (t.entfernt ? '' : topHtml(t, i, personen)))}
     <section class="pf-block" data-bereich="stand">
       <h3 class="pf-titel">${icon('flag', 'icon-sm')}Stand der Sitzung</h3>
@@ -266,10 +290,11 @@ const autoHoehe = (ta) => {
  * @param {object} o.sitzung   die Sitzung (Datensatz)
  * @param {object} o.daten     alle Blätter (wie datenLaden sie liefert)
  * @param {object[]} o.personen
- * @param {object} [o.fokus]   { bereich: 'anwesend' } oder { top, feld: 'notizen'|'beschluss'|'aufgabe', id? }
+ * @param {object} [o.fokus]   { bereich: 'anwesend' | 'notizen' } oder { top, feld: 'ergebnis'|'beschluss'|'aufgabe', id? }
  */
-export function protokollFenster(app, { sitzung, daten, personen = [], fokus = null }) {
-  if (!sitzung || !daten) return null;
+export function protokollFenster(app, { sitzung: start, daten, personen = [], fokus = null }) {
+  if (!start || !daten) return null;
+  let sitzung = start; // bekommt die Sitzung hier einen Abschnitt im Protokoll-Dokument, gilt ihr neuer Stand
   const schluessel = entwurfSchluessel(sitzung.id);
   // Ist die Sitzung vorbei, ist sie wohl durchgeführt – ein Vorschlag, den man mit einem Klick ändern kann
   const vorschlagen = (x) => {
@@ -295,9 +320,10 @@ export function protokollFenster(app, { sitzung, daten, personen = [], fokus = n
   const body = document.createElement('div');
   body.className = 'pf';
   const zeichnen = () => {
-    setHtml(body, inhaltHtml(m, personen, oben));
+    setHtml(body, inhaltHtml(m, personen, oben, notizenHtml(app, sitzung)));
     body.querySelectorAll('textarea').forEach(autoHoehe);
   };
+  let seiteNeu = false; // Abschnitt angelegt: die Seite dahinter zeigt beim Schließen den neuen Stand
 
   let merkenTimer = 0;
   const entwurfSpeichern = () => {
@@ -374,11 +400,40 @@ export function protokollFenster(app, { sitzung, daten, personen = [], fokus = n
   body.addEventListener('input', (e) => feldGeaendert(e.target));
   body.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT' || e.target.type === 'date') feldGeaendert(e.target); });
   body.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-action=dok-vorschau]')) {
+      dokVorschau(app, sitzung).catch(showError);
+      return;
+    }
+    if (e.target.closest('[data-action=docs-anmelden]')) {
+      if (geaendert) entwurfSpeichern(); // nach der Anmeldung ist alles wieder da
+      app.relogin({ consent: true });
+      return;
+    }
+    const anlegen = e.target.closest('[data-action=abschnitt-anlegen]');
+    if (anlegen) {
+      anlegen.disabled = true;
+      try {
+        const neuS = await app.backend.protokollAbschnittAnlegen(sitzung, topsVon(daten.Tagesordnung, sitzung.id));
+        // Der neue Stand der Sitzung gilt auch fürs Speichern – sonst hielte die Stand-Prüfung ihn für fremd
+        if (neuS.geaendert !== sitzung.geaendert) Object.assign(m.sitzung, { stand: neuS.geaendert, zeile: neuS._zeile ?? m.sitzung.zeile });
+        sitzung = { ...sitzung, ...neuS };
+        seiteNeu = true;
+        await app.forget(DATEN_SCHLUESSEL);
+        const box = body.querySelector('[data-bereich=notizen]');
+        if (box) box.replaceWith(element(notizenHtml(app, sitzung)));
+        toast('Abschnitt im Protokoll-Dokument angelegt');
+      } catch (err) {
+        anlegen.disabled = false;
+        dokFehlerMelden(app, err, 'Abschnitt nicht angelegt');
+      }
+      return;
+    }
     if (e.target.closest('[data-action=entwurf-verwerfen]')) {
       if (!(await confirmDialog('Die Eingaben von vorhin gehen verloren; das Fenster zeigt wieder den gespeicherten Stand.',
         { title: 'Entwurf verwerfen?', ok: 'Verwerfen', danger: true, abbrechen: 'Behalten' }))) return;
       entwurfLoeschen();
       m = vorschlagen(modellAus(daten, sitzung.id, personen));
+      if (seiteNeu) Object.assign(m.sitzung, { stand: sitzung.geaendert, zeile: sitzung._zeile ?? m.sitzung.zeile });
       geaendert = false;
       oben = null;
       zeichnen();
@@ -435,8 +490,10 @@ export function protokollFenster(app, { sitzung, daten, personen = [], fokus = n
       toast('Nichts geändert');
       return undefined;
     }
+    let aus;
     try {
-      await app.backend.protokollSpeichern(sitzung, plan, {
+      aus = await app.backend.protokollSpeichern(sitzung, plan, {
+        personen,
         nachSchritt: (schritt, ergebnisse) => {
           uebernehmen(plan, schritt, ergebnisse);
           entwurfSpeichern();
@@ -462,7 +519,10 @@ export function protokollFenster(app, { sitzung, daten, personen = [], fokus = n
       return false;
     }
     entwurfLoeschen();
-    await nachAenderung(app, 'Protokoll gespeichert');
+    if (aus?.dokFehler) {
+      await nachAenderung(app);
+      dokFehlerMelden(app, aus.dokFehler, 'Protokoll gespeichert, das Protokoll-Dokument aber nicht');
+    } else await nachAenderung(app, app.cfg?.protokollDoc ? 'Protokoll gespeichert und ins Protokoll-Dokument übernommen' : 'Protokoll gespeichert');
     return undefined;
   };
 
@@ -471,6 +531,7 @@ export function protokollFenster(app, { sitzung, daten, personen = [], fokus = n
       entwurfSpeichern();
       toast('Entwurf auf diesem Gerät gemerkt – beim nächsten Öffnen ist alles wieder da');
     }
+    if (seiteNeu) app.refresh();
     return true;
   };
 
@@ -490,10 +551,11 @@ export function protokollFenster(app, { sitzung, daten, personen = [], fokus = n
       setTimeout(() => {
         let ziel = null;
         if (fokus?.bereich === 'anwesend') ziel = body.querySelector('[data-bereich=anwesend] [data-anwesend], [name=weitere]');
+        else if (fokus?.bereich === 'notizen') ziel = body.querySelector('[data-bereich=notizen] .btn');
         else if (fokus?.top) {
           const i = m.tops.findIndex((t) => t.id === fokus.top);
           const tEl = body.querySelector(`[data-t="${i}"]`);
-          if (tEl && fokus.feld === 'notizen') ziel = tEl.querySelector('[data-f=notizen]');
+          if (tEl && ['ergebnis', 'notizen'].includes(fokus.feld)) ziel = tEl.querySelector('[data-f=ergebnis]');
           else if (tEl && fokus.feld === 'beschluss') {
             const j = fokus.id ? m.tops[i].beschluesse.findIndex((b) => b.id === fokus.id) : m.tops[i].beschluesse.length - 1;
             ziel = tEl.querySelector(`[data-b="${j}"] [data-f=text]`);

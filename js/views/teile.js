@@ -3,6 +3,8 @@ import { html, raw, setHtml, icon, openModal, toast, showError, formData, confir
 import { BEREICHE } from '../vorstand/schema.js';
 import { alsDatum, alsIso, tageBis, topsAusText, topsVon, STANDARDPUNKTE } from '../vorstand/logik.js';
 import { norm } from '../lib/text.js';
+import { abschnittLink, dokAbsaetze } from '../vorstand/protokolldok.js';
+import { missingScopes } from '../auth.js';
 import { fDateNoYear, fEventWhen, fWeekdayShort, fMonthShort } from '../lib/dates.js';
 import { DATEN_BLAETTER } from '../backend/backend.js';
 
@@ -314,6 +316,7 @@ export function punkteEinreichenBedienen(el, app, holen) {
           .catch((err) => console.warn('„Verschiedenes“ nicht ans Ende gerückt', err));
       }
       punktFokus = { id: sitzungId, bis: Date.now() + 4000 };
+      tagesordnungNachziehen(app, sitzungId);
       await nachAenderung(app, neu.length === 1 ? 'Punkt eingereicht' : `${neu.length} Punkte eingereicht`);
     } catch (err) {
       btn.disabled = false;
@@ -394,6 +397,83 @@ export function aufgabenBedienen(el, app, holen) {
     const { aufgaben, personen } = holen();
     const a = aufgaben.find((x) => x.id === btn.dataset.aufgabe);
     if (a) aufgabeDialog(app, { aufgabe: a, personen });
+  });
+}
+
+/* ------------------------------------------------------------------ Protokoll-Dokument (V16) */
+
+export const DOCS_SCOPE = 'https://www.googleapis.com/auth/documents';
+
+/** Fehlt der Zugriff auf Google Docs? (Wer vor V16 angemeldet war, muss einmal neu zustimmen.) */
+const docsRechtFehlt = (e = null) => (e
+  ? e.code === 'scope' || (e.status === 403 && /insufficient|scope/i.test(`${e.message} ${e.reason}`))
+  : missingScopes([DOCS_SCOPE]).length > 0);
+
+/** Warum das Protokoll-Dokument nicht geschrieben wurde – in der App ist dann trotzdem alles gespeichert */
+export function dokHinweis(e) {
+  const text = `${e?.message || ''} ${e?.reason || ''}`;
+  if (e?.code === 'dokFremd') return `${e.message} Diesen Teil hat die App nicht überschrieben – bitte dort aufräumen; beim nächsten Speichern trägt sie ihn wieder ein.`;
+  if (docsRechtFehlt(e)) return 'Für das Protokoll-Dokument bitte einmal neu anmelden und den Zugriff auf Google Docs erlauben.';
+  if (e?.status === 403 && /not enabled|has not been used|disabled/i.test(text)) {
+    return 'Die Google-Docs-Schnittstelle ist im Cloud-Projekt noch nicht eingeschaltet – das erledigen die Admins.';
+  }
+  if (e?.status === 404 || e?.status === 403) return 'Das Protokoll-Dokument ist für dich nicht erreichbar – die Admins prüfen es in der Einrichtung.';
+  if (e?.status === 400 && /revision/i.test(text)) return 'Im Protokoll-Dokument wird gerade geschrieben. Beim nächsten Speichern trägt die App alles nach.';
+  return e?.message || String(e);
+}
+
+/** Tagesordnung im Protokoll-Dokument nachziehen, ohne auf Google zu warten – das nächste Speichern holt Versäumtes nach */
+export function tagesordnungNachziehen(app, sitzungId) {
+  app.backend.tagesordnungNachziehen?.(sitzungId)?.catch((e) => console.warn('Tagesordnung im Protokoll-Dokument nicht nachgezogen', e));
+}
+
+/** Meldung, wenn das Protokoll-Dokument nicht nachgezogen wurde; fehlt nur der Zugriff, gleich mit „Neu anmelden“ */
+export function dokFehlerMelden(app, e, vorne = 'In der App gespeichert, das Protokoll-Dokument aber nicht') {
+  const recht = docsRechtFehlt(e);
+  toast(e?.code === 'dokFremd' ? dokHinweis(e) : `${vorne}: ${dokHinweis(e)}`, {
+    type: 'err', timeout: 9000,
+    ...(recht && app.mode === 'google' ? { action: 'Neu anmelden', onAction: () => app.relogin({ consent: true }) } : {}),
+  });
+}
+
+/** Hinweis für alle, die vor V16 angemeldet waren: ohne Zugriff auf Google Docs kann die App nicht mitschreiben */
+export function docsRechtHinweis(app) {
+  if (app.mode !== 'google' || !app.cfg?.protokollDoc || !docsRechtFehlt()) return '';
+  return notice('gold', 'Zugriff auf Google Docs fehlt',
+    'Damit die App Tagesordnung, Ergebnisse, Beschlüsse und Aufgaben ins Protokoll-Dokument schreibt, melde dich einmal neu an und erlaube den Zugriff.',
+    html`<p style="margin:.5rem 0 0"><button type="button" class="btn btn-sm" data-action="docs-anmelden">${icon('refresh', 'icon-sm')}Neu anmelden</button></p>`);
+}
+
+/**
+ * Wo die gemeinsamen Notizen stehen: Link zum Abschnitt (auch in einem früheren Dokument), in der Demo eine Vorschau;
+ * ohne Abschnitt „Abschnitt anlegen“, wenn ein Protokoll-Dokument eingetragen ist
+ */
+export function notizenKnopf(app, sitzung, { klein = false } = {}) {
+  const k = `${klein ? ' btn-sm' : ''} notiz-knopf`;
+  if (!sitzung.protokollId) {
+    return app.cfg?.protokollDoc
+      ? html`<button type="button" class="btn${k}" data-action="abschnitt-anlegen">${icon('file', 'icon-sm')}Abschnitt im Protokoll-Dokument anlegen</button>` : '';
+  }
+  if (app.mode === 'demo') return html`<button type="button" class="btn${k}" data-action="dok-vorschau">${icon('file', 'icon-sm')}Im Protokoll-Dokument schreiben</button>`;
+  return html`<a class="btn${k}" href="${abschnittLink(sitzung.protokollId)}" target="_blank" rel="noopener">${icon('external', 'icon-sm')}Im Protokoll-Dokument schreiben</a>`;
+}
+
+/** Demo: so sähe das Protokoll-Dokument aus (in echt öffnet sich Google Docs) */
+export async function dokVorschau(app, sitzung = null) {
+  const dok = await app.backend.dokument();
+  const anker = String(sitzung?.protokollId || '').split('#heading=')[1] || '';
+  const body = html`<div class="dok-vorschau">
+    <p class="small muted" style="margin-top:0">Demo: In echt öffnet sich hier das Google-Dokument, und alle schreiben gemeinsam darin.</p>
+    ${dokAbsaetze(dok).map((a) => {
+      if (a.stil === 'TITLE') return html`<h1>${a.text}</h1>`;
+      if (a.stil === 'HEADING_2') return html`<h2${a.headingId === anker && anker ? raw(' data-hier') : ''}>${a.text}</h2>`;
+      if (a.stil === 'HEADING_3') return html`<h3>${a.text}</h3>`;
+      return html`<p class="${a.liste ? 'dok-liste' : ''}">${a.text || raw('&nbsp;')}</p>`;
+    })}
+  </div>`;
+  openModal({
+    title: 'Protokoll-Dokument (Demo)', body, breit: true, actions: [{ label: 'Schließen', kind: 'primary' }],
+    onOpen: (el) => setTimeout(() => el.querySelector('[data-hier]')?.scrollIntoView({ block: 'start' }), 50),
   });
 }
 

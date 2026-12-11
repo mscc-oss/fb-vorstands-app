@@ -196,7 +196,7 @@ export function describeError(err) {
   const reason = String(err?.reason || '');
   const msg = String(err?.message || err || 'Unbekannter Fehler');
   if (err?.code === 'write_blocked') {
-    return { title: 'Nicht erlaubt', text: 'Die Vorstands-App schreibt nur in die Vorstand-Daten und den Vorstandskalender. Alles andere wird in Google gepflegt.', kind: 'gold' };
+    return { title: 'Nicht erlaubt', text: 'Die Vorstands-App schreibt nur in die Vorstand-Daten, den Vorstandskalender und ihre Abschnitte im Protokoll-Dokument. Alles andere wird in Google gepflegt.', kind: 'gold' };
   }
   if (err?.code === 'konflikt') {
     return { title: 'Inzwischen geändert', text: `${msg} Die Seite zeigt jetzt den neuen Stand – bitte die Änderung noch einmal machen.`, kind: 'gold' };

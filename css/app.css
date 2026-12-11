@@ -1210,3 +1210,18 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
   .pf-stimmen { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pf-stimmen .select { grid-column: 1 / -1; }
 }
+
+/* ---- Protokoll-Dokument (V16): Notizen-Block im Fenster, Vorschau in der Demo */
+.pf-block[data-bereich="notizen"] { display: grid; gap: .5rem; }
+.pf-block[data-bereich="notizen"] .pf-titel { margin-bottom: 0; }
+/* lange Beschriftung bei großer Schrift: umbrechen statt überstehen */
+.notiz-knopf { max-width: 100%; height: auto; min-height: 2.25rem; padding-block: .375rem; white-space: normal; text-align: left; }
+.pf-alt { margin: 0; overflow-wrap: anywhere; }
+.pf-alt .label { margin-right: .25rem; }
+.dok-vorschau { font-family: Georgia, "Times New Roman", serif; line-height: 1.5; overflow-wrap: anywhere; }
+.dok-vorschau h1 { font-size: 1.5rem; margin: 0 0 .5rem; }
+.dok-vorschau h2 { font-size: 1.1875rem; margin: 1.25rem 0 .375rem; padding-top: .75rem; border-top: 1px solid var(--line); scroll-margin-top: .5rem; }
+.dok-vorschau h2[data-hier] { border-top-color: var(--ink); }
+.dok-vorschau h3 { font-size: 1rem; margin: .75rem 0 .25rem; }
+.dok-vorschau p { margin: 0; }
+.dok-vorschau p.dok-liste { padding-left: 1rem; }

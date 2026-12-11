@@ -1,8 +1,8 @@
 # Frankonia-Brunonia – Vorstands-App
 
-Die App für den Vorstand: **Aufgaben, Vorstandssitzungen mit Tagesordnung, Notizen, Beschlüssen und Protokoll, wichtige Termine und Fristen, Vermietungen im Haus** – dazu der **Überblick über den Bund** mit Mitgliederzahlen, runden Geburtstagen und Jubiläen sowie den **Finanzen von AHV und HBV**. Sie läuft auf Handy, Tablet und PC und lässt sich ohne App-Store installieren. Alle Daten liegen im **Google Workspace der Verbindung**, in einer geteilten Ablage „Vorstand“, die dem Verein gehört und nicht dem jeweiligen Amtsinhaber.
+Die App für den Vorstand: **Aufgaben, Vorstandssitzungen mit Tagesordnung, gemeinsamen Notizen, Beschlüssen und Protokoll, wichtige Termine und Fristen, Vermietungen im Haus** – dazu der **Überblick über den Bund** mit Mitgliederzahlen, runden Geburtstagen und Jubiläen sowie den **Finanzen von AHV und HBV**. Sie läuft auf Handy, Tablet und PC und lässt sich ohne App-Store installieren. Alle Daten liegen im **Google Workspace der Verbindung**, in einer geteilten Ablage „Vorstand“, die dem Verein gehört und nicht dem jeweiligen Amtsinhaber.
 
-**Grundsatz:** Die App schreibt nur in zwei Ziele – die Tabelle „Vorstand-Daten“ und den Vorstandskalender. Alles andere (Adressverzeichnis, Kassenbücher, Finanzübersicht, Kalender der Verbindung, Verträge, Protokolle) liest sie nur ([Schreibschutz](#schreibschutz)).
+**Grundsatz:** Die App schreibt nur in drei Ziele – die Tabelle „Vorstand-Daten“, den Vorstandskalender und ihre eigenen Abschnitte im Protokoll-Dokument. Alles andere (Adressverzeichnis, Kassenbücher, Finanzübersicht, Kalender der Verbindung, Verträge, frühere Protokolle) liest sie nur ([Schreibschutz](#schreibschutz)).
 
 <p>
   <img src="docs/bilder/handy-cockpit.jpg" alt="Cockpit auf dem Handy" width="250">
@@ -16,12 +16,12 @@ Die App für den Vorstand: **Aufgaben, Vorstandssitzungen mit Tagesordnung, Noti
 | **Cockpit** | Startseite: meine Aufgaben, nächste Sitzung, Fristen der nächsten 30 Tage (überfällige rot), belegte und freie Zimmer, anstehende Auszüge ohne Nachmieter, Kassenstände AHV/HBV, nächste Termine |
 | **Aufgaben** | Wer macht was bis wann: Titel, Beschreibung, verantwortlich, Bereich (Aktivitas, AHV, HBV, Haus, Allgemein), Fälligkeit, Priorität. Mehrere Aufgaben in einem Fenster anlegen. Filter „meine“, „offen“, „erledigt“ und nach Bereich; gruppiert nach überfällig, nächste 7 Tage, später und ohne Datum. Abhaken mit einem Tipp |
 | **Sitzungen** | Neue Sitzung samt Tagesordnung in einem Fenster – Datum, Uhrzeit und Ort vorgeschlagen, Standardpunkte und offene Punkte der letzten Sitzung mit einem Klick; trägt sich gleich in den Vorstandskalender ein. Einladung per E-Mail an die Gruppe, Punkte einreichen ohne Dialog (auch im Cockpit), Reihenfolge und Dauer; Stand von „geplant“ bis „protokolliert“ |
-| **Protokoll** | In einem Fenster: Anwesenheit, je TOP Notizen, Ergebnis, Beschlüsse mit Abstimmung und Aufgaben, spontane Punkte – ein Speichern, Ungespeichertes bleibt als Entwurf auf dem Gerät. Daraus die Druckansicht zum Drucken oder als PDF, als Text kopieren |
+| **Protokoll** | Notizen schreiben alle gemeinsam in **ein fortlaufendes Google-Dokument** – wie die Besprechungsnotizen im Google Kalender: Für jede Sitzung hängt die App unten einen Abschnitt an (Überschrift, Tagesordnung, Anwesend, Notizen, Ergebnisse). In der App in einem Fenster: Anwesenheit, je TOP Ergebnis, Beschlüsse mit Abstimmung und Aufgaben, spontane Punkte – ein Speichern, und die App trägt alles in den Abschnitt ein; Ungespeichertes bleibt als Entwurf auf dem Gerät. Dazu die Druckansicht zum Drucken oder als PDF, als Text kopieren |
 | **Termine und Fristen** | Vorstandskalender (anlegen, ändern, ganztägig) und – nur lesend – der Kalender der Verbindung. Fristen wie Vereinsregister, Steuer, Versicherungen oder DS-Meldung mit Zuständigkeit, auf Wunsch im Kalender; wiederkehrende rücken nach „Erledigt“ automatisch weiter |
 | **Mitglieder** | Aus dem Adressverzeichnis, nur lesend: Zahlen nach Statusgruppen, runde Geburtstage der nächsten 90 Tage, Bundesjubiläen, Suche |
 | **Finanzen** | AHV und HBV: Kontostand, Einnahmen, Ausgaben und Saldo des Jahres, offene Beiträge (nur Anzahl und Summe), Summen nach Kategorie und Jahr – aus einer Übersicht, die ein Skript täglich aus den Kassenbüchern erzeugt. Keine Einzelbuchungen, keine Namen |
 | **Vermietungen** | Zimmerliste wie bisher in Google Tabellen: je Zimmer Bewohner, Mietbeginn und -ende, Lage, Fläche, Miete, Nebenkosten, Internet, Warmmiete (gerechnet), Kaution, Nachmieter und Anmerkungen; Filter frei, Auszug bald, ohne Nachmieter; „Nachmieter zieht ein“ mit einem Tipp; Verweis auf den Vertrag in Drive. Die bisherige Liste lässt sich einmal übernehmen |
-| **Einrichtung** | Für Admins: Tabellen, Kalender und Ordner verbinden, „Vorstand-Daten“ mit allen Blättern anlegen, alles lesend prüfen, Konfiguration herunterladen |
+| **Einrichtung** | Für Admins: Tabellen, Kalender, Protokoll-Dokument und Ordner verbinden, „Vorstand-Daten“ mit allen Blättern und ein leeres Protokoll-Dokument anlegen, alles lesend prüfen, Konfiguration herunterladen |
 | **Für alle** | Schriftgröße bis „Sehr groß“, hell oder dunkel, installierbar, offline lesbar, Demo mit erfundenen Daten |
 
 ## Schreibschutz
@@ -29,8 +29,8 @@ Die App für den Vorstand: **Aufgaben, Vorstandssitzungen mit Tagesordnung, Noti
 Dreifach abgesichert:
 
 1. **Google-Freigaben:** Die Gruppe des Vorstands bearbeitet die Ablage „Vorstand“; Kassenbücher sind nur für Kassenwarte und Vorsitz freigegeben, das Adressverzeichnis ist für den Vorstand nur lesbar.
-2. **Angefragte Berechtigungen:** Drive nur lesen (`drive.readonly`), dazu Tabellen (`spreadsheets`) und Kalendertermine (`calendar.events`). Die App legt in Drive nichts an.
-3. **Sperre im Code** (`js/vorstand/waechter.js`): Jede ändernde Anfrage wird geprüft, bevor sie das Gerät verlässt. In „Vorstand-Daten“ nur ganze einzelne Zeilen, nur Werte (nie Formeln), „Verlauf“ nur anhängen; im Kalender nur Termine im Vorstandskalender und die eigene Zu-/Absage. Alles andere wird blockiert – auch dann, wenn das Konto bei Google mehr dürfte.
+2. **Angefragte Berechtigungen:** Drive nur lesen (`drive.readonly`), dazu Tabellen (`spreadsheets`), Kalendertermine (`calendar.events`) und Google-Dokumente (`documents`, für das Protokoll-Dokument). Die App legt in Drive nichts an – außer auf Wunsch in der Einrichtung eine leere Tabelle und ein leeres Protokoll-Dokument.
+3. **Sperre im Code** (`js/vorstand/waechter.js`): Jede ändernde Anfrage wird geprüft, bevor sie das Gerät verlässt. In „Vorstand-Daten“ nur ganze einzelne Zeilen, nur Werte (nie Formeln), „Verlauf“ nur anhängen; im Kalender nur Termine im Vorstandskalender und die eigene Zu-/Absage; im Protokoll-Dokument nur Text anhängen und die eigenen, benannten Bereiche neu füllen – Text, den Menschen geschrieben haben, löscht oder überschreibt sie nie, und andere Dokumente ändert sie gar nicht. Alles andere wird blockiert – auch dann, wenn das Konto bei Google mehr dürfte.
 
 Gelöscht wird nie, nur archiviert; jede Änderung steht zusätzlich im Blatt „Verlauf“. Haben zwei Personen gleichzeitig denselben Eintrag geändert, überschreibt die App nichts, sondern meldet es.
 
@@ -49,13 +49,13 @@ python3 tools/serve.py
 1. Google-Gruppe `vorstand@…` und geteilte Ablage „Vorstand“ anlegen, Vorstandskalender für die Gruppe freigeben.
 2. In der Google Cloud Console eine OAuth-Client-ID (Webanwendung, intern) anlegen.
 3. GitHub Pages einschalten (Settings → Pages → „GitHub Actions“); jeder Push auf `main` veröffentlicht die App.
-4. In der App unter **Einrichtung**: Client-ID, Tabellen, Kalender und Ordner eintragen, „Vorstand-Daten“ neu anlegen, prüfen, `config_vorstand.json` in die Ablage legen und `config.js` ins Repository.
+4. In der App unter **Einrichtung**: Client-ID, Tabellen, Kalender, Protokoll-Dokument und Ordner eintragen, „Vorstand-Daten“ und Protokoll-Dokument neu anlegen, prüfen, `config_vorstand.json` in die Ablage legen und `config.js` ins Repository.
 5. Die Kassenwarte richten `apps-script/Finanzuebersicht.gs` in ihren Kassenbüchern ein.
 
 **Prüfen:**
 
 ```bash
-for t in tests/*.test.mjs; do node "$t"; done   # Wächter, Tabellen-Schicht, Logik, Zimmer, Backend, Finanzübersicht
+for t in tests/*.test.mjs; do node "$t"; done   # Wächter, Tabellen-Schicht, Logik, Zimmer, Protokoll-Dokument, Backend, Finanzübersicht
 python3 tests/klicktest.py                       # die ganze App im Browser (Playwright)
 ```
 
@@ -63,7 +63,7 @@ python3 tests/klicktest.py                       # die ganze App im Browser (Pla
 
 - [docs/EINRICHTUNG.md](docs/EINRICHTUNG.md) – Einrichtung, Amtswechsel, Fehlerbehebung (für Admins)
 - [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) – Aufbau, Datenmodell, Wächter, Schnittstellen, Tests, offene Punkte
-- [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) – Entwicklungsentscheidungen V1–V15 mit Begründung
+- [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) – Entwicklungsentscheidungen V1–V16 mit Begründung
 - [docs/LOESUNGSVORSCHLAG.md](docs/LOESUNGSVORSCHLAG.md) – Lösungsvorschlag für den Vorstand mit offenen Fragen
 - [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) – verbindliche Kurzregeln für KI-Assistenten
 - [apps-script/Finanzuebersicht.gs](apps-script/Finanzuebersicht.gs) – für die Kassenwarte: schreibt täglich die Summen in die Finanzübersicht

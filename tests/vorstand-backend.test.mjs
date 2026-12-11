@@ -108,6 +108,40 @@ try {
   pruefe('Protokoll mit veraltetem Stand: Konflikt, nichts angelegt', e.code === 'konflikt' && e.konflikte?.length === 1
     && !(await backend.daten()).Aufgaben.some((a) => a.titel === 'darf nicht entstehen'));
 }
+// ---- Fortlaufendes Protokoll-Dokument (V16): Abschnitt je Sitzung, App-Bereiche, Notizen bleiben
+const dokText = () => nachbau.daten.dokumente['demo-protokoll'].text;
+const fensterNeu = (await backend.daten()).Sitzungen.find((x) => x.id === fenster.sitzung.id);
+pruefe('Protokoll-Dokument: Abschnitt beim Anlegen der Sitzung', dokText().includes('Fenstersitzung · Montag, 1. März 2027, 19:30 Uhr · Haus')
+  && dokText().includes('\n2. Dach (20 Min.)\n') && dokText().includes('\nNotizen\n'));
+pruefe('Protokoll-Dokument: Link zum Abschnitt in der Sitzung', /^demo-protokoll#heading=h\./.test(fensterNeu.protokollId), fensterNeu.protokollId);
+pruefe('Protokoll-Dokument: nach dem Protokoll stehen Ergebnisse, Beschlüsse und Aufgaben drin',
+  dokText().includes('TOP 2: Dach\nErgebnis: Auftrag vergeben\nBeschluss: Dachdecker beauftragen (angenommen; 5 ja, 0 nein, 1 Enthaltungen)')
+  && dokText().includes('Aufgabe: Fahrrad in den Keller') && dokText().includes('Anwesend: a@beispiel.de, b@beispiel.de'));
+// Notizen schreibt man im Dokument selbst – die App fasst sie beim nächsten Speichern nicht an
+const dokVorNotiz = await backend.dokument();
+const notizZeile = dokVorNotiz.body.content.find((c) => c.paragraph?.elements[0].textRun.content === 'Notizen\n' && c.startIndex > 1);
+await backend.dokumentAendern([{ insertText: { location: { index: notizZeile.endIndex }, text: 'Gemeinsame Notiz aus dem Test' } }], dokVorNotiz.revisionId);
+const nachNotiz = (await backend.daten()).Sitzungen.find((x) => x.id === fenster.sitzung.id);
+await backend.sitzungAendern(nachNotiz, { beginn: '2027-03-02T20:00' });
+pruefe('Protokoll-Dokument: neue Uhrzeit in der Überschrift, Notiz unverändert', dokText().includes('Fenstersitzung · Dienstag, 2. März 2027, 20:00 Uhr · Haus')
+  && !dokText().includes('Montag, 1. März 2027') && dokText().includes('Gemeinsame Notiz aus dem Test'));
+const abschnitte = (dokText().match(/Fenstersitzung · /g) || []).length;
+const nochmal = (await backend.daten()).Sitzungen.find((x) => x.id === fenster.sitzung.id);
+await backend.protokollAbschnittAnlegen(nochmal, []);
+gleich('Protokoll-Dokument: ein zweites Anlegen legt nichts doppelt an', (dokText().match(/Fenstersitzung · /g) || []).length, abschnitte);
+// Nachgereichter Punkt: Die Tagesordnung im Dokument zieht nach, die Notiz bleibt
+const vorNach = (await backend.daten()).Tagesordnung.filter((t) => t.sitzungId === fenster.sitzung.id).length;
+await backend.anlegen('Tagesordnung', { sitzungId: fenster.sitzung.id, nr: String(vorNach + 1), titel: 'Nachgereicht', eingereichtVon: 'a@beispiel.de' });
+await backend.tagesordnungNachziehen(fenster.sitzung.id);
+pruefe('Protokoll-Dokument: nachgereichter Punkt in der Tagesordnung, Notiz bleibt', dokText().includes(`\n${vorNach + 1}. Nachgereicht\n`)
+  && dokText().includes('Gemeinsame Notiz aus dem Test'));
+gleich('Protokoll-Dokument: ohne Abschnitt zieht nichts nach', await backend.tagesordnungNachziehen('gibt-es-nicht'), null);
+// Ist das Dokument nicht erreichbar, bleibt die Sitzung trotzdem – mit Hinweis
+const ohneDok = erzeugeDemo({});
+ohneDok.backend.cfg.protokollDoc = 'gibt-es-nicht';
+const mitFehler = await ohneDok.backend.sitzungMitTagesordnung({ titel: 'Ohne Dokument', art: 'Vorstand', beginn: '2027-04-01T19:30' }, [{ titel: 'Punkt' }]);
+pruefe('Protokoll-Dokument fehlt: Sitzung angelegt, Fehler gemeldet', mitFehler.dokFehler?.status === 404
+  && (await ohneDok.backend.daten()).Sitzungen.some((x) => x.titel === 'Ohne Dokument'));
 gleich('Wächter: bei Sitzung und Protokoll aus einem Fenster nichts blockiert', nachbau.blockiert.length, blockiertVorFenster);
 
 // ---- Fristen
@@ -162,6 +196,8 @@ const r2 = validatePrivateConfig({ ...gut, googleClientId: 'x', unbekannt: 1, _h
 gleich('öffentliche und unbekannte Schlüssel nur als Hinweis', [r2.errors.length, r2.warnings.length], [0, 2]);
 pruefe('ohne Admins: Fehler', validatePrivateConfig({ vorstandDaten: 'abcdefghijk123', vorstandskalender: 'a@b' }).errors.length > 0);
 pruefe('ohne Schreibziele: Fehler', validatePrivateConfig({ admins: ['a@x.de'] }).errors.length > 0);
+gleich('Protokoll-Dokument: ID oder leer (V16)', [validatePrivateConfig({ ...gut, protokollDoc: '1AbCdEfGhIjKlMnOp' }).errors.length,
+  validatePrivateConfig({ ...gut, protokollDoc: '' }).errors.length, validatePrivateConfig({ ...gut, protokollDoc: 'https://docs.google.com/x y' }).errors.length > 0], [0, 0, true]);
 pruefe('fremder Inhaber: Fehler', validatePrivateConfig(gut, { owner: 'fremd@x.de' }).errors.length > 0);
 pruefe('Inhaber ist Admin: gültig', validatePrivateConfig(gut, { owner: 'a@x.de' }).errors.length === 0);
 pruefe('unsinnige ID: Fehler', validatePrivateConfig({ ...gut, vorstandDaten: 'kurz' }).errors.length > 0);

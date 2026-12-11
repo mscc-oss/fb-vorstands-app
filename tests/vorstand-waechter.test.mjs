@@ -101,6 +101,66 @@ startVerweigert('Verbindungskalender als Ziel', { ...cfg, vorstandskalender: 'fb
 startVerweigert('Ziel fehlt', { ...cfg, vorstandDaten: '' });
 zieleSetzen(cfg);
 
+// ---- Protokoll-Dokument (V16): nur das eingetragene Doc, nur einfügen/formatieren und eigene Bereiche
+const DOC = 'https://docs.googleapis.com/v1/documents';
+const batch = (...requests) => ({ requests, writeControl: { requiredRevisionId: 'r1' } });
+gesperrt('Ohne eingetragenes Dokument: nichts', 'POST', `${DOC}/PD:batchUpdate`, batch({ insertText: { location: { index: 1 }, text: 'x' } }));
+zieleSetzen({ ...cfg, protokollDoc: 'PD' });
+erlaubt('Dokument: Abschnitt einfügen und formatieren', 'POST', `${DOC}/PD:batchUpdate`, batch(
+  { insertText: { location: { index: 41 }, text: '\nVorstandssitzung' } },
+  { updateParagraphStyle: { range: { startIndex: 42, endIndex: 59 }, paragraphStyle: { namedStyleType: 'HEADING_2' }, fields: 'namedStyleType' } },
+  { updateTextStyle: { range: { startIndex: 42, endIndex: 58 }, textStyle: {}, fields: 'bold,italic,underline,strikethrough' } },
+  { updateTextStyle: { range: { startIndex: 42, endIndex: 50 }, textStyle: { bold: true }, fields: 'bold' } },
+  { deleteParagraphBullets: { range: { startIndex: 42, endIndex: 59 } } },
+  { createNamedRange: { name: 'fbv:s1:kopf', range: { startIndex: 42, endIndex: 58 } } },
+));
+erlaubt('Dokument: auch ohne Stand-Angabe', 'POST', `${DOC}/PD:batchUpdate`, { requests: [{ insertText: { location: { index: 1 }, text: 'x' } }] });
+erlaubt('Dokument: eigenen Bereich ersetzen und neu setzen', 'POST', `${DOC}/PD:batchUpdate`, batch(
+  { replaceNamedRangeContent: { namedRangeName: 'fbv:s1:ergebnisse', text: 'TOP 1: Dach' } },
+  { deleteNamedRange: { name: 'fbv:s1:ergebnisse' } },
+));
+gesperrt('Dokument: fremden Inhalt löschen', 'POST', `${DOC}/PD:batchUpdate`, batch({ deleteContentRange: { range: { startIndex: 1, endIndex: 500 } } }));
+gesperrt('Dokument: Text überall ersetzen', 'POST', `${DOC}/PD:batchUpdate`, batch({ replaceAllText: { containsText: { text: 'a' }, replaceText: '' } }));
+gesperrt('Dokument: fremden Bereich ersetzen', 'POST', `${DOC}/PD:batchUpdate`, batch({ replaceNamedRangeContent: { namedRangeName: 'Unterschrift', text: '' } }));
+gesperrt('Dokument: Bereich über die Kennung ersetzen', 'POST', `${DOC}/PD:batchUpdate`, batch({ replaceNamedRangeContent: { namedRangeId: 'kix.1', namedRangeName: 'fbv:s1:kopf', text: '' } }));
+gesperrt('Dokument: fremden Bereich anlegen', 'POST', `${DOC}/PD:batchUpdate`, batch({ createNamedRange: { name: 'Mein Bereich', range: { startIndex: 1, endIndex: 2 } } }));
+gesperrt('Dokument: Bereich über die Kennung löschen', 'POST', `${DOC}/PD:batchUpdate`, batch({ deleteNamedRange: { namedRangeId: 'kix.1' } }));
+gesperrt('Dokument: Bild einfügen', 'POST', `${DOC}/PD:batchUpdate`, batch({ insertInlineImage: { uri: 'https://example.org/x.png', location: { index: 1 } } }));
+gesperrt('Dokument: zwei Änderungen in einer Anfrage', 'POST', `${DOC}/PD:batchUpdate`, batch({ insertText: { text: 'x', location: { index: 1 } }, deleteContentRange: { range: { startIndex: 1, endIndex: 2 } } }));
+gesperrt('Dokument: zusätzliche Angaben', 'POST', `${DOC}/PD:batchUpdate`, { ...batch({ insertText: { text: 'x', location: { index: 1 } } }), extra: 1 });
+gesperrt('Dokument: anderes Dokument', 'POST', `${DOC}/FREMD:batchUpdate`, batch({ insertText: { text: 'x', location: { index: 1 } } }));
+gesperrt('Dokument: leere Anfrage', 'POST', `${DOC}/PD:batchUpdate`, batch());
+gesperrt('Dokument: Aufzählung anlegen (braucht die App nicht)', 'POST', `${DOC}/PD:batchUpdate`,
+  batch({ createParagraphBullets: { range: { startIndex: 2, endIndex: 9 }, bulletPreset: 'BULLET_DISC_CIRCLE_SQUARE' } }));
+gesperrt('Dokument: alle Absatzformate überschreiben', 'POST', `${DOC}/PD:batchUpdate`,
+  batch({ updateParagraphStyle: { range: { startIndex: 1, endIndex: 900 }, paragraphStyle: { namedStyleType: 'NORMAL_TEXT' }, fields: '*' } }));
+gesperrt('Dokument: anderes Absatzformat (Titel)', 'POST', `${DOC}/PD:batchUpdate`,
+  batch({ updateParagraphStyle: { range: { startIndex: 1, endIndex: 9 }, paragraphStyle: { namedStyleType: 'TITLE' }, fields: 'namedStyleType' } }));
+gesperrt('Dokument: Link setzen', 'POST', `${DOC}/PD:batchUpdate`,
+  batch({ updateTextStyle: { range: { startIndex: 1, endIndex: 9 }, textStyle: { link: { url: 'https://example.org' } }, fields: 'link' } }));
+gesperrt('Dokument: Schrift ohne Bereich', 'POST', `${DOC}/PD:batchUpdate`, batch({ updateTextStyle: { textStyle: { bold: true }, fields: 'bold' } }));
+gesperrt('Dokument: in Kopf- oder Fußzeile schreiben', 'POST', `${DOC}/PD:batchUpdate`,
+  batch({ insertText: { location: { index: 1, segmentId: 'kix.kopf' }, text: 'x' } }));
+gesperrt('Dokument: ans Ende eines anderen Teils schreiben', 'POST', `${DOC}/PD:batchUpdate`,
+  batch({ insertText: { endOfSegmentLocation: { segmentId: '' }, text: 'x' } }));
+gesperrt('Dokument: fremden Text einfangen und überschreiben', 'POST', `${DOC}/PD:batchUpdate`, batch(
+  { createNamedRange: { name: 'fbv:s1:kopf', range: { startIndex: 1, endIndex: 400 } } },
+  { replaceNamedRangeContent: { namedRangeName: 'fbv:s1:kopf', text: '' } },
+));
+gesperrt('Dokument: Bereichsname mit Sonderzeichen', 'POST', `${DOC}/PD:batchUpdate`,
+  batch({ createNamedRange: { name: 'fbv:s1:kopf x', range: { startIndex: 1, endIndex: 2 } } }));
+gesperrt('Dokument: zusammenführen statt Stand prüfen', 'POST', `${DOC}/PD:batchUpdate`,
+  { requests: [{ insertText: { location: { index: 1 }, text: 'x' } }], writeControl: { targetRevisionId: 'r1' } });
+gesperrt('Dokument anlegen ohne Einrichtung', 'POST', DOC, { title: 'Protokolle' });
+await inEinrichtung(async () => {
+  erlaubt('Einrichtung: leeres Protokoll-Dokument anlegen', 'POST', DOC, { title: 'Protokolle des Vorstands' });
+  gesperrt('Einrichtung: Dokument mit Inhalt anlegen', 'POST', DOC, { title: 'X', body: { content: [] } });
+});
+erlaubt('Dokument lesen', 'GET', `${DOC}/FREMD`);
+startVerweigert('Protokoll-Dokument = Adressverzeichnis', { ...cfg, protokollDoc: 'AV' });
+startVerweigert('Protokoll-Dokument = Vorstand-Daten', { ...cfg, protokollDoc: 'VD' });
+zieleSetzen(cfg);
+
 // ---- Schema
 const z = datensatzZuZeile('Aufgaben', { id: 'a1', titel: 'Kaution prüfen', status: 'offen', bereich: 'Haus' });
 pruefe('Schema: Zeile hat alle Spalten', z.length === spaltenVon('Aufgaben').length);

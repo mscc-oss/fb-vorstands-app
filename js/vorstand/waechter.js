@@ -1,9 +1,11 @@
 // Wächter der Vorstands-App (docs/ENTWICKLUNG.md, „Wächter“; Entscheidung V4)
 // ======================================================================
-// Schreiben ist erlaubt – aber AUSSCHLIESSLICH in zwei Ziele:
+// Schreiben ist erlaubt – aber AUSSCHLIESSLICH in diese Ziele:
 //   • Tabelle „Vorstand-Daten“: nur Blätter aus dem Schema, nur Werte, immer roh (RAW);
 //     neue Zeilen anhängen oder genau EINE Zeile ab Zeile 2 überschreiben; „Verlauf“ nur anhängen
 //   • Vorstandskalender: Termine anlegen, ändern, löschen; dazu die eigene Zu-/Absage im eigenen Kalender
+//   • Protokoll-Dokument (V16, freiwillig): im eingetragenen Google Doc Text einfügen und formatieren, dazu eigene
+//     benannte Bereiche („fbv:…“) anlegen und deren Inhalt ersetzen – kein Löschen fremden Inhalts, keine anderen Dokumente
 // Google Drive wird nur gelesen. Adressverzeichnis, Kassenbücher, Finanzübersicht und der Kalender
 // der Verbindung bleiben IMMER nur lesbar – auch wenn sie versehentlich als Ziel eingetragen würden.
 // Was nicht ausdrücklich erlaubt ist, wird blockiert, bevor es das Gerät verlässt.
@@ -21,7 +23,7 @@ export class WriteBlockedError extends Error {
   }
 }
 
-let ziele = null; // { vorstandDaten, vorstandskalender }
+let ziele = null; // { vorstandDaten, vorstandskalender, protokollDoc }
 let einrichtung = 0; // > 0, solange die Einrichtung auf Klick eines Admins arbeitet
 let einrichtungsTabelle = null; // die Tabelle, die die Einrichtung gerade ergänzen darf
 
@@ -50,7 +52,7 @@ export async function inEinrichtung(fn, { tabelle = null } = {}) {
  */
 export function zieleSetzen(cfg) {
   zielePruefen(cfg);
-  ziele = { vorstandDaten: cfg.vorstandDaten, vorstandskalender: cfg.vorstandskalender };
+  ziele = { vorstandDaten: cfg.vorstandDaten, vorstandskalender: cfg.vorstandskalender, protokollDoc: cfg.protokollDoc || '' };
 }
 
 /** Nur prüfen, nichts setzen (Einrichtung): wirft wie zieleSetzen */
@@ -66,8 +68,11 @@ export function zielePruefen(cfg) {
   if (!cfg.vorstandDaten || !cfg.vorstandskalender) {
     throw new Error('Konfiguration: „vorstandDaten“ und „vorstandskalender“ müssen eingetragen sein.');
   }
-  for (const id of [cfg.vorstandDaten, cfg.vorstandskalender]) {
+  for (const id of [cfg.vorstandDaten, cfg.vorstandskalender, cfg.protokollDoc].filter(Boolean)) {
     if (nurLesen.has(id)) throw new Error(`Konfiguration: ${id} ist nur lesbar und darf kein Schreibziel sein.`);
+  }
+  if (cfg.protokollDoc && cfg.protokollDoc === cfg.vorstandDaten) {
+    throw new Error('Konfiguration: Das Protokoll-Dokument muss ein Google-Dokument sein, nicht „Vorstand-Daten“.');
   }
 }
 
@@ -146,6 +151,49 @@ function tabelleErlaubt(method, u, path, body) {
     });
 }
 
+/**
+ * Protokoll-Dokument (V16): Text einfügen (nie löschen), als Text oder Überschrift formatieren, und eigene benannte
+ * Bereiche („fbv:…“) anlegen, löschen und neu füllen. Nur im Haupttext (kein segmentId), nur die Felder, die die App
+ * setzt. Ein Bereich, der in derselben Anfrage erst entsteht, darf nicht gleich ersetzt werden – so lässt sich kein
+ * fremder Text „einfangen“ und überschreiben.
+ */
+const nurSchluessel = (o, erlaubt) => !!o && typeof o === 'object' && Object.keys(o).every((k) => erlaubt.includes(k));
+const eigenerBereich = (n) => typeof n === 'string' && /^fbv:[\w-]+:[a-z]+$/.test(n);
+const spanne = (r) => nurSchluessel(r, ['startIndex', 'endIndex']) && Number.isInteger(r.startIndex) && Number.isInteger(r.endIndex) &&
+  r.startIndex >= 1 && r.endIndex > r.startIndex;
+const STILE = ['NORMAL_TEXT', 'HEADING_2', 'HEADING_3'];
+const SCHRIFT = ['bold', 'italic', 'underline', 'strikethrough'];
+const DOK_ANFRAGEN = {
+  insertText: (x) => nurSchluessel(x, ['text', 'location']) && typeof x.text === 'string' && x.text.length > 0 &&
+    nurSchluessel(x.location, ['index']) && Number.isInteger(x.location.index) && x.location.index >= 1,
+  updateParagraphStyle: (x) => nurSchluessel(x, ['range', 'paragraphStyle', 'fields']) && spanne(x.range) && x.fields === 'namedStyleType' &&
+    nurSchluessel(x.paragraphStyle, ['namedStyleType']) && STILE.includes(x.paragraphStyle.namedStyleType),
+  updateTextStyle: (x) => nurSchluessel(x, ['range', 'textStyle', 'fields']) && spanne(x.range) && typeof x.fields === 'string' &&
+    x.fields.split(',').every((f) => SCHRIFT.includes(f)) && nurSchluessel(x.textStyle, SCHRIFT) &&
+    Object.values(x.textStyle).every((v) => typeof v === 'boolean'),
+  deleteParagraphBullets: (x) => nurSchluessel(x, ['range']) && spanne(x.range),
+  createNamedRange: (x) => nurSchluessel(x, ['name', 'range']) && eigenerBereich(x.name) && spanne(x.range),
+  deleteNamedRange: (x) => nurSchluessel(x, ['name']) && eigenerBereich(x.name),
+  replaceNamedRangeContent: (x) => nurSchluessel(x, ['namedRangeName', 'text']) && eigenerBereich(x.namedRangeName) && typeof x.text === 'string',
+};
+
+function dokumentErlaubt(method, path, body) {
+  const m = path.match(/^\/v1\/documents\/([^/:]+):batchUpdate$/);
+  if (!m || method !== 'POST' || !ziele.protokollDoc || m[1] !== ziele.protokollDoc) return false;
+  if (!nurSchluessel(body, ['requests', 'writeControl'])) return false;
+  if (body.writeControl !== undefined && !nurSchluessel(body.writeControl, ['requiredRevisionId'])) return false;
+  const anfragen = body.requests;
+  if (!Array.isArray(anfragen) || !anfragen.length) return false;
+  const neu = new Set();
+  return anfragen.every((r) => {
+    const art = Object.keys(r || {});
+    if (art.length !== 1 || !Object.hasOwn(DOK_ANFRAGEN, art[0]) || !DOK_ANFRAGEN[art[0]](r[art[0]])) return false;
+    const x = r[art[0]];
+    if (art[0] === 'createNamedRange') neu.add(x.name);
+    return art[0] !== 'replaceNamedRangeContent' || !neu.has(x.namedRangeName);
+  });
+}
+
 function kalenderErlaubt(method, path, body) {
   const m = path.match(/^\/calendar\/v3\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/);
   if (!m) return false;
@@ -164,6 +212,9 @@ export function assertWriteAllowed(method, url, body) {
     if (method === 'POST' && path === '/v4/spreadsheets') return;
     if (blaetterAnlegenErlaubt(method, path, body) || kopfzeileErlaubt(method, u, path, body)) return;
   }
+  // Einrichtung (V16): ein neues, leeres Protokoll-Dokument anlegen – nur mit Titel
+  if (einrichtung > 0 && u.hostname === 'docs.googleapis.com' && method === 'POST' && path === '/v1/documents'
+    && Object.keys(body || {}).every((k) => k === 'title')) return;
   if (!ziele) throw new WriteBlockedError('Konfiguration noch nicht geladen.');
 
   if (u.hostname === 'sheets.googleapis.com') {
@@ -173,6 +224,10 @@ export function assertWriteAllowed(method, url, body) {
   if (path.startsWith('/calendar/v3/')) {
     if (kalenderErlaubt(method, path, body)) return;
     throw new WriteBlockedError('Termine werden nur im Vorstandskalender geändert, dazu die eigene Zu-/Absage.');
+  }
+  if (u.hostname === 'docs.googleapis.com') {
+    if (dokumentErlaubt(method, path, body)) return;
+    throw new WriteBlockedError('Ins Protokoll-Dokument schreibt die App nur ihre eigenen Abschnitte; andere Google-Dokumente ändert sie nicht.');
   }
   if (path.startsWith('/drive/v3/') || path.startsWith('/upload/drive/v3/')) {
     throw new WriteBlockedError('Google Drive wird in der Vorstands-App nur gelesen.');

@@ -15,8 +15,9 @@ const STATE_KEY = 'fbv.oauthState';
 const SILENT_KEY = 'fbv.silentTry';
 
 export const SCOPES = {
-  // Vorstands-App (V4): lesen über drive.readonly (auch Tabellen), schreiben nur „Vorstand-Daten“ (spreadsheets)
-  // und den Vorstandskalender (calendar.events) – beides vom Wächter (js/vorstand/waechter.js) eng begrenzt.
+  // Vorstands-App (V4, V16): lesen über drive.readonly (auch Tabellen), schreiben nur „Vorstand-Daten“ (spreadsheets),
+  // den Vorstandskalender (calendar.events) und das Protokoll-Dokument (documents) – alles vom Wächter
+  // (js/vorstand/waechter.js) eng begrenzt.
   // Kein drive.file und kein voller Drive-Zugriff: Die App legt in Drive nichts an.
   base: [
     'openid',
@@ -25,6 +26,9 @@ export const SCOPES = {
     'https://www.googleapis.com/auth/drive.readonly',
     'https://www.googleapis.com/auth/spreadsheets',
     'https://www.googleapis.com/auth/calendar.events',
+    // Protokoll-Dokument (V16): Google kennt keinen Scope „nur dieses eine Dokument“; der Wächter lässt nur das
+    // eingetragene Doc zu, dort nur Einfügen, Formatieren und die eigenen benannten Bereiche der App
+    'https://www.googleapis.com/auth/documents',
   ],
   // Namen und Fotos aus dem Workspace-Verzeichnis
   workspace: ['https://www.googleapis.com/auth/directory.readonly'],
