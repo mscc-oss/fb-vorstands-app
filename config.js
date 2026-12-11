@@ -19,7 +19,7 @@ window.FB_CONFIG = {
   workspaceDomain: 'frankonia-brunonia.de',
 
   // Drive-ID von config_vorstand.json in der geteilten Ablage „Vorstand“
-  privateConfigId: '',
+  privateConfigId: '1hjxU82_tWvXYAC8tHXmOB3DFh_5_C1NB',
 
   // Demo mit erfundenen Daten auf der Anmeldeseite anbieten
   demoErlaubt: true,
