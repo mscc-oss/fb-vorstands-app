@@ -125,6 +125,22 @@ try {
 }
 pruefe('Blatt fehlt: vollständige Tabelle ohne _fehlend', !('_fehlend' in (await anna.mehrere(['Aufgaben', 'Zimmer']))));
 
+// ---- „Verlauf“ fehlt (z. B. versehentlich gelöscht): fällt beim Laden auf, und Speichern schreibt NICHTS halb
+const ohneVerlauf = { VD: leer() };
+delete ohneVerlauf.VD.Verlauf;
+const t4 = new Tabelle({ anfrage: sheetsNachbau(ohneVerlauf).anfrage, tabellenId: 'VD', wer: 'anna@frankonia-brunonia.de', jetzt: uhr });
+const mitKopf = await t4.mehrere(['Aufgaben'], { kopfAuch: ['Verlauf'] });
+pruefe('Verlauf fehlt: beim Laden genannt, Daten trotzdem da', JSON.stringify(mitKopf._fehlend) === '["Verlauf"]' && Array.isArray(mitKopf.Aufgaben) && !('Verlauf' in mitKopf), JSON.stringify(mitKopf));
+try {
+  await t4.anlegen('Aufgaben', { titel: 'Darf nicht halb gespeichert werden' });
+  pruefe('Verlauf fehlt: Speichern abgelehnt', false);
+} catch (e) {
+  pruefe('Verlauf fehlt: Speichern abgelehnt, mit Weg zur Einrichtung', e.code === 'kopfzeile' && e.blatt === 'Verlauf' && e.fehlt === true, e.message);
+}
+pruefe('Verlauf fehlt: keine halbe Zeile in „Aufgaben“', ohneVerlauf.VD.Aufgaben.length === 1);
+const mitVerlauf = await anna.mehrere(['Aufgaben'], { kopfAuch: ['Verlauf'] });
+pruefe('Verlauf da: nichts fehlt, keine Verlaufsdaten geladen', !('_fehlend' in mitVerlauf) && !('Verlauf' in mitVerlauf));
+
 // ---- Die Tabellen-Schicht hat nie etwas versucht, das der Wächter sperrt
 pruefe('0 Verstöße der Tabellen-Schicht', n.blockiert.length === 0 && n2.blockiert.length === 0);
 
