@@ -22,6 +22,7 @@ import threading
 from datetime import date, timedelta
 from functools import partial
 from pathlib import Path
+from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
@@ -348,6 +349,8 @@ DRIVE = {
     'konfig-beispiel-1234567': ({'id': 'konfig-beispiel-1234567', 'name': 'config_vorstand.json', 'mimeType': 'application/json',
                                  'size': '200', 'driveId': 'ablage-beispiel'}, KONFIG_GUT),
     'ordner-beispiel-1234567': ({'id': 'ordner-beispiel-1234567', 'name': 'Vorstand', 'mimeType': 'application/vnd.google-apps.folder'}, None),
+    'geloescht-beispiel-123': ({'id': 'geloescht-beispiel-123', 'name': 'config_vorstand.json', 'mimeType': 'application/json',
+                                'size': '200', 'driveId': 'ablage-beispiel', 'trashed': True}, KONFIG_GUT),
 }
 CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*'}
 
@@ -370,6 +373,10 @@ def google_antwort(route):
 def google_seite(browser, basis, vorab=None):
     hd = re.search(r"workspaceDomain:\s*'([^']*)'", (ROOT / 'config.js').read_text(encoding='utf8'))
     ctx = browser.new_context(locale='de-DE', timezone_id='Europe/Berlin', **GERAETE['handy'])
+    # eigene Ausgangslage: eine privateConfigId aus dem echten config.js gilt hier nicht
+    oeffentlich = re.sub(r"privateConfigId:\s*'[^']*'", "privateConfigId: ''", (ROOT / 'config.js').read_text(encoding='utf8'))
+    ctx.route(lambda url: urlparse(url).path == '/config.js',
+              lambda route: route.fulfill(status=200, content_type='text/javascript', body=oeffentlich))
     werte = {
         'fbv.schrift': 'normal',
         'fbv.mode': 'google',
@@ -444,6 +451,9 @@ def konfig_anmeldung(browser, basis, bilder):
     uebernehmen('https://drive.google.com/drive/folders/ordner-beispiel-1234567')
     page.wait_for_function("() => /Ordner/.test(document.querySelector('[data-probe]')?.textContent || '')", timeout=8000)
     pruefe('Probe: Ordner-Link statt Datei – eigener Hinweis, nichts übernommen', lokal(page) is None)
+    uebernehmen('https://drive.google.com/file/d/geloescht-beispiel-123/view')
+    page.wait_for_function("() => /Papierkorb/.test(document.querySelector('[data-probe]')?.textContent || '')", timeout=8000)
+    pruefe('Probe: Datei im Papierkorb – eigener Hinweis, nichts übernommen', lokal(page) is None)
     if bilder:
         page.screenshot(path=str(bilder / 'handy-einrichtung-probe.png'), full_page=True)
     u = ueberstand(page)

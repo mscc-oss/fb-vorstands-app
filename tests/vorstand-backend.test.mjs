@@ -137,6 +137,7 @@ const artFehler = (meta) => { try { dateiartPruefen(meta); return ''; } catch (e
 pruefe('Ordner statt Datei: eigener Hinweis', /Ordner/.test(artFehler({ mimeType: 'application/vnd.google-apps.folder' })));
 pruefe('Google-Dokument: Hinweis', /Google-Dokument/.test(artFehler({ mimeType: 'application/vnd.google-apps.document' })));
 pruefe('JSON-Datei: in Ordnung', artFehler({ mimeType: 'application/json', size: '300' }) === '');
+pruefe('im Papierkorb: Hinweis statt alter Fassung', /Papierkorb/.test(artFehler({ mimeType: 'application/json', trashed: true })));
 
 // ---- Zimmer: einmalige Übernahme aus der bisherigen Liste (nur lesen), ein zweiter Lauf verdoppelt nichts (V12)
 const vorher = (await backend.liste('Zimmer')).length;

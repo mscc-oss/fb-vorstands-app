@@ -90,8 +90,12 @@ export const privateConfigStatus = () => status;
 
 const isLocalhost = () => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 
-/** Unter der Drive-ID muss eine kleine JSON-Datei liegen – kein Ordner, kein Google-Dokument. */
+/** Unter der Drive-ID muss eine kleine JSON-Datei liegen – kein Ordner, kein Google-Dokument, nicht im Papierkorb. */
 export function dateiartPruefen(meta) {
+  // Gelöschte Dateien bleiben 30 Tage über ihre ID lesbar – ohne diese Prüfung liest die App unbemerkt eine alte Fassung
+  if (meta?.trashed) {
+    throw configError('Die config_vorstand.json unter dieser Drive-ID liegt im Papierkorb. In Drive wiederherstellen – oder die Drive-ID der neuen Datei eintragen.');
+  }
   if (meta?.mimeType === 'application/vnd.google-apps.folder') {
     throw configError('Unter dieser Drive-ID liegt ein Ordner, nicht die Datei „config_vorstand.json“ – bitte den Link der Datei selbst eintragen.');
   }
@@ -102,7 +106,7 @@ export function dateiartPruefen(meta) {
 }
 
 async function readDrive(id) {
-  const meta = await drive.getFile(id, 'id,name,mimeType,size,modifiedTime,owners(emailAddress),driveId');
+  const meta = await drive.getFile(id, 'id,name,mimeType,size,modifiedTime,owners(emailAddress),driveId,trashed');
   dateiartPruefen(meta);
   const text = await drive.downloadText(id);
   return { text, meta, owner: meta.driveId ? '' : String(meta.owners?.[0]?.emailAddress || '') };
