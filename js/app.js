@@ -148,7 +148,7 @@ async function enterGoogle(fresh) {
   try {
     await loadPrivateConfig();
   } catch (e) {
-    app.loginError = privateConfigError(e);
+    app.loginError = { ...privateConfigError(e), vonKonfig: true };
     if (e?.code === 'kein_zugang') {
       // Nicht (mehr) im Vorstand: abmelden und Zwischengespeichertes vom Gerät löschen
       auth.logout();
@@ -161,7 +161,7 @@ async function enterGoogle(fresh) {
     try {
       zieleSetzen(config);
     } catch (e) {
-      app.loginError = { title: 'App-Einstellungen fehlerhaft', text: e.message };
+      app.loginError = { title: 'App-Einstellungen fehlerhaft', text: e.message, vonKonfig: true };
       return false;
     }
   }

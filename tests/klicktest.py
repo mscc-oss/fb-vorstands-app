@@ -12,6 +12,7 @@ Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein 
 Benötigt: pip install playwright; Chrome oder `playwright install chromium`.
 """
 import argparse
+import json
 import re
 import contextlib
 import http.server
@@ -337,6 +338,137 @@ def anmeldeseite(browser, basis, bilder):
     ctx.close()
 
 
+# ---------------------------------------------------------------- Google-Modus ohne Google
+# Für die Anmeldung mit config_vorstand.json: Sitzung vorgetäuscht, Antworten der Google-Schnittstellen von Playwright.
+# Alles erfunden (@beispiel.de); die Domain kommt zur Laufzeit aus config.js.
+SCOPES = ' '.join(['openid'] + [f'https://www.googleapis.com/auth/{s}' for s in
+                                ('drive.readonly', 'spreadsheets', 'calendar.events', 'directory.readonly')])
+KONFIG_GUT = {'admins': ['admin@beispiel.de'], 'vorstandDaten': 'tabelle-beispiel-123', 'vorstandskalender': 'vorstand@beispiel.de'}
+DRIVE = {
+    'konfig-beispiel-1234567': ({'id': 'konfig-beispiel-1234567', 'name': 'config_vorstand.json', 'mimeType': 'application/json',
+                                 'size': '200', 'driveId': 'ablage-beispiel'}, KONFIG_GUT),
+    'ordner-beispiel-1234567': ({'id': 'ordner-beispiel-1234567', 'name': 'Vorstand', 'mimeType': 'application/vnd.google-apps.folder'}, None),
+}
+CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*'}
+
+
+def google_antwort(route):
+    req = route.request
+    if req.method == 'OPTIONS':
+        return route.fulfill(status=204, headers=CORS)
+    m = re.search(r'/drive/v3/files/([\w-]+)', req.url)
+    if m and m.group(1) in DRIVE:
+        meta, inhalt = DRIVE[m.group(1)]
+        return route.fulfill(status=200, headers=CORS, content_type='application/json',
+                             body=json.dumps(inhalt if 'alt=media' in req.url else meta))
+    if m:
+        return route.fulfill(status=404, headers=CORS, content_type='application/json',
+                             body=json.dumps({'error': {'code': 404, 'message': 'File not found', 'status': 'NOT_FOUND'}}))
+    return route.fulfill(status=200, headers=CORS, content_type='application/json', body='{}')
+
+
+def google_seite(browser, basis, vorab=None):
+    hd = re.search(r"workspaceDomain:\s*'([^']*)'", (ROOT / 'config.js').read_text(encoding='utf8'))
+    ctx = browser.new_context(locale='de-DE', timezone_id='Europe/Berlin', **GERAETE['handy'])
+    werte = {
+        'fbv.schrift': 'normal',
+        'fbv.mode': 'google',
+        'fbv.token': {'access_token': 'test-token', 'scope': SCOPES},
+        'fbv.user': {'email': 'admin@beispiel.de', 'name': 'Test Admin', 'photo': '', 'firstName': 'Test', 'hd': hd.group(1) if hd else ''},
+        **(vorab or {}),
+    }
+    # nur beim ersten Laden: Neu laden soll zeigen, was die App selbst gespeichert oder gelöscht hat
+    ctx.add_init_script(f"""(() => {{
+      if (!location.protocol.startsWith('http') || sessionStorage.getItem('test.vorab')) return;
+      sessionStorage.setItem('test.vorab', '1');
+      const werte = {json.dumps(werte)};
+      werte['fbv.token'].expires_at = Date.now() + 3600e3;
+      for (const [k, v] of Object.entries(werte)) localStorage.setItem(k, JSON.stringify(v));
+    }})();""")
+    ctx.route(re.compile(r'^https://[a-z0-9.-]*googleapis\.com/'), google_antwort)
+    page = ctx.new_page()
+    meldungen = []
+    page.on('console', lambda m: meldungen.append(m.text) if m.type == 'error' else None)
+    page.on('pageerror', lambda e: meldungen.append(str(e)))
+    page.goto(basis + '?nosw#/')
+    page.wait_for_selector('.main .view', timeout=15000)
+    return ctx, page, meldungen
+
+
+def lokal(page):
+    return page.evaluate("() => JSON.parse(localStorage.getItem('fbv.configOverride') || 'null')")
+
+
+def konfig_anmeldung(browser, basis, bilder):
+    # 1. Drive-ID auf dem Gerät, unter der das Konto nichts lesen kann → „Kein Zugang“, Rückweg auf der Anmeldeseite
+    ctx, page, meldungen = google_seite(browser, basis, {'fbv.configOverride': {'privateConfigId': 'fehlt-beispiel-1234567', 'adressenBlatt': 'bleibt'}})
+    pruefe('falsche Drive-ID: Anmeldung scheitert mit „Kein Zugang“', page.locator('.login .notice-red h3').inner_text().strip() == 'Kein Zugang')
+    pruefe('falsche Drive-ID: Rückweg angeboten', page.locator('[data-action=lokal-zurueck]').count() == 1)
+    if bilder:
+        page.screenshot(path=str(bilder / 'handy-anmeldung-rueckweg.png'), full_page=True)
+    with page.expect_navigation():
+        page.click('[data-action=lokal-zurueck]')
+    page.wait_for_selector('.login .google-btn', timeout=15000)
+    pruefe('Rückweg: nur die Drive-ID entfernt, übrige Einträge bleiben', lokal(page) == {'adressenBlatt': 'bleibt'}, str(lokal(page)))
+    pruefe('Rückweg: danach wieder die normale Anmeldeseite', page.locator('.login .notice-red, [data-action=lokal-zurueck]').count() == 0)
+    ctx.close()
+
+    # 2. Einrichtung: neue Drive-ID wird erst probegelesen – eine falsche wird nicht übernommen
+    ctx, page, meldungen = google_seite(browser, basis)
+    oeffnen(page, '#/einrichtung')
+    pruefe('Google-Modus ohne config_vorstand.json: Einrichtung offen', page.locator('[data-action=uebernehmen]').count() == 1)
+    pruefe('Einrichtung: wer zuerst einrichtet, steht schon unter Admins', page.input_value('[name=admins]') == 'admin@beispiel.de',
+           page.input_value('[name=admins]'))
+    page.fill('[name=vorstandDaten]', 'tabelle-beispiel-123')
+    page.fill('[name=vorstandskalender]', 'vorstand@beispiel.de')
+    page.fill('[name=admins]', '')
+    page.click('[data-action=privat]')
+    page.wait_for_selector('[data-probe] .notice-red', timeout=8000)
+    pruefe('ohne Admins: config_vorstand.json wird nicht heruntergeladen', 'admins' in page.inner_text('[data-probe]'), page.inner_text('[data-probe]'))
+    page.fill('[name=admins]', 'admin@beispiel.de')
+    with page.expect_download() as laden:
+        page.click('[data-action=privat]')
+    pruefe('vollständig: config_vorstand.json wird heruntergeladen', laden.value.suggested_filename == 'config_vorstand.json'
+           and page.locator('[data-probe] .notice-red').count() == 0)
+
+    def uebernehmen(eingabe):
+        page.fill('[name=vorstandDaten]', 'tabelle-beispiel-123')
+        page.fill('[name=vorstandskalender]', 'vorstand@beispiel.de')
+        page.fill('[name=privateConfigId]', eingabe)
+        page.click('[data-action=uebernehmen]')
+
+    uebernehmen('https://drive.google.com/file/d/fehlt-beispiel-1234567/view?usp=sharing')
+    page.wait_for_selector('[data-probe] .notice-red', timeout=8000)
+    pruefe('Probe: nicht lesbare Datei – erklärt, nichts übernommen',
+           'keine Datei lesbar' in page.inner_text('[data-probe]') and lokal(page) is None, page.inner_text('[data-probe]'))
+    uebernehmen('https://drive.google.com/drive/folders/ordner-beispiel-1234567')
+    page.wait_for_function("() => /Ordner/.test(document.querySelector('[data-probe]')?.textContent || '')", timeout=8000)
+    pruefe('Probe: Ordner-Link statt Datei – eigener Hinweis, nichts übernommen', lokal(page) is None)
+    if bilder:
+        page.screenshot(path=str(bilder / 'handy-einrichtung-probe.png'), full_page=True)
+    u = ueberstand(page)
+    pruefe('Probe: kein Überstand', u['breite'] <= u['fenster'] + 1 and not u['beispiele'], str(u))
+    page.fill('[name=privateConfigId]', 'konfig-beispiel-1234567')
+    page.click('[data-action=pruefen]')
+    page.wait_for_selector('[data-ergebnis] .res-status', timeout=10000)
+    zeile = page.locator('[data-ergebnis] .res-status > li', has_text='config_vorstand.json:')
+    pruefe('„Verbindung prüfen“ prüft auch config_vorstand.json', zeile.count() == 1 and 'lesbar und gültig' in zeile.inner_text(),
+           zeile.inner_text() if zeile.count() else 'keine Zeile')
+    with page.expect_navigation(timeout=10000):
+        uebernehmen('https://drive.google.com/file/d/konfig-beispiel-1234567/view')
+    pruefe('Probe: gültige Datei in der Ablage – übernommen', (lokal(page) or {}).get('privateConfigId') == 'konfig-beispiel-1234567', str(lokal(page)))
+    ctx.close()
+
+    # 3. Leeres Feld „Admins“ auf dem Gerät gespeichert, Admins stehen in config_vorstand.json → trotzdem Admin
+    ctx, page, meldungen = google_seite(browser, basis, {'fbv.configOverride': {
+        'privateConfigId': 'konfig-beispiel-1234567', 'admins': [], 'vorstandGruppe': '', 'vorstandDaten': 'tabelle-beispiel-123'}})
+    pruefe('gültige config_vorstand.json: angemeldet', page.locator('.login').count() == 0)
+    oeffnen(page, '#/einrichtung')
+    pruefe('leere Admins auf dem Gerät verdrängen die aus config_vorstand.json nicht', page.locator('[data-action=pruefen]').count() == 1
+           and page.input_value('[name=admins]') == 'admin@beispiel.de')
+    ctx.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--bilder', default=str(ROOT / 'tests' / 'ausgabe'))
@@ -354,6 +486,7 @@ def main():
         seiten_pruefen(browser, basis, 'tablet', 'sehr-gross', bilder)
         ablaeufe(browser, basis, bilder)
         anmeldeseite(browser, basis, bilder)
+        konfig_anmeldung(browser, basis, bilder)
         browser.close()
     print(f'Klicktest: {ok} bestanden, {len(fehler)} fehlgeschlagen')
     sys.exit(1 if fehler else 0)

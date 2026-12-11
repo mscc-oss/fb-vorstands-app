@@ -83,7 +83,7 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 
 **Folgen:** Die Demo nimmt dieselben Wege wie der Echtbetrieb, inklusive Wächter; Regel 6 ist damit von selbst erfüllt. Nutzt das Backend eine neue Google-Schnittstelle, muss der Nachbau sie auch können. Der Klicktest prüft am Ende, dass `window.fbApp.nachbau.blockiert` leer ist.
 
-## V9 · Zugang = die private Konfiguration lesen können
+## V9 · Zugang = die private Konfiguration lesen können (ergänzt durch V14)
 
 **Kontext:** Die Oberfläche soll niemandem etwas zeigen, der nicht zum Vorstand gehört – die eigentliche Grenze sind aber die Google-Freigaben.
 
@@ -128,3 +128,15 @@ Bei der Übernahme gilt: Ohne Blattangabe sucht die App das erste Blatt mit eine
 - In der Einrichtung ergänzt **„Tabelle ergänzen“** fehlende Blätter des Schemas und Kopfzeilen, denen nur hinten neue Spalten fehlen. Der Wächter erlaubt dafür – nur innerhalb von `inEinrichtung(fn, { tabelle })` und nur für genau diese Tabelle – `spreadsheets:batchUpdate` ausschließlich mit `addSheet` für Blätter aus dem Schema und das Schreiben von Zeile 1 eines Schema-Blatts mit genau den Spaltennamen des Schemas (RAW). Löschen, Umbenennen, Formate, andere Tabellen bleiben gesperrt.
 
 **Folgen:** Erweitert V10 (die Einrichtung durfte bisher nur eine neue Tabelle anlegen). Neue Blätter oder Spalten im Schema brauchen in vorhandenen Tabellen keine Handarbeit mehr, sondern einen Klick eines Admins. Ein überflüssiges altes Blatt (etwa „Vermietungen“) bleibt stehen; die App ignoriert es, ein Admin kann es in Google Tabellen löschen. Geprüft in `tests/vorstand-waechter.test.mjs` (erlaubt und gesperrt), `tests/vorstand-tabelle.test.mjs` und im Klicktest (alter Zwischenspeicher; Blatt fehlt → Hinweis → Einrichtung ergänzt → weiter).
+
+## V14 · Eine fehlerhafte `config_vorstand.json` sperrt niemanden aus
+
+**Kontext:** Bei der Ersteinrichtung wurde `config_vorstand.json` mit leerem Feld „Admins“ heruntergeladen, in die Ablage gelegt und ihre Drive-ID „auf diesem Gerät übernommen“. Danach scheiterte jede Anmeldung an „App-Einstellungen fehlerhaft“ – und die Einrichtung, in der sich das hätte beheben lassen, gibt es erst nach der Anmeldung. Außerdem lag das leere Feld „Admins“ mit auf dem Gerät und hätte auch eine korrigierte Datei überstimmt: Leere Texte überschrieben nichts, leere Listen schon.
+
+**Entscheidung:**
+- **Herunterladen nur, wenn vollständig:** „config_vorstand.json“ lädt die Einrichtung nur herunter, wenn die Datei die Prüfung der App (`validatePrivateConfig`) besteht; sonst nennt sie, was fehlt. Bei der Ersteinrichtung (noch keine Admins) steht das eigene Konto schon unter „Admins“.
+- **Erst probelesen, dann übernehmen:** „Auf diesem Gerät übernehmen“ liest eine neue Drive-ID von `config_vorstand.json` zuerst mit dem eigenen Konto (`privateConfigTesten` in `js/lib/konfiguration.js`). Nicht lesbar, Ordner statt Datei, Google-Dokument oder ungültig → es wird nichts übernommen, die Meldung sagt warum. Liegt die Datei nicht in einer geteilten Ablage, fragt die App nach (die anderen im Vorstand könnten sie sonst nicht lesen). „Verbindung prüfen“ zeigt dieselbe Prüfung als eigene Zeile.
+- **Rückweg auf der Anmeldeseite:** Scheitert die Anmeldung an einer Drive-ID, die nur auf diesem Gerät eingetragen ist, bietet die Anmeldeseite „Drive-ID entfernen“ an. Gelöscht wird nur dieser Eintrag; die übrigen Werte des Geräts bleiben, und die App startet wie vor dem Eintragen.
+- **Leer überschreibt nichts:** Auch eine leere Liste auf dem Gerät verdrängt keinen Wert aus `config_vorstand.json` (`merge` in `js/config.js`).
+
+**Folgen:** Die Zugangsprüfung (V9) bleibt streng – wer `config_vorstand.json` nicht lesen kann, kommt nicht hinein; der Rückweg entfernt nur, was dieses Gerät selbst eingetragen hat. Steht eine fehlerhafte Datei schon für alle in `config.js`, hilft er nicht: Dann die Datei in Drive über „Versionen verwalten → Neue Version hochladen“ ersetzen (die ID bleibt gleich). Geprüft in `tests/vorstand-backend.test.mjs` (Probelesen, Dateiart, Zusammenführen) und im Klicktest mit vorgetäuschter Google-Sitzung, deren Antworten Playwright liefert (falsche Drive-ID → Rückweg; Probe vor dem Übernehmen; Herunterladen nur vollständig; leere Admins auf dem Gerät).

@@ -57,9 +57,9 @@ flowchart LR
 
 ## 3. Start und Zugang
 
-1. `config.js` (öffentlich) wird mit den Standardwerten aus `js/config.js` zusammengeführt; eine lokale Überschreibung aus der Einrichtung (`fbv.configOverride`) gilt nur auf diesem Gerät.
+1. `config.js` (öffentlich) wird mit den Standardwerten aus `js/config.js` zusammengeführt; eine lokale Überschreibung aus der Einrichtung (`fbv.configOverride`) gilt nur auf diesem Gerät. Leere Werte – Text wie Liste – überschreiben dabei nichts (V14).
 2. Ohne Anmeldung: Anmeldeseite, auf Wunsch Demo.
-3. Nach der Anmeldung: Konto der Domain? → `config_vorstand.json` lesen (`loadPrivateConfig`). 403/404 → „Kein Zugang“, abmelden, Zwischenspeicher löschen. Ungültige Werte → „App-Einstellungen fehlerhaft“.
+3. Nach der Anmeldung: Konto der Domain? → `config_vorstand.json` lesen (`loadPrivateConfig`). 403/404 → „Kein Zugang“, abmelden, Zwischenspeicher löschen. Ungültige Werte → „App-Einstellungen fehlerhaft“. Stammt die Drive-ID nur aus der lokalen Überschreibung, bietet die Anmeldeseite „Drive-ID entfernen“ an (`privateConfigIdVergessen`, V14).
 4. Eingerichtet (`vorstandDaten` und `vorstandskalender` gesetzt)? → `zieleSetzen(config)` legt die beiden Schreibziele für den Wächter fest; Nur-lesen-Ressourcen als Ziel → Abbruch. Nicht eingerichtet → nur Einrichtung und Mehr.
 5. `VorstandBackend` mit `anfrage = api()`; in der Demo mit dem Nachbau (`app.nachbau`).
 
@@ -133,7 +133,7 @@ Getestet in `tests/vorstand-waechter.test.mjs` (jede Regel erlaubt und gesperrt)
 | `config.js` (öffentlich, im Repository) | `appName`, `googleClientId`, `workspaceDomain`, `privateConfigId`, `demoErlaubt` |
 | `config_vorstand.json` (privat, in der Ablage „Vorstand“) | `admins`, `rollen`, `vorstandGruppe`, `appUrl`, `vorstandDaten`, `vorstandskalender`, `verbindungskalender`, `adressverzeichnis`, `adressenBlatt`, `finanzuebersicht`, `finanzen.{ahv,hbv}.kassenbuch`, `ordner.{protokolle,vertraege}`, `statusGruppen` |
 
-Vorlage: `config_vorstand.beispiel.json`. Geprüft wird die private Konfiguration in `js/lib/konfiguration.js` (`RULES`); sie wird nur als JSON gelesen.
+Vorlage: `config_vorstand.beispiel.json`. Geprüft wird die private Konfiguration in `js/lib/konfiguration.js` (`RULES`); sie wird nur als JSON gelesen. Die Einrichtung lädt sie nur herunter, wenn sie die Prüfung besteht, und liest eine neue Drive-ID vor „Auf diesem Gerät übernehmen“ probehalber (`privateConfigTesten`, auch als Zeile in „Verbindung prüfen“; V14).
 
 ## 10. Finanzübersicht
 
@@ -154,9 +154,9 @@ Das Skript liest Datum, Betrag (eine Spalte mit Vorzeichen oder zwei Spalten Ein
 | `node tests/vorstand-tabelle.test.mjs` | Tabellen-Schicht gegen den Nachbau: anlegen, ändern, Konflikt, Archiv, Verlauf, Formeln bleiben Text, Kopfzeile, fehlendes Blatt (Lesen läuft weiter, Schreiben meldet es klar), Sortieren in Google, Nur-lesen-Tabelle unverändert, 0 Verstöße | 30 |
 | `node tests/vorstand-logik.test.mjs` | Datum, Fälligkeiten, Wiederholungen, Sortierung, Beträge, Zählungen, Geburtstage, Jubiläen, Finanzübersicht und Adressverzeichnis lesen | 34 |
 | `node tests/vorstand-zimmer.test.mjs` | Zimmer: Stand, Kennzahlen, Warmmiete, Mieterwechsel; Übernahme mit den Spaltennamen der echten Liste (erfundene Werte): „FREI“, Gästezimmer, Seriennummern, Daten ohne Jahr, abweichende Warmmiete, unbekannte Spalten, Doppeltes | 42 |
-| `node tests/vorstand-backend.test.mjs` | Backend gegen den Nachbau: alle Blätter mit einer Anfrage, beide Kalender, Sitzung und Frist mit Termin (wandert mit, wird mit gelöscht, Rücknahme bei Fehler), wiederkehrende Fristen, ganztägig ↔ Uhrzeit, Mitglieder, Finanzen, Verträge; Zimmer übernehmen (nur lesen, nichts doppelt, richtiges Blatt gefunden, „Vorstand-Daten“ abgelehnt, klare Meldungen); kein Weg am Wächter vorbei; Prüfung der privaten Konfiguration | 48 |
+| `node tests/vorstand-backend.test.mjs` | Backend gegen den Nachbau: alle Blätter mit einer Anfrage, beide Kalender, Sitzung und Frist mit Termin (wandert mit, wird mit gelöscht, Rücknahme bei Fehler), wiederkehrende Fristen, ganztägig ↔ Uhrzeit, Mitglieder, Finanzen, Verträge; Zimmer übernehmen (nur lesen, nichts doppelt, richtiges Blatt gefunden, „Vorstand-Daten“ abgelehnt, klare Meldungen); kein Weg am Wächter vorbei; Prüfung der privaten Konfiguration, Probelesen vor dem Übernehmen (nicht lesbar, Ordner, ungültig, eigenes Drive), lokale Werte zusammenführen | 64 |
 | `node tests/finanzuebersicht.test.mjs` | `Finanzuebersicht.gs` mit nachgebauten Tabellen: Summen, keine Namen, anderer Verband bleibt, zweiter Lauf verdoppelt nichts | 8 |
-| `python3 tests/klicktest.py` | die ganze App im Browser (Handy, Tablet, Computer, „Sehr groß“): Seiten, Abläufe (Aufgabe, Sitzung, TOP, Beschluss, Protokoll, Frist, Termin, Zimmer anlegen, Nachmieter zieht ein, Filter, Übernahme samt zweitem Lauf und abgelehnter „Vorstand-Daten“; Blatt fehlt → Hinweis → Einrichtung ergänzt), alter Zwischenspeicher wird verworfen, kein seitlicher Überstand, 0 blockierte Anfragen; Hinweis zum Zugangsschlüssel in der Einrichtung | 190 |
+| `python3 tests/klicktest.py` | die ganze App im Browser (Handy, Tablet, Computer, „Sehr groß“): Seiten, Abläufe (Aufgabe, Sitzung, TOP, Beschluss, Protokoll, Frist, Termin, Zimmer anlegen, Nachmieter zieht ein, Filter, Übernahme samt zweitem Lauf und abgelehnter „Vorstand-Daten“; Blatt fehlt → Hinweis → Einrichtung ergänzt), alter Zwischenspeicher wird verworfen, kein seitlicher Überstand, 0 blockierte Anfragen; Hinweis zum Zugangsschlüssel in der Einrichtung; mit vorgetäuschter Google-Sitzung (Antworten von Playwright): falsche Drive-ID → „Drive-ID entfernen“, Probe vor dem Übernehmen, `config_vorstand.json` nur vollständig, leere Admins auf dem Gerät | 205 |
 
 Der Klicktest braucht Python mit Playwright und Chrome (`--chrome PFAD`, Standard `/usr/bin/google-chrome`); Bildschirmfotos landen in `tests/ausgabe/` (nicht im Repository).
 
