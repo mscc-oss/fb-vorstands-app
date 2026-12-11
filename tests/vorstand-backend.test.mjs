@@ -50,6 +50,66 @@ try {
 }
 pruefe('Termin der gescheiterten Sitzung zurückgenommen', kalender().length === termineVorher && !kalender().some((e) => e.summary === 'Kaputte Sitzung'));
 
+// ---- Sitzung samt Tagesordnung und Protokoll aus je einem Fenster (V15)
+const blockiertVorFenster = nachbau.blockiert.length;
+const fenster = await backend.sitzungMitTagesordnung({ titel: 'Fenstersitzung', art: 'Vorstand', beginn: '2027-03-01T19:30', ort: 'Haus' },
+  [{ titel: 'Begrüßung', dauerMin: '' }, { titel: 'Dach', dauerMin: '20' }, { titel: 'Verschiedenes', dauerMin: '' }]);
+gleich('Sitzung mit Tagesordnung: drei Punkte in Reihenfolge', fenster.tops.map((t) => [t.nr, t.titel, t.sitzungId === fenster.sitzung.id]),
+  [['1', 'Begrüßung', true], ['2', 'Dach', true], ['3', 'Verschiedenes', true]]);
+pruefe('… Termin im Vorstandskalender', kalender().some((e) => e.id === fenster.sitzung.kalenderId));
+const termineVorFehler = kalender().length;
+try {
+  await backend.sitzungMitTagesordnung({ titel: 'Halbe Sitzung', art: 'Vorstand', beginn: '2027-03-02T19:30' }, [{ titel: 'gut' }, { titel: '' }]);
+  pruefe('Tagesordnung ungültig: abgelehnt', false);
+} catch (e) {
+  pruefe('Tagesordnung ungültig: abgelehnt', /titel/.test(e.message), e.message);
+}
+const nachFehler = await backend.daten();
+pruefe('… Sitzung und Termin wieder entfernt, kein Punkt geschrieben', !nachFehler.Sitzungen.some((x) => x.titel === 'Halbe Sitzung')
+  && kalender().length === termineVorFehler && !nachFehler.Tagesordnung.some((t) => t.titel === 'gut'));
+
+const vorProtokoll = await backend.daten();
+const sp = vorProtokoll.Sitzungen.find((x) => x.id === fenster.sitzung.id);
+const [pt1, pt2] = vorProtokoll.Tagesordnung.filter((t) => t.sitzungId === sp.id).sort((a, b) => a.nr - b.nr);
+const schritte = [];
+const protErg = await backend.protokollSpeichern(sp, {
+  aendern: [
+    { blatt: 'Sitzungen', id: sp.id, felder: { anwesend: 'a@beispiel.de, b@beispiel.de', status: 'durchgeführt' }, stand: sp.geaendert, zeile: sp._zeile },
+    { blatt: 'Tagesordnung', id: pt1.id, felder: { notizen: 'Alle da' }, stand: pt1.geaendert, zeile: pt1._zeile },
+    { blatt: 'Tagesordnung', id: pt2.id, felder: { notizen: 'Angebot liegt vor', ergebnis: 'Auftrag vergeben' }, stand: pt2.geaendert, zeile: pt2._zeile },
+  ],
+  neueTops: [{ schluessel: 'neu1', nr: '4', titel: 'Spontan: Fahrrad', notizen: 'Steht im Weg' }],
+  neueBeschluesse: [
+    { top: pt2.id, text: 'Dachdecker beauftragen', ja: '5', nein: '0', enthaltung: '1', angenommen: 'ja' },
+    { top: 'neu1', text: 'Fahrrad wegräumen', ja: '6', nein: '0', enthaltung: '0', angenommen: 'ja' },
+  ],
+  neueAufgaben: [{ top: 'neu1', titel: 'Fahrrad in den Keller', verantwortlich: 'a@beispiel.de', faellig: '2027-03-08' }],
+}, { nachSchritt: (s) => schritte.push(s) });
+const nachProtokoll = await backend.daten();
+const neuerTop = nachProtokoll.Tagesordnung.find((t) => t.titel === 'Spontan: Fahrrad');
+gleich('Protokoll: Schritte', schritte, ['geaendert', 'tops', 'beschluesse', 'aufgaben']);
+pruefe('Protokoll: Sitzung mit Anwesenheit und Stand', nachProtokoll.Sitzungen.find((x) => x.id === sp.id).status === 'durchgeführt'
+  && nachProtokoll.Sitzungen.find((x) => x.id === sp.id).anwesend.includes('b@beispiel.de'));
+pruefe('Protokoll: Notizen und Ergebnis je Punkt', nachProtokoll.Tagesordnung.find((t) => t.id === pt2.id).ergebnis === 'Auftrag vergeben'
+  && nachProtokoll.Tagesordnung.find((t) => t.id === pt1.id).notizen === 'Alle da');
+pruefe('Protokoll: neuer Punkt, Beschlüsse und Aufgabe hängen am richtigen Punkt', !!neuerTop && neuerTop.nr === '4'
+  && nachProtokoll.Beschluesse.find((b) => b.text === 'Fahrrad wegräumen')?.topId === neuerTop.id
+  && nachProtokoll.Beschluesse.find((b) => b.text === 'Dachdecker beauftragen')?.topId === pt2.id
+  && nachProtokoll.Aufgaben.find((a) => a.titel === 'Fahrrad in den Keller')?.topId === neuerTop.id);
+const aufgabeNeu = nachProtokoll.Aufgaben.find((a) => a.titel === 'Fahrrad in den Keller');
+gleich('Protokoll: Aufgabe mit Sitzung und Standardwerten', [aufgabeNeu.sitzungId, aufgabeNeu.status, aufgabeNeu.prioritaet, aufgabeNeu.bereich],
+  [sp.id, 'offen', 'normal', 'Allgemein']);
+pruefe('Protokoll: Ergebnis zurückgegeben', protErg.beschluesse.length === 2 && protErg.aufgaben.length === 1 && protErg.geaendert.length === 3);
+try {
+  await backend.protokollSpeichern(sp, { aendern: [{ blatt: 'Tagesordnung', id: pt1.id, felder: { notizen: 'veraltet' }, stand: pt1.geaendert, zeile: pt1._zeile }],
+    neueAufgaben: [{ titel: 'darf nicht entstehen' }] });
+  pruefe('Protokoll mit veraltetem Stand: Konflikt', false);
+} catch (e) {
+  pruefe('Protokoll mit veraltetem Stand: Konflikt, nichts angelegt', e.code === 'konflikt' && e.konflikte?.length === 1
+    && !(await backend.daten()).Aufgaben.some((a) => a.titel === 'darf nicht entstehen'));
+}
+gleich('Wächter: bei Sitzung und Protokoll aus einem Fenster nichts blockiert', nachbau.blockiert.length, blockiertVorFenster);
+
 // ---- Fristen
 const fr = await backend.fristAnlegen({ titel: 'Testfrist', faellig: '2027-03-31', wiederholung: 'jährlich', bereich: 'HBV', verantwortlich: '', erledigtAm: '' }, { kalender: true });
 pruefe('Frist mit Termin', kalender().some((e) => e.id === fr.kalenderId && e.start.date === '2027-03-31'));

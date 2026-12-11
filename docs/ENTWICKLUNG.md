@@ -36,7 +36,7 @@ flowchart LR
 | `js/vorstand/` | fachlicher Kern ohne Oberfläche (unten) |
 | `js/backend/backend.js` | `VorstandBackend`: alle Zugriffe, ein Backend für Google und Demo (V8) |
 | `js/backend/demo.js` | erfundene Demo-Daten und `erzeugeDemo()` |
-| `js/views/*.js` | Seiten; gemeinsame Bausteine in `teile.js` (Laden, Formular-Dialog, Aufgaben-Zeilen, Fälligkeiten) |
+| `js/views/*.js` | Seiten; gemeinsame Bausteine in `teile.js` (Laden, Formular-Fenster mit Rückfrage bei Eingaben, Aufgaben-Fenster, Schnelleingabe „Punkt einreichen“, Aufgaben-Zeilen, Fälligkeiten); `protokollfenster.js`: Protokoll in einem Fenster mit Entwurf und Konflikt-Abgleich (V15) |
 | `js/ui.js`, `js/html.js`, `js/icons.js` | Oberfläche, sicheres HTML, Symbole |
 | `js/lib/` | Datum, Text, Speicher (IndexedDB `fb-vorstand`, Schlüssel `fbv.*`), Schriftgröße, Darstellung, private Konfiguration |
 | `sw.js` | Service Worker: zuerst Netz, ohne Netz Zwischenspeicher (V7); Dateiliste von `tools/update_sw.py` |
@@ -90,6 +90,8 @@ Datumswerte stehen als `JJJJ-MM-TT`, Zeitpunkte als `JJJJ-MM-TTTHH:MM`, Beträge
 - `anlegen(blatt, daten)` prüft Pflichtfelder und Wertelisten, hängt die Zeile an (`INSERT_ROWS`, `RAW`) und schreibt „Verlauf“.
 - `aendern(blatt, id, felder, { stand, zeile })` liest die Zeile frisch (zuerst am Hinweis `zeile`, sonst per `id`-Suche), vergleicht `geaendert` mit `stand` (sonst `KonfliktError`, `code: 'konflikt'`), schreibt genau diese eine Zeile und im Verlauf nur die geänderten Felder.
 - `archivieren(blatt, id, { stand })` setzt `archiviert`.
+- `anlegenMehrere(blatt, liste)` prüft alle Einträge, bevor etwas geschrieben wird, hängt sie mit einer Anfrage an und schreibt den Verlauf mit einer zweiten (V15).
+- `aendernMehrere([{ blatt, id, felder, stand, zeile, archivieren }])` ändert oder archiviert auch über Blätter hinweg: alle Zeilen mit einer Anfrage frisch lesen (`values:batchGet`, Hinweis `zeile`, sonst `id`-Suche), alle Stände vorher prüfen – weicht einer ab, wird nichts geschrieben und der `KonfliktError` nennt in `konflikte` alle betroffenen Einträge mit ihrem aktuellen Stand –, dann eine Anfrage für alle Zeilen (`values:batchUpdate`) und eine für den Verlauf (V15).
 - Lange Texte werden auf 20 000 Zeichen je Zelle begrenzt.
 
 ## 6. Wächter
@@ -111,10 +113,12 @@ Getestet in `tests/vorstand-waechter.test.mjs` (jede Regel erlaubt und gesperrt)
 | Methode | Zweck |
 |---|---|
 | `daten()` | alle Blätter von „Vorstand-Daten“ mit einer Anfrage |
-| `liste`, `anlegen`, `aendern`, `archivieren` | Datensätze (über die Tabellen-Schicht) |
+| `liste`, `anlegen`, `aendern`, `archivieren`, `anlegenMehrere`, `aendernMehrere` | Datensätze (über die Tabellen-Schicht), auch gebündelt (V15) |
 | `termine({ von, bis, verbindung })` | Termine aus Vorstandskalender und (nur lesen) Kalender der Verbindung, mit Quelle |
 | `terminAnlegen`, `terminAendern`, `terminLoeschen` | Termine im Vorstandskalender |
 | `sitzungAnlegen`, `sitzungAendern`, `sitzungArchivieren` | Sitzung in Tabelle und Kalender zugleich (V11) |
+| `sitzungMitTagesordnung(felder, tops)` | neue Sitzung samt Tagesordnung aus einem Fenster; scheitern die Punkte, wird die Sitzung samt Termin wieder entfernt (V15) |
+| `protokollSpeichern(sitzung, plan, { nachSchritt })` | Protokoll aus einem Fenster: erst alle Änderungen gebündelt (auch Anwesenheit und Stand, Konflikte vorab), dann neue Punkte, Beschlüsse und Aufgaben je Blatt; `nachSchritt` meldet das Geschriebene, damit ein zweiter Versuch nichts doppelt anlegt (V15) |
 | `fristAnlegen(d, { kalender })`, `fristAendern`, `fristErledigt`, `fristArchivieren` | Fristen, auf Wunsch als ganztägiger Termin; wiederkehrende rücken weiter |
 | `mitglieder()` | Personen aus dem Adressverzeichnis (`null`, wenn keines eingetragen ist) |
 | `finanzen()` | Finanzübersicht (`null` ohne Eintrag) |
@@ -151,12 +155,12 @@ Das Skript liest Datum, Betrag (eine Spalte mit Vorzeichen oder zwei Spalten Ein
 | Befehl | Prüft | Stand |
 |---|---|---|
 | `node tests/vorstand-waechter.test.mjs` | jede Wächter-Regel erlaubt und gesperrt, Konfigurationsprüfung, Einrichtung (neue Tabelle, Blatt und Kopfzeile ergänzen) | 75 |
-| `node tests/vorstand-tabelle.test.mjs` | Tabellen-Schicht gegen den Nachbau: anlegen, ändern, Konflikt, Archiv, Verlauf, Formeln bleiben Text, Kopfzeile, fehlendes Blatt (Lesen läuft weiter, Schreiben meldet es klar), Sortieren in Google, Nur-lesen-Tabelle unverändert, 0 Verstöße | 30 |
-| `node tests/vorstand-logik.test.mjs` | Datum, Fälligkeiten, Wiederholungen, Sortierung, Beträge, Zählungen, Geburtstage, Jubiläen, Finanzübersicht und Adressverzeichnis lesen | 34 |
+| `node tests/vorstand-tabelle.test.mjs` | Tabellen-Schicht gegen den Nachbau: anlegen, ändern, Konflikt, Archiv, Verlauf, Formeln bleiben Text, Kopfzeile, fehlendes Blatt (Lesen läuft weiter, Schreiben meldet es klar), Sortieren in Google, Nur-lesen-Tabelle unverändert; mehrere auf einmal (zwei Anfragen, ungültig → nichts geschrieben, über Blätter hinweg, falscher Zeilenhinweis, Konflikt nennt genau die geänderten Einträge); 0 Verstöße | 44 |
+| `node tests/vorstand-logik.test.mjs` | Datum, Fälligkeiten, Wiederholungen, Sortierung, Beträge, Zählungen, Geburtstage, Jubiläen, Finanzübersicht und Adressverzeichnis lesen; Tagesordnung aus Text, Standardpunkte, offene Punkte der letzten Sitzung, Vorschlag für die nächste Sitzung, Ergebnis aus den Stimmen | 45 |
 | `node tests/vorstand-zimmer.test.mjs` | Zimmer: Stand, Kennzahlen, Warmmiete, Mieterwechsel; Übernahme mit den Spaltennamen der echten Liste (erfundene Werte): „FREI“, Gästezimmer, Seriennummern, Daten ohne Jahr, abweichende Warmmiete, unbekannte Spalten, Doppeltes | 42 |
-| `node tests/vorstand-backend.test.mjs` | Backend gegen den Nachbau: alle Blätter mit einer Anfrage, beide Kalender, Sitzung und Frist mit Termin (wandert mit, wird mit gelöscht, Rücknahme bei Fehler), wiederkehrende Fristen, ganztägig ↔ Uhrzeit, Mitglieder, Finanzen, Verträge; Zimmer übernehmen (nur lesen, nichts doppelt, richtiges Blatt gefunden, „Vorstand-Daten“ abgelehnt, klare Meldungen); kein Weg am Wächter vorbei; Prüfung der privaten Konfiguration, Probelesen vor dem Übernehmen (nicht lesbar, Ordner, Papierkorb, ungültig, eigenes Drive), lokale Werte zusammenführen | 65 |
+| `node tests/vorstand-backend.test.mjs` | Backend gegen den Nachbau: alle Blätter mit einer Anfrage, beide Kalender, Sitzung und Frist mit Termin (wandert mit, wird mit gelöscht, Rücknahme bei Fehler), wiederkehrende Fristen, ganztägig ↔ Uhrzeit, Mitglieder, Finanzen, Verträge; Zimmer übernehmen (nur lesen, nichts doppelt, richtiges Blatt gefunden, „Vorstand-Daten“ abgelehnt, klare Meldungen); kein Weg am Wächter vorbei; Prüfung der privaten Konfiguration, Probelesen vor dem Übernehmen (nicht lesbar, Ordner, Papierkorb, ungültig, eigenes Drive), lokale Werte zusammenführen; Sitzung samt Tagesordnung (mit Rücknahme), Protokoll in Schritten, Konflikt | 77 |
 | `node tests/finanzuebersicht.test.mjs` | `Finanzuebersicht.gs` mit nachgebauten Tabellen: Summen, keine Namen, anderer Verband bleibt, zweiter Lauf verdoppelt nichts | 8 |
-| `python3 tests/klicktest.py` | die ganze App im Browser (Handy, Tablet, Computer, „Sehr groß“): Seiten, Abläufe (Aufgabe, Sitzung, TOP, Beschluss, Protokoll, Frist, Termin, Zimmer anlegen, Nachmieter zieht ein, Filter, Übernahme samt zweitem Lauf und abgelehnter „Vorstand-Daten“; Blatt fehlt → Hinweis → Einrichtung ergänzt), alter Zwischenspeicher wird verworfen, kein seitlicher Überstand, 0 blockierte Anfragen; Hinweis zum Zugangsschlüssel in der Einrichtung; mit vorgetäuschter Google-Sitzung (Antworten von Playwright): falsche Drive-ID → „Drive-ID entfernen“, Probe vor dem Übernehmen (auch Ordner und Papierkorb), `config_vorstand.json` nur vollständig, leere Admins auf dem Gerät | 206 |
+| `python3 tests/klicktest.py` | die ganze App im Browser (Handy, Tablet, Computer, „Sehr groß“): Seiten, Abläufe (Aufgaben – mehrere in einem Fenster, Enter springt weiter –, Sitzung samt Tagesordnung in einem Fenster mit Vorschlägen und Standardpunkten, Punkt einreichen auf der Sitzungsseite und im Cockpit, Protokoll-Fenster mit Fokus, Notizen, Ergebnis, Beschluss aus den Stimmen, Aufgabe, weiterem Punkt und Anwesenheit, Entwurf wiederherstellen und verwerfen, Rückfrage vor dem Verwerfen von Eingaben, Druckansicht, Frist, Termin, Zimmer anlegen, Nachmieter zieht ein, Filter, Übernahme samt zweitem Lauf und abgelehnter „Vorstand-Daten“; Blatt fehlt → Hinweis → Einrichtung ergänzt), alter Zwischenspeicher wird verworfen, kein seitlicher Überstand – auch in den großen Fenstern bei 375 px und „Sehr groß“ –, 0 blockierte Anfragen; Hinweis zum Zugangsschlüssel in der Einrichtung; mit vorgetäuschter Google-Sitzung (Antworten von Playwright): falsche Drive-ID → „Drive-ID entfernen“, Probe vor dem Übernehmen (auch Ordner und Papierkorb), `config_vorstand.json` nur vollständig, leere Admins auf dem Gerät | 253 |
 
 Der Klicktest braucht Python mit Playwright und Chrome (`--chrome PFAD`, Standard `/usr/bin/google-chrome`); Bildschirmfotos landen in `tests/ausgabe/` (nicht im Repository).
 
@@ -166,6 +170,7 @@ Der Klicktest braucht Python mit Playwright und Chrome (`--chrome PFAD`, Standar
 - **Neues Blatt:** Schema, `DATEN_BLAETTER` in `js/backend/backend.js` (ändert auch den Schlüssel im Zwischenspeicher), Wächter-Test (Blatt erlaubt), Demo-Daten, Doku. Neue Tabellen bekommen es beim Anlegen, vorhandene per „Tabelle ergänzen“ in der Einrichtung (V13).
 - **Neue Google-Schnittstelle:** Methode im `VorstandBackend`, dieselbe Adresse im Nachbau, Backend-Test; schreibt sie, zuerst eine enge Wächter-Regel mit Tests und eine Entscheidung (V4).
 - **Neue Einstellung:** `PRIVATE_KEYS` und Standardwert in `js/config.js`, Regel in `RULES`, Feld in der Einrichtung, Vorlage `config_vorstand.beispiel.json`.
+- **Neues Formular oder Fenster (V15):** über `formDialog` (fragt bei Eingaben vor dem Schließen nach); Zusammengehöriges in ein Fenster statt mehrerer Dialoge; mehrere gleichartige Einträge als Zeilen, die beim Tippen nachwachsen (Vorbild: `aufgabenFenster` in `teile.js`), gespeichert mit `anlegenMehrere`/`aendernMehrere`; Vorgaben aus vorhandenen Daten vorschlagen; im Klicktest auch mit `fenster_ueberstand` bei 375 px und „Sehr groß“ prüfen.
 
 ## 13. Offene Punkte
 

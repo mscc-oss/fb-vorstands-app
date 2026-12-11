@@ -1,6 +1,6 @@
 // Aufgaben: wer macht was bis wann – abhaken, bearbeiten, nach Person, Stand und Bereich filtern
 import { html, setHtml, icon, hero, skeletonList, errorBox, emptyState, on } from '../ui.js';
-import { datenLaden, personenLaden, aufgabeZeile, aufgabenBedienen, aufgabeDialog } from './teile.js';
+import { datenLaden, personenLaden, aufgabeZeile, aufgabenBedienen, aufgabenFenster } from './teile.js';
 import { aufgabenSortieren, offen, tageBis } from '../vorstand/logik.js';
 import { BEREICHE } from '../vorstand/schema.js';
 
@@ -40,7 +40,7 @@ export default async function aufgaben(ctx) {
   let daten = null;
   let personen = [];
   aufgabenBedienen(el, app, () => ({ aufgaben: daten?.Aufgaben || [], personen }));
-  on(el, 'click', '[data-action=neu]', () => aufgabeDialog(app, { personen, vorgaben: bereich ? { bereich } : {} }));
+  on(el, 'click', '[data-action=neu]', () => aufgabenFenster(app, { personen, vorgaben: bereich ? { bereich } : {} }));
 
   const zeichnen = () => {
     if (!ctx.alive() || !daten) return;

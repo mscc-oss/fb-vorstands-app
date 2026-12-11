@@ -14,9 +14,9 @@ Die App für den Vorstand: **Aufgaben, Vorstandssitzungen mit Tagesordnung, Noti
 | Bereich | Umsetzung |
 |---|---|
 | **Cockpit** | Startseite: meine Aufgaben, nächste Sitzung, Fristen der nächsten 30 Tage (überfällige rot), belegte und freie Zimmer, anstehende Auszüge ohne Nachmieter, Kassenstände AHV/HBV, nächste Termine |
-| **Aufgaben** | Wer macht was bis wann: Titel, Beschreibung, verantwortlich, Bereich (Aktivitas, AHV, HBV, Haus, Allgemein), Fälligkeit, Priorität. Filter „meine“, „offen“, „erledigt“ und nach Bereich; gruppiert nach überfällig, nächste 7 Tage, später und ohne Datum. Abhaken mit einem Tipp |
-| **Sitzungen** | Sitzung anlegen (trägt sich gleich in den Vorstandskalender ein), Einladung per E-Mail an die Gruppe, Tagesordnung mit Reihenfolge und Dauer, je TOP Notizen, Beschlüsse mit Abstimmung und Aufgaben; Anwesenheit; Stand von „geplant“ bis „protokolliert“ |
-| **Protokoll** | Aus der Sitzung erzeugt: Druckansicht zum Drucken oder als PDF, als Text kopieren |
+| **Aufgaben** | Wer macht was bis wann: Titel, Beschreibung, verantwortlich, Bereich (Aktivitas, AHV, HBV, Haus, Allgemein), Fälligkeit, Priorität. Mehrere Aufgaben in einem Fenster anlegen. Filter „meine“, „offen“, „erledigt“ und nach Bereich; gruppiert nach überfällig, nächste 7 Tage, später und ohne Datum. Abhaken mit einem Tipp |
+| **Sitzungen** | Neue Sitzung samt Tagesordnung in einem Fenster – Datum, Uhrzeit und Ort vorgeschlagen, Standardpunkte und offene Punkte der letzten Sitzung mit einem Klick; trägt sich gleich in den Vorstandskalender ein. Einladung per E-Mail an die Gruppe, Punkte einreichen ohne Dialog (auch im Cockpit), Reihenfolge und Dauer; Stand von „geplant“ bis „protokolliert“ |
+| **Protokoll** | In einem Fenster: Anwesenheit, je TOP Notizen, Ergebnis, Beschlüsse mit Abstimmung und Aufgaben, spontane Punkte – ein Speichern, Ungespeichertes bleibt als Entwurf auf dem Gerät. Daraus die Druckansicht zum Drucken oder als PDF, als Text kopieren |
 | **Termine und Fristen** | Vorstandskalender (anlegen, ändern, ganztägig) und – nur lesend – der Kalender der Verbindung. Fristen wie Vereinsregister, Steuer, Versicherungen oder DS-Meldung mit Zuständigkeit, auf Wunsch im Kalender; wiederkehrende rücken nach „Erledigt“ automatisch weiter |
 | **Mitglieder** | Aus dem Adressverzeichnis, nur lesend: Zahlen nach Statusgruppen, runde Geburtstage der nächsten 90 Tage, Bundesjubiläen, Suche |
 | **Finanzen** | AHV und HBV: Kontostand, Einnahmen, Ausgaben und Saldo des Jahres, offene Beiträge (nur Anzahl und Summe), Summen nach Kategorie und Jahr – aus einer Übersicht, die ein Skript täglich aus den Kassenbüchern erzeugt. Keine Einzelbuchungen, keine Namen |
@@ -63,7 +63,7 @@ python3 tests/klicktest.py                       # die ganze App im Browser (Pla
 
 - [docs/EINRICHTUNG.md](docs/EINRICHTUNG.md) – Einrichtung, Amtswechsel, Fehlerbehebung (für Admins)
 - [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) – Aufbau, Datenmodell, Wächter, Schnittstellen, Tests, offene Punkte
-- [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) – Entwicklungsentscheidungen V1–V14 mit Begründung
+- [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) – Entwicklungsentscheidungen V1–V15 mit Begründung
 - [docs/LOESUNGSVORSCHLAG.md](docs/LOESUNGSVORSCHLAG.md) – Lösungsvorschlag für den Vorstand mit offenen Fragen
 - [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) – verbindliche Kurzregeln für KI-Assistenten
 - [apps-script/Finanzuebersicht.gs](apps-script/Finanzuebersicht.gs) – für die Kassenwarte: schreibt täglich die Summen in die Finanzübersicht

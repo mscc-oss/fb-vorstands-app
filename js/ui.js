@@ -37,13 +37,17 @@ export function toast(message, { type = 'ok', action, onAction, timeout = 3800 }
 }
 
 /* ---------------------------------------------------------------- Dialoge */
-export function openModal({ title, body, actions = [], onOpen, dismissable = true }) {
+/**
+ * Dialog. `vorSchliessen()` fragt vor dem Schließen über Hintergrund, Esc oder ×: false hält ihn offen (etwa bei
+ * ungespeicherten Eingaben). `breit` für große Fenster wie das Protokoll.
+ */
+export function openModal({ title, body, actions = [], onOpen, dismissable = true, vorSchliessen = null, breit = false, autofokus = true }) {
   let resolveFn;
   const result = new Promise((r) => { resolveFn = r; });
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
   setHtml(backdrop, html`
-    <div class="modal" role="dialog" aria-modal="true" aria-label="${title || 'Dialog'}">
+    <div class="modal${breit ? ' modal-breit' : ''}" role="dialog" aria-modal="true" aria-label="${title || 'Dialog'}">
       <div class="modal-head">
         <h2>${title || ''}</h2>
         ${dismissable ? html`<button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="Schließen">${icon('x')}</button>` : ''}
@@ -64,11 +68,17 @@ export function openModal({ title, body, actions = [], onOpen, dismissable = tru
     prevFocus?.focus?.();
     resolveFn(value);
   };
-  const onKey = (e) => { if (e.key === 'Escape' && dismissable) close(null); };
+  const versuchen = async () => {
+    if (vorSchliessen && (await vorSchliessen()) === false) return;
+    close(null);
+  };
+  // Esc nur für den obersten Dialog (eine Rückfrage liegt über dem Dialog, der sie gestellt hat)
+  const oben = () => [...document.querySelectorAll('.modal-backdrop')].pop() === backdrop;
+  const onKey = (e) => { if (e.key === 'Escape' && dismissable && oben()) versuchen(); };
   document.addEventListener('keydown', onKey);
   backdrop.addEventListener('click', async (e) => {
-    if (e.target === backdrop && dismissable) return close(null);
-    if (e.target.closest('[data-close]')) return close(null);
+    if (e.target === backdrop && dismissable) return versuchen();
+    if (e.target.closest('[data-close]')) return versuchen();
     const btn = e.target.closest('[data-i]');
     if (!btn) return;
     const a = actions[+btn.dataset.i];
@@ -87,16 +97,16 @@ export function openModal({ title, body, actions = [], onOpen, dismissable = tru
   });
   document.body.appendChild(backdrop);
   onOpen?.(bodyEl, close);
-  setTimeout(() => (backdrop.querySelector('input, textarea, select') || backdrop.querySelector('.modal-foot .btn-primary, .modal-foot .btn-green'))?.focus(), 30);
+  if (autofokus) setTimeout(() => (backdrop.querySelector('input, textarea, select') || backdrop.querySelector('.modal-foot .btn-primary, .modal-foot .btn-green'))?.focus(), 30);
   return { el: bodyEl, close, result };
 }
 
-export function confirmDialog(text, { title = 'Bist du sicher?', ok = 'OK', danger = false } = {}) {
+export function confirmDialog(text, { title = 'Bist du sicher?', ok = 'OK', danger = false, abbrechen = 'Abbrechen' } = {}) {
   return openModal({
     title,
     body: text,
     actions: [
-      { label: 'Abbrechen', value: false, kind: 'ghost' },
+      { label: abbrechen, value: false, kind: 'ghost' },
       { label: ok, value: true, kind: danger ? 'danger' : 'primary' },
     ],
   }).result.then((v) => v === true);

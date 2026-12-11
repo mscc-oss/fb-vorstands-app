@@ -887,7 +887,9 @@ body.login-open .view { animation: none; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: 1rem 1.125rem .375rem; }
 .modal-head h2 { margin: 0; font-size: 1.25rem; font-weight: 600; }
 .modal-body { padding: .5rem 1.125rem .375rem; }
-.modal-foot { display: flex; justify-content: flex-end; gap: .625rem; padding: .75rem 1.125rem 1.125rem; flex-wrap: wrap; }
+.modal-foot { display: flex; justify-content: flex-end; gap: .625rem; padding: .75rem 1.125rem 1.125rem; flex-wrap: wrap;
+  position: sticky; bottom: 0; background: var(--surface); box-shadow: 0 -1px 0 var(--line); }
+.modal-breit { max-width: 52rem; }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sheetIn { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 
@@ -1160,4 +1162,51 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
   .main { padding: 0; max-width: none; }
   .protokoll { border: 0; box-shadow: none; padding: 0; max-width: none; }
   html[data-theme="dunkel"] { color-scheme: light; --bg: #fff; --surface: #fff; --surface-2: #f8f8f8; --ink: #111; --ink-2: #474747; --ink-3: #767676; --line: #e2e2e2; --line-2: #cfcfcf; --green-soft: #eef5e1; }
+}
+
+/* ---- Wenige Klicks (V15): Schnelleingabe, Aufgaben-Fenster, Protokoll-Fenster */
+.schnell { display: flex; gap: .5rem; align-items: stretch; }
+.schnell .input { flex: 1; min-width: 0; }
+.schnell .btn { flex: none; }
+.top-titel { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.top-titel:hover { text-decoration: underline; text-underline-offset: .2em; }
+.einfuegen { flex-wrap: wrap; overflow: visible; margin-top: -.375rem; }
+.einfuegen .chip[disabled] { opacity: .45; cursor: default; }
+/* lange Beschriftung bei großer Schrift: umbrechen statt überstehen */
+.einfuegen .chip, .pf-anwesend .chip { flex: 0 1 auto; max-width: 100%; height: auto; min-height: 2.125rem; padding-block: .3125rem; white-space: normal; text-align: left; }
+
+.af-zeilen { display: grid; gap: .5rem; }
+.af-zeile { display: grid; gap: .375rem; }
+.af-zeile + .af-zeile { padding-top: .5rem; border-top: 1px dashed var(--line); }
+.af-details { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: .375rem; }
+.af-details > * { min-width: 0; }
+.af-zeile.leer .af-details { display: none; }
+
+.pf { display: grid; gap: 1rem; padding-bottom: .5rem; }
+.pf-block { border-top: 1px solid var(--line); padding-top: .875rem; min-width: 0; }
+.pf-titel { display: flex; align-items: center; gap: .5rem; margin: 0 0 .625rem; font-size: 1.0625rem; font-weight: 650; overflow-wrap: anywhere; }
+.pf-titel .input { flex: 1; min-width: 0; }
+.pf-titel .top-nr { width: 1.75rem; height: 1.75rem; font-size: .875rem; }
+.pf-inhalt { display: grid; gap: .5rem; }
+.pf-top.leer .pf-inhalt { display: none; }
+.pf .textarea { min-height: 3.25rem; resize: none; overflow: hidden; }
+.pf-liste { display: grid; gap: .5rem; }
+.pf-zeile { display: grid; gap: .375rem; padding: .5rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); min-width: 0; }
+.pf-zeile.leer { background: transparent; border-style: dashed; }
+.pf-zeile.leer .pf-details { display: none; }
+.pf-zeile.weg { opacity: .55; }
+.pf-zeile.weg .textarea, .pf-zeile.weg .input { text-decoration: line-through; }
+.pf-kopf { display: flex; align-items: flex-start; gap: .5rem; min-width: 0; }
+.pf-kopf > .icon { margin-top: .8125rem; flex: none; color: var(--ink-3); }
+.pf-kopf .textarea, .pf-kopf .input { flex: 1; min-width: 0; }
+.pf-zeile .textarea { min-height: 2.75rem; }
+.pf-stimmen { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.6fr); gap: .375rem; align-items: end; }
+.pf-stimmen > * { min-width: 0; }
+.pf-stimmen label { display: grid; gap: .125rem; font-size: .8125rem; color: var(--ink-3); font-weight: 600; }
+.pf-wer { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: .375rem; }
+.pf-wer > * { min-width: 0; }
+.pf-anwesend { flex-wrap: wrap; overflow: visible; margin-bottom: .5rem; }
+@media (max-width: 30rem) {
+  .pf-stimmen { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pf-stimmen .select { grid-column: 1 / -1; }
 }

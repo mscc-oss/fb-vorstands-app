@@ -33,6 +33,7 @@ GERAETE = {
     'handy': dict(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=2),
     'tablet': dict(viewport={'width': 820, 'height': 1180}, is_mobile=True, has_touch=True, device_scale_factor=2),
     'computer': dict(viewport={'width': 1366, 'height': 900}),
+    'klein': dict(viewport={'width': 375, 'height': 812}, is_mobile=True, has_touch=True, device_scale_factor=2),
 }
 
 fehler = []
@@ -108,6 +109,13 @@ def dialog_speichern(page):
     page.wait_for_timeout(400)
 
 
+def verwerfen(page):
+    """Abbrechen mit Eingaben: Rückfrage „Eingaben verwerfen?“ bestätigen (V15)"""
+    page.click('.modal-foot .btn-ghost')
+    page.locator('.modal-backdrop').last.locator('.modal-foot .btn-danger').click()
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
+
+
 def seiten_pruefen(browser, basis, geraet, schrift, bilder):
     ctx, page, meldungen = neue_seite(browser, basis, geraet, schrift)
     for r in ROUTES:
@@ -144,55 +152,122 @@ def ablaeufe(browser, basis, bilder):
     }""")
     pruefe('Alter Zwischenspeicher wird verworfen und frisch geladen', erg == {'gesehen': [2], 'v': 2, 'neu': 2}, str(erg))
 
-    # Aufgabe anlegen und abhaken
+    # Aufgaben anlegen (zwei in einem Fenster, V15) und abhaken
     oeffnen(page, '#/aufgaben?filter=meine')
     vorher = page.locator('.task').count()
     page.click('[data-action=neu]')
-    page.fill('.modal input[name=titel]', 'Klicktest: Getränke bestellen')
-    page.fill('.modal input[name=faellig]', morgen)
-    dialog_speichern(page)
-    pruefe('Aufgabe angelegt', page.locator('.task', has_text='Klicktest: Getränke bestellen').count() == 1)
-    pruefe('Liste um eins länger', page.locator('.task').count() == vorher + 1)
+    erste = page.locator('.modal .af-zeile').nth(0)
+    erste.locator('[name=titel]').fill('Klicktest: Getränke bestellen')
+    erste.locator('[name=faellig]').fill(morgen)
+    erste.locator('[name=titel]').press('Enter')
+    pruefe('Aufgaben-Fenster: Enter springt in die nächste Zeile', page.evaluate("() => document.activeElement.closest('.af-zeile') === document.querySelectorAll('.modal .af-zeile')[1]"))
+    page.keyboard.type('Klicktest: Gläser spülen')
+    page.keyboard.press('Enter')
+    page.keyboard.press('Enter')
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
+    page.wait_for_timeout(400)
+    pruefe('Aufgaben-Fenster: Enter in leerer Zeile legt beide an', page.locator('.task', has_text='Klicktest: Getränke bestellen').count() == 1
+           and page.locator('.task', has_text='Klicktest: Gläser spülen').count() == 1)
+    pruefe('Liste um zwei länger', page.locator('.task').count() == vorher + 2)
     page.locator('.task', has_text='Klicktest: Getränke bestellen').locator('[data-erledigt]').click()
     page.wait_for_timeout(700)
     oeffnen(page, '#/aufgaben?filter=erledigt')
     pruefe('Aufgabe abgehakt', page.locator('.task.done', has_text='Klicktest: Getränke bestellen').count() == 1)
 
-    # Pflichtfeld: leere Aufgabe wird nicht gespeichert
+    # Pflichtfeld: leere Aufgabe wird nicht gespeichert; ohne Eingabe schließt Abbrechen ohne Rückfrage
     page.click('[data-action=neu]')
     page.click('.modal-foot .btn-primary')
     page.wait_for_timeout(300)
     pruefe('Pflichtfeld hält den Dialog offen', page.locator('.modal').count() == 1)
     page.click('.modal-foot .btn-ghost')
+    page.wait_for_timeout(200)
+    pruefe('Ohne Eingabe: Abbrechen schließt sofort', page.locator('.modal').count() == 0)
+    # Mit Eingabe: Hintergrund, Esc und Abbrechen fragen nach – nichts geht aus Versehen verloren (V15)
+    page.click('[data-action=neu]')
+    page.locator('.modal .af-zeile [name=titel]').first.fill('Nicht verlieren')
+    page.keyboard.press('Escape')
+    page.wait_for_timeout(200)
+    pruefe('Mit Eingabe: Esc fragt nach', page.locator('.modal').count() == 2 and 'verwerfen' in page.locator('.modal').last.inner_text())
+    page.locator('.modal-backdrop').last.locator('.modal-foot .btn-ghost').click()
+    page.wait_for_timeout(200)
+    pruefe('„Weiter bearbeiten“: Eingabe ist noch da', page.locator('.modal').count() == 1 and page.input_value('.modal .af-zeile [name=titel]') == 'Nicht verlieren')
+    verwerfen(page)
 
-    # Neue Sitzung
+    # Neue Sitzung samt Tagesordnung in einem Fenster (V15)
     oeffnen(page, '#/sitzungen')
     page.click('[data-action=neu]')
+    page.wait_for_function("() => document.activeElement?.closest('.modal')")  # erst nach dem eigenen Fokus des Fensters tippen
+    pruefe('Neue Sitzung: Datum, Uhrzeit und Ort vorgeschlagen', page.input_value('.modal input[name=datum]') > date.today().isoformat()
+           and page.input_value('.modal input[name=zeit]') != '' and page.input_value('.modal input[name=ort]') != '')
+    page.fill('.modal textarea[name=tops]', 'Klicktest: Kassenbericht (15)')
+    page.click('.modal [data-einfuegen=standard]')
+    tops_text = page.input_value('.modal textarea[name=tops]').split('\n')
+    pruefe('Standardpunkte: vorn die allgemeinen, Verschiedenes am Ende', len(tops_text) == 5 and tops_text[3] == 'Klicktest: Kassenbericht (15)' and tops_text[-1] == 'Verschiedenes', str(tops_text))
+    if page.locator('.modal [data-einfuegen=offen]').count():
+        page.click('.modal [data-einfuegen=offen]')
+        tops_text = page.input_value('.modal textarea[name=tops]').split('\n')
+        pruefe('Offene Punkte der letzten Sitzung vor Verschiedenes', len(tops_text) > 5 and tops_text[-1] == 'Verschiedenes', str(tops_text))
     page.fill('.modal input[name=datum]', (date.today() + timedelta(days=20)).isoformat())
-    page.fill('.modal input[name=zeit]', '19:30')
     page.click('.modal-foot .btn-primary')
     page.wait_for_url('**#/sitzung/*', timeout=8000)
-    page.wait_for_selector('.view .hero-box h1')
-    pruefe('Sitzung angelegt, Detailseite offen', 'Vorstandssitzung' in page.inner_text('.view .hero-box h1'))
+    page.wait_for_selector('.view .top')
+    titel_neu = page.evaluate("() => [...document.querySelectorAll('.top h3')].map((h) => h.lastChild.textContent.trim())")
+    pruefe('Sitzung samt Tagesordnung angelegt', 'Vorstandssitzung' in page.inner_text('.view .hero-box h1') and len(titel_neu) == len(tops_text)
+           and 'Klicktest: Kassenbericht' in titel_neu and '15 Min.' in page.locator('.top', has_text='Klicktest: Kassenbericht').inner_text(), str(titel_neu))
 
-    # Tagesordnung, Notizen, Beschluss in einer vorhandenen Sitzung
+    # Punkt einreichen ohne Dialog (V15): tippen, Enter – und gleich den nächsten
     oeffnen(page, '#/sitzung/s3')
     tops = page.locator('.top').count()
-    page.click('[data-action=top-neu]')
-    page.fill('.modal input[name=titel]', 'Klicktest: Getränkelager')
+    page.fill('[data-punkt] input', 'Klicktest: Getränkelager (10)')
+    page.press('[data-punkt] input', 'Enter')
+    page.wait_for_function(f"() => document.querySelectorAll('.top').length === {tops + 1}", timeout=8000)
+    page.wait_for_timeout(300)
+    pruefe('Punkt eingereicht, Feld bleibt bereit', page.evaluate("() => document.activeElement?.name") == 'punkt'
+           and '10 Min.' in page.locator('.top', has_text='Klicktest: Getränkelager').inner_text())
+
+    # Protokoll in einem Fenster (V15): Anwesenheit, Notizen, Ergebnis, Beschluss, Aufgabe, weiterer Punkt
+    page.locator('.top').first.locator('[data-fokus=notizen]').click()
+    page.wait_for_selector('.modal .pf')
+    page.wait_for_timeout(150)
+    pruefe('Protokoll-Fenster: Fokus gleich in den Notizen des Punkts', page.evaluate("() => document.activeElement?.dataset?.f") == 'notizen'
+           and page.evaluate("() => !!document.activeElement.closest('[data-t=\"0\"]')"))
+    page.keyboard.type('Notiz aus dem Klicktest')
+    t0 = page.locator('.modal [data-t="0"]')
+    t0.locator('[data-f=ergebnis]').fill('Ergebnis aus dem Klicktest')
+    t0.locator('[data-b="0"] [data-f=text]').fill('Klicktest-Beschluss')
+    t0.locator('[data-b="0"] [data-f=ja]').fill('5')
+    t0.locator('[data-b="0"] [data-f=nein]').fill('1')
+    pruefe('Beschluss: Ergebnis aus den Stimmen, nächste leere Zeile da', t0.locator('[data-b="0"] [data-f=angenommen]').input_value() == 'ja'
+           and t0.locator('[data-b]').count() == 2)
+    t0.locator('[data-a="0"] [data-f=titel]').fill('Klicktest-Aufgabe aus dem Protokoll')
+    t0.locator('[data-a="0"] [data-f=faellig]').fill(morgen)
+    page.locator('.modal [data-anwesend]').nth(0).click()
+    page.locator('.modal [data-anwesend]').nth(1).click()
+    page.locator('.modal .pf-top.leer > .pf-titel [data-f=titel]').fill('Klicktest: spontaner Punkt')
     dialog_speichern(page)
-    pruefe('TOP hinzugefügt', page.locator('.top').count() == tops + 1)
-    erster = page.locator('.top').first
-    erster.locator('[data-top]').click()
-    page.fill('.modal textarea[name=notizen]', 'Notiz aus dem Klicktest')
-    page.fill('.modal textarea[name=ergebnis]', 'Ergebnis aus dem Klicktest')
-    dialog_speichern(page)
-    pruefe('Notizen gespeichert', 'Notiz aus dem Klicktest' in page.locator('.top').first.inner_text())
-    page.locator('.top').first.locator('[data-beschluss-neu]').click()
-    page.fill('.modal textarea[name=text]', 'Klicktest-Beschluss')
-    page.fill('.modal input[name=ja]', '5')
-    dialog_speichern(page)
-    pruefe('Beschluss festgehalten', page.locator('.beschluss', has_text='Klicktest-Beschluss').count() == 1)
+    erster_text = page.locator('.top').first.inner_text()
+    pruefe('Protokoll gespeichert: Notizen, Ergebnis, Beschluss, Aufgabe', all(x in erster_text for x in
+           ['Notiz aus dem Klicktest', 'Ergebnis aus dem Klicktest', 'Klicktest-Beschluss', '5 ja · 1 nein', 'Klicktest-Aufgabe aus dem Protokoll']), erster_text[:400])
+    pruefe('Protokoll gespeichert: weiterer Punkt und Anwesenheit', page.locator('.top', has_text='Klicktest: spontaner Punkt').count() == 1
+           and '2 Personen' in page.inner_text('.view .card.stack'))
+
+    # Entwurf: Fenster ohne Speichern schließen – beim nächsten Öffnen ist alles wieder da
+    page.click('[data-action=protokoll]')
+    page.wait_for_selector('.modal .pf')
+    page.locator('.modal [data-t="1"] [data-f=notizen]').fill('Entwurf aus dem Klicktest')
+    page.keyboard.press('Escape')  # wie „Später“: schließt und behält den Entwurf
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
+    page.click('[data-action=protokoll]')
+    page.wait_for_selector('.modal .pf')
+    pruefe('Entwurf wiederhergestellt', page.input_value('.modal [data-t="1"] [data-f=notizen]') == 'Entwurf aus dem Klicktest'
+           and 'Entwurf wiederhergestellt' in page.inner_text('.modal [data-oben]'))
+    page.click('.modal [data-action=entwurf-verwerfen]')
+    page.locator('.modal-backdrop').last.locator('.modal-foot .btn-danger').click()
+    page.wait_for_timeout(200)
+    pruefe('Entwurf verworfen: wieder der gespeicherte Stand', page.locator('.modal').count() == 1
+           and page.input_value('.modal [data-t="1"] [data-f=notizen]') == '' and page.locator('.modal [data-oben] .notice').count() == 0)
+    page.locator('.modal-foot .btn-ghost', has_text='Später').click()
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
     titel = lambda: page.evaluate("() => [...document.querySelectorAll('.top h3')].map((h) => h.lastChild.textContent.trim())")
     vorher_titel = titel()
     page.locator('.top').last.locator('[data-hoch]').click()
@@ -206,7 +281,8 @@ def ablaeufe(browser, basis, bilder):
     # Protokoll
     oeffnen(page, '#/sitzung/s3/protokoll')
     text = page.inner_text('.protokoll')
-    pruefe('Protokoll mit TOPs, Notizen und Beschluss', 'TOP 1' in text and 'Notiz aus dem Klicktest' in text and 'Klicktest-Beschluss' in text)
+    pruefe('Protokoll mit TOPs, Notizen, Beschluss, Aufgabe und weiterem Punkt', 'TOP 1' in text and 'Notiz aus dem Klicktest' in text
+           and 'Klicktest-Beschluss' in text and 'Klicktest-Aufgabe aus dem Protokoll' in text and 'spontaner Punkt' in text)
     if bilder:
         page.screenshot(path=str(bilder / 'handy-protokoll-nach-klicktest.png'), full_page=True)
 
@@ -252,7 +328,7 @@ def ablaeufe(browser, basis, bilder):
     page.click('.modal-foot .btn-primary')
     page.wait_for_timeout(600)
     pruefe('Zimmer doppelt: abgelehnt, Dialog bleibt offen', page.locator('.modal').count() == 1)
-    page.click('.modal-foot .btn-ghost')
+    verwerfen(page)
     page.locator('.room', has_text='Zimmer 8').locator('[data-einzug]').click()
     page.click('.modal-foot .btn-primary')
     page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
@@ -307,12 +383,75 @@ def ablaeufe(browser, basis, bilder):
     oeffnen(page, '#/vermietungen')
     pruefe('Nach dem Ergänzen: Übernahme möglich', page.locator('[data-action=uebernehmen]').count() >= 1 and 'fehlt das Blatt' not in page.inner_text('[data-inhalt]'))
 
-    # Cockpit zeigt die neuen Daten
+    # Cockpit zeigt die neuen Daten; Punkt für die nächste Sitzung direkt dort einreichen (V15)
     oeffnen(page, '#/')
     pruefe('Cockpit zeigt Kennzahlen', page.locator('.kpi').count() >= 5)
+    karte = lambda: page.inner_text('[data-sitzung] .card.event')
+    import re as _re
+    zahl_vorher = int(_re.search(r'(\d+) Punkte auf der Tagesordnung', karte()).group(1))
+    page.fill('[data-sitzung] [data-punkt] input', 'Klicktest aus dem Cockpit')
+    page.press('[data-sitzung] [data-punkt] input', 'Enter')
+    page.wait_for_function(f"() => /{zahl_vorher + 1} Punkte auf der Tagesordnung/.test(document.querySelector('[data-sitzung] .card.event')?.textContent || '')", timeout=8000)
+    pruefe('Cockpit: Punkt eingereicht', True)
     blockiert = page.evaluate('() => window.fbApp.nachbau.blockiert')
     pruefe('Wächter: keine einzige Anfrage blockiert', not blockiert, str(blockiert))
     pruefe('keine Konsolenfehler in den Abläufen', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
+
+
+def fenster_ueberstand(page):
+    return page.evaluate("""() => {
+      const vw = document.documentElement.clientWidth;
+      const m = document.querySelector('.modal');
+      const bad = [...document.querySelectorAll('.modal *')].filter((e) => {
+        const b = e.getBoundingClientRect();
+        return b.width > 0 && b.height > 0 && (b.right > vw + 1 || b.left < -1);
+      });
+      return { scroll: m.scrollWidth, sichtbar: m.clientWidth, beispiele: bad.slice(0, 3).map((e) => e.tagName.toLowerCase() + '.' + String(e.className).split(' ')[0]) };
+    }""")
+
+
+def fenster_pruefen(browser, basis, bilder):
+    """Die großen Fenster (V15) bei 375 px und Schriftstufe „Sehr groß“: nichts steht seitlich über"""
+    ctx, page, meldungen = neue_seite(browser, basis, 'klein', 'sehr-gross')
+    ok_fenster = lambda u: u['scroll'] <= u['sichtbar'] + 1 and not u['beispiele']
+    oeffnen(page, '#/sitzungen')
+    page.click('[data-action=neu]')
+    page.wait_for_selector('.modal textarea[name=tops]')
+    page.click('.modal [data-einfuegen=standard]')
+    u = fenster_ueberstand(page)
+    pruefe('375 px „Sehr groß“: Fenster „Neue Sitzung“ ohne Überstand', ok_fenster(u), str(u))
+    if bilder:
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(bilder / 'klein-sehr-gross-neue-sitzung.png'))
+    verwerfen(page)
+    oeffnen(page, '#/sitzung/s3')
+    page.click('[data-action=protokoll]')
+    page.wait_for_selector('.modal .pf')
+    t0 = page.locator('.modal [data-t="0"]')
+    t0.locator('[data-b="0"] [data-f=text]').fill('Beschluss mit langem Wortlaut, damit die Zeile umbricht')
+    t0.locator('[data-a="0"] [data-f=titel]').fill('Aufgabe mit langem Titel, damit die Zeile umbricht')
+    t0.scroll_into_view_if_needed()
+    u = fenster_ueberstand(page)
+    pruefe('375 px „Sehr groß“: Protokoll-Fenster mit Beschluss und Aufgabe ohne Überstand', ok_fenster(u), str(u))
+    if bilder:
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(bilder / 'klein-sehr-gross-protokoll.png'))
+    pruefe('375 px „Sehr groß“: Knöpfe des Protokoll-Fensters in einer Zeile',
+           page.evaluate("() => new Set([...document.querySelectorAll('.modal-foot .btn')].map((b) => Math.round(b.getBoundingClientRect().top))).size") == 1)
+    page.locator('.modal-foot .btn-ghost', has_text='Später').click()
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
+    page.evaluate("() => Object.keys(localStorage).filter((k) => k.startsWith('fbv.entwurf.')).forEach((k) => localStorage.removeItem(k))")
+    oeffnen(page, '#/aufgaben')
+    page.click('[data-action=neu]')
+    page.locator('.modal .af-zeile [name=titel]').first.fill('Aufgabe mit langem Titel, damit die Zeile umbricht')
+    u = fenster_ueberstand(page)
+    pruefe('375 px „Sehr groß“: Aufgaben-Fenster ohne Überstand', ok_fenster(u), str(u))
+    if bilder:
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(bilder / 'klein-sehr-gross-aufgaben.png'))
+    verwerfen(page)
+    pruefe('Fenster bei 375 px: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
     ctx.close()
 
 
@@ -495,6 +634,7 @@ def main():
         seiten_pruefen(browser, basis, 'handy', 'sehr-gross', bilder)
         seiten_pruefen(browser, basis, 'tablet', 'sehr-gross', bilder)
         ablaeufe(browser, basis, bilder)
+        fenster_pruefen(browser, basis, bilder)
         anmeldeseite(browser, basis, bilder)
         konfig_anmeldung(browser, basis, bilder)
         browser.close()
