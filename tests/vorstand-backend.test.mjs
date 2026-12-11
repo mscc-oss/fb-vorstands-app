@@ -110,7 +110,7 @@ pruefe('Rollen ohne E-Mail: Fehler', validatePrivateConfig({ ...gut, rollen: { S
 const vorher = (await backend.liste('Zimmer')).length;
 const blockiertVorUebernahme = nachbau.blockiert.length;
 const quelle = await backend.zimmerQuelle('demo-zimmerliste');
-gleich('Zimmerliste: erstes Blatt gelesen', [quelle.titel, quelle.blatt, quelle.werte.length], ['Zimmerliste (Demo)', 'Vermietung', 5]);
+gleich('Zimmerliste: Blatt mit „Zimmer“ gefunden, nicht einfach das erste', [quelle.titel, quelle.blatt, quelle.werte.length], ['Zimmerliste (Demo)', 'Vermietung', 5]);
 const vorschau = zimmerAusTabelle(quelle.werte);
 gleich('Zimmerliste: vier Zimmer erkannt', vorschau.zimmer.map((z) => z.zimmer), ['Zimmer 1', 'Zimmer 2', 'Zimmer 9', 'Zimmer 10']);
 const lauf1 = await backend.zimmerUebernehmen(vorschau.zimmer);
@@ -127,6 +127,22 @@ try {
 } catch (e) {
   pruefe('unbekanntes Blatt: Fehler', /Gibtsnicht/.test(e.message) && e.code === 'eingabe', e.message);
 }
+const quelleFehler = async (name, fn, muster) => {
+  try {
+    await fn();
+    pruefe(name, false);
+  } catch (e) {
+    pruefe(name, muster.test(e.message) && e.code === 'eingabe', e.message);
+  }
+};
+await quelleFehler('„Vorstand-Daten“ selbst ist keine Zimmerliste', () => backend.zimmerQuelle(cfg.vorstandDaten), /Tabelle der App selbst/);
+await quelleFehler('auch nicht ihr Blatt „Zimmer“', () => backend.zimmerQuelle(cfg.vorstandDaten, 'Zimmer'), /Tabelle der App selbst/);
+await quelleFehler('Tabelle ohne Spalte „Zimmer“: Blätter genannt', () => backend.zimmerQuelle('demo-finanzen'), /in keinem Blatt.*Stand, Kategorien/);
+await quelleFehler('genanntes Blatt ohne Spalte „Zimmer“', () => backend.zimmerQuelle('demo-zimmerliste', 'Info'), /Im Blatt „Info“/);
+nachbau.daten.tabellen[cfg.vorstandDaten].Vermietungen = [['Zimmer', 'Bewohnt von'], ['5/5', 'Eva Beispiel']];
+const ausAltemBlatt = await backend.zimmerQuelle(cfg.vorstandDaten);
+gleich('altes eigenes Blatt in „Vorstand-Daten“ mit Spalte „Zimmer“ geht', [ausAltemBlatt.blatt, ausAltemBlatt.werte.length], ['Vermietungen', 2]);
+delete nachbau.daten.tabellen[cfg.vorstandDaten].Vermietungen;
 gleich('Wächter: bei der Übernahme nichts blockiert', nachbau.blockiert.length, blockiertVorUebernahme);
 
 console.log(`Backend: ${ok} bestanden, ${fehler} fehlgeschlagen`);

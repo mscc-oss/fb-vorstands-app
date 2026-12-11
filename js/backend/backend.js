@@ -13,7 +13,8 @@ import { Tabelle } from '../vorstand/tabelle.js';
 import { adressenAusZeilen, adressBlatt } from '../vorstand/adressen.js';
 import { finanzenAusZeilen } from '../vorstand/finanzen.js';
 import { naechsteFaelligkeit, alsDatum, alsIso, heute } from '../vorstand/logik.js';
-import { ohneHilfsfelder } from '../vorstand/zimmer.js';
+import { ohneHilfsfelder, zimmerKopf } from '../vorstand/zimmer.js';
+import { istBlatt } from '../vorstand/schema.js';
 import { norm } from '../lib/text.js';
 import { isoDate, addDays } from '../lib/dates.js';
 
@@ -111,20 +112,44 @@ export class VorstandBackend {
   archivieren(blatt, id, stand) { return this.tabelle.archivieren(blatt, id, stand); }
 
   /**
-   * Bisherige Zimmerliste lesen – nur lesen, für die einmalige Übernahme (V12). Echte Datumswerte kommen als
-   * Seriennummer, damit auch ein Datum mit verstecktem Jahr („1. November“) vollständig ankommt.
+   * Bisherige Zimmerliste lesen – nur lesen, für die einmalige Übernahme (V12). Ohne Blattangabe sucht die App das
+   * Blatt mit einer Spalte „Zimmer“. „Vorstand-Daten“ selbst ist keine Quelle (außer einem eigenen, alten Blatt darin).
+   * Echte Datumswerte kommen als Seriennummer, damit auch ein Datum mit verstecktem Jahr vollständig ankommt.
    * Liefert { titel, blatt, blaetter, werte }.
    */
   async zimmerQuelle(id, blatt = '') {
-    if (!id) throw Object.assign(new Error('Bitte die Adresse oder ID der bisherigen Tabelle eintragen.'), { code: 'eingabe' });
+    const eingabe = (text) => Object.assign(new Error(text), { code: 'eingabe' });
+    if (!id) throw eingabe('Bitte die Adresse oder ID der bisherigen Tabelle eintragen.');
     const meta = await this.anfrage('GET', `${SHEETS}/${enc(id)}${query({ fields: 'properties.title,sheets.properties.title' })}`);
+    const titel = meta.properties?.title || '';
     const blaetter = (meta.sheets || []).map((s) => s.properties?.title).filter(Boolean);
-    const name = blatt ? blaetter.find((b) => norm(b) === norm(blatt)) : blaetter[0];
-    if (!name) throw Object.assign(new Error(`Ein Blatt „${blatt}“ gibt es in dieser Tabelle nicht (vorhanden: ${blaetter.join(', ')}).`), { code: 'eingabe' });
-    const r = await this.anfrage('GET', `${SHEETS}/${enc(id)}/values/${enc(`'${name.replace(/'/g, "''")}'!A1:AZ`)}${query({
+    const eigene = id === this.cfg.vorstandDaten;
+    const eigeneText = 'Das ist „Vorstand-Daten“, die Tabelle der App selbst. Hier gehört der Link zu eurer bisherigen Zimmerliste hin – '
+      + 'der Tabelle, in der ihr die Zimmer bisher geführt habt.';
+    let kandidaten = blaetter.filter((b) => !(eigene && istBlatt(b)));
+    if (blatt) {
+      const name = blaetter.find((b) => norm(b) === norm(blatt));
+      if (!name) throw eingabe(`Ein Blatt „${blatt}“ gibt es in „${titel}“ nicht (vorhanden: ${blaetter.join(', ')}).`);
+      if (eigene && istBlatt(name)) throw eingabe(eigeneText);
+      kandidaten = [name];
+    }
+    kandidaten = kandidaten.slice(0, 25);
+    const bereich = (b, bis = '') => `'${b.replace(/'/g, "''")}'!A1:AZ${bis}`;
+    const kopf = kandidaten.length
+      ? await this.anfrage('GET', `${SHEETS}/${enc(id)}/values:batchGet${query({ ranges: kandidaten.map((b) => bereich(b, 30)), valueRenderOption: 'UNFORMATTED_VALUE' })}`)
+      : { valueRanges: [] };
+    const i = kandidaten.findIndex((b, j) => zimmerKopf(kopf.valueRanges?.[j]?.values) >= 0);
+    if (i < 0) {
+      if (eigene) throw eingabe(eigeneText);
+      throw eingabe(blatt
+        ? `Im Blatt „${kandidaten[0]}“ von „${titel}“ gibt es keine Spalte „Zimmer“ (Blätter: ${blaetter.join(', ')}).`
+        : `In „${titel}“ gibt es in keinem Blatt eine Spalte „Zimmer“ (Blätter: ${blaetter.join(', ')}). Ist das die Tabelle, in der ihr die Zimmer bisher geführt habt?`);
+    }
+    const name = kandidaten[i];
+    const r = await this.anfrage('GET', `${SHEETS}/${enc(id)}/values/${enc(bereich(name))}${query({
       valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER',
     })}`);
-    return { titel: meta.properties?.title || '', blatt: name, blaetter, werte: r.values || [] };
+    return { titel, blatt: name, blaetter, werte: r.values || [] };
   }
 
   /**

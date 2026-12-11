@@ -260,7 +260,7 @@ export function demoDaten(jetzt = new Date()) {
       'demo-vorstand-daten': { _titel: 'Vorstand-Daten (Demo)', ...blaetter },
       'demo-adressen': { _titel: 'Adressverzeichnis (Demo)', Adressen: adressen },
       'demo-finanzen': finanzen,
-      'demo-zimmerliste': { _titel: 'Zimmerliste (Demo)', Vermietung: alteListe },
+      'demo-zimmerliste': { _titel: 'Zimmerliste (Demo)', Info: [['Zimmerliste des Hauses'], ['Stand: laufend gepflegt vom Hauswart']], Vermietung: alteListe },
     },
     kalender: {
       'vorstand@demo': { summary: 'Vorstand', accessRole: 'owner', items: vorstandskalender },
