@@ -12,6 +12,7 @@ Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein 
 Benötigt: pip install playwright; Chrome oder `playwright install chromium`.
 """
 import argparse
+import re
 import contextlib
 import http.server
 import socketserver
@@ -315,7 +316,11 @@ def ablaeufe(browser, basis, bilder):
 
 def anmeldeseite(browser, basis, bilder):
     ctx, page, meldungen = neue_seite(browser, basis, 'handy', demo=False)
-    pruefe('Anmeldeseite: Hinweis ohne Client-ID', page.locator('.login .notice-gold').count() == 1)
+    client_id = re.search(r"googleClientId:\s*'([^']*)'", (ROOT / 'config.js').read_text(encoding='utf8'))
+    if client_id and client_id.group(1):
+        pruefe('Anmeldeseite: „Mit Google anmelden“ (Client-ID in config.js)', page.locator('.login .google-btn').count() == 1)
+    else:
+        pruefe('Anmeldeseite: Hinweis ohne Client-ID', page.locator('.login .notice-gold').count() == 1)
     oeffnen(page, '#/einrichtung')
     quelle = page.inner_text('[data-quelle]').strip()
     weiter = page.inner_text('[data-weiterleitung]').strip()
