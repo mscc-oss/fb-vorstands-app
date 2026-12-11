@@ -2,7 +2,7 @@
 
 Für die Admins. Einmal etwa eine Stunde; danach braucht es beim Amtswechsel nur noch die Schritte in Abschnitt 8. Ausprobieren geht vorher ohne alles: Auf der Anmeldeseite „Demo mit erfundenen Daten ansehen“.
 
-Benötigt werden: ein Konto mit Admin-Rechten im Google Workspace der Verbindung (für Gruppe und geteilte Ablage), Zugriff auf die Google Cloud Console und Schreibrechte im GitHub-Repository der App.
+Benötigt werden: das Admin-Konto des Google Workspace der Verbindung (z. B. `admin@frankonia-brunonia.de`) für Gruppe, geteilte Ablage und Google Cloud Console, ein eigenes Konto in der Gruppe des Vorstands für die Einrichtung in der App und Schreibrechte im GitHub-Repository der App.
 
 ## 1. Gruppe und geteilte Ablage „Vorstand“
 
@@ -24,21 +24,30 @@ Warum eine geteilte Ablage: Dateien gehören dann dem Verein, nicht dem Amtsinha
 - **Kassenbücher AHV und HBV** bleiben, wo sie sind – **nicht** in der Ablage „Vorstand“, sonst kann sie der ganze Vorstand lesen. Freigegeben nur für Kassenwart und Vorsitz (V6).
 - **Adressverzeichnis** (freiwillig): die vorhandene Tabelle des Schriftwarts; die Gruppe braucht Leserechte. Die App liest nur.
 
-## 4. OAuth-Client in der Google Cloud Console
+## 4. Zugangsschlüssel (OAuth-Client) in der Google Cloud Console
 
-1. Ein Projekt anlegen (z. B. „Vorstands-App“) und diese APIs aktivieren: **Google Sheets API**, **Google Calendar API**, **Google Drive API**, **People API**.
-2. **OAuth-Zustimmungsbildschirm:** Nutzertyp **„Intern“** (nur Konten der Domain), App-Name „Vorstand Frankonia-Brunonia“. Bereiche: `openid`, `email`, `profile`, `…/auth/drive.readonly`, `…/auth/spreadsheets`, `…/auth/calendar.events`, `…/auth/directory.readonly`.
-3. **Anmeldedaten → OAuth-Client-ID → Webanwendung:**
-   - Autorisierte JavaScript-Quellen: `https://mscc-oss.github.io` und zum Entwickeln `http://localhost:8080`
-   - Autorisierte Weiterleitungs-URIs: `https://mscc-oss.github.io/fb-vorstands-app/` und `http://localhost:8080/`
-4. Die **Client-ID** notieren (`…apps.googleusercontent.com`). Sie ist nicht geheim.
+Mit dem **Admin-Konto** der Verbindung, nicht mit einem privaten Konto: Die Zielgruppe „Intern“ (nur Konten der Domain) gibt es nur für Projekte, die zur Organisation der Domain gehören, und Projekt und Schlüssel gehören so der Verbindung statt einer Person. Ein Rechnungskonto ist nicht nötig. Begriffe in Klammern: englische Oberfläche.
 
-Warum genau diese Rechte und nicht mehr: V4 in [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md). Was die App mit `spreadsheets` und `calendar.events` darf, begrenzt zusätzlich der Wächter im Code.
+1. **Projekt anlegen:** https://console.cloud.google.com öffnen (oben rechts das Admin-Konto) → Projektauswahl → „Neues Projekt“ (New project) → Projektname `Vorstands-App`, Organisation und Speicherort `frankonia-brunonia.de` → „Erstellen“. Danach das neue Projekt oben in der Projektauswahl **auswählen**. Meldet die Console, der Dienst sei für das Konto deaktiviert: Admin-Konsole → Apps → Zusätzliche Google-Dienste → „Google Cloud“ einschalten.
+2. **APIs aktivieren:** Menü → „APIs und Dienste“ → „Bibliothek“ (Library) → nacheinander **Google Sheets API**, **Google Calendar API**, **Google Drive API** und **People API** öffnen und „Aktivieren“ (Enable).
+3. **Google Auth Platform einrichten:** Menü → „Google Auth Platform“ → „Jetzt starten“ (Get started):
+   - App-Informationen: App-Name `Vorstand Frankonia-Brunonia`, Nutzersupport-E-Mail: das Admin-Konto
+   - Zielgruppe: **„Intern“** – nicht „Extern“ und nicht den persönlichen Modus (lässt sich nicht mehr ändern). Ist „Intern“ nicht wählbar, gehört das Projekt nicht zur Organisation (Schritt 1).
+   - Kontaktdaten: das Admin-Konto; der Nutzerdatenrichtlinie zustimmen → „Erstellen“
+   - Unter „Datenzugriff“ ist bei „Intern“ nichts einzutragen. Die App fragt ihre Bereiche bei der Anmeldung selbst an: `openid`, `email`, `profile`, `drive.readonly`, `spreadsheets`, `calendar.events`, `directory.readonly`.
+4. **Client erstellen:** „Clients“ → „Client erstellen“ (Create client) → Anwendungstyp **„Webanwendung“** (Web application), Name `Vorstands-App`:
+   - Autorisierte JavaScript-Quellen: `https://mscc-oss.github.io` – **ohne** Pfad und ohne Schrägstrich am Ende; zum Entwickeln zusätzlich `http://localhost:8080`
+   - Autorisierte Weiterleitungs-URIs: `https://mscc-oss.github.io/fb-vorstands-app/` – **mit** Schrägstrich am Ende; zum Entwickeln zusätzlich `http://localhost:8080/`
+   - „Erstellen“ und die **Client-ID** kopieren (`…apps.googleusercontent.com`). Sie ist nicht geheim. Den Clientschlüssel (Client secret) braucht die App nicht – nirgends eintragen.
+
+Änderungen an diesen Einstellungen brauchen laut Google 5 Minuten bis einige Stunden, bis sie wirken. Die Einrichtung in der App zeigt Quelle und Weiterleitungs-URI für die Adresse an, unter der sie gerade läuft.
+
+Warum genau diese Rechte und nicht mehr: V4 in [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md). Was die App mit `spreadsheets` und `calendar.events` darf, begrenzt zusätzlich der Wächter im Code. Warum ein eigener Schlüssel und nicht der der Mitglieder-App: V1.
 
 ## 5. App verbinden
 
 1. **GitHub Pages einschalten:** Repository → Settings → Pages → Source: **„GitHub Actions“**. Jeder Push auf `main` veröffentlicht die App unter `https://mscc-oss.github.io/fb-vorstands-app/` (`.github/workflows/pages.yml`).
-2. Die App öffnen → **Einrichtung** → Client-ID eintragen → mit dem eigenen Verbindungskonto anmelden. Solange noch keine private Konfiguration eingetragen ist, darf jedes Konto der Domain die Einrichtung öffnen (V9).
+2. **Client-ID eintragen:** am einfachsten gleich dauerhaft – auf GitHub `config.js` öffnen → Stift (Edit) → die Client-ID zwischen die Anführungszeichen bei `googleClientId` setzen → „Commit changes“; nach etwa einer Minute ist die Anmeldung für alle da. Zum Ausprobieren geht auch: App → **Einrichtung** → Client-ID → „Auf diesem Gerät übernehmen“. Dann **mit dem eigenen Vorstandskonto** anmelden, nicht mit dem Admin-Konto: Nach der Einrichtung kommt nur hinein, wer in der Gruppe `vorstand@…` ist. Solange noch keine private Konfiguration eingetragen ist, darf jedes Konto der Domain die Einrichtung öffnen (V9).
 3. **Tabelle „Vorstand-Daten“:** ID eintragen oder **„Neu anlegen“**. Die neue Tabelle entsteht im eigenen Drive; danach in die Ablage „Vorstand“ verschieben (die ID bleibt gleich).
 4. Vorstandskalender, Kalender der Verbindung, Adressverzeichnis (und ggf. Blattname), Finanzübersicht, Kassenbücher (nur für Link und Prüfung), Ordner, **Admins**, **Rollen** (E-Mail → Amt, z. B. „x – Sprecher“), Gruppe des Vorstands, Objekte im Haus und Statusgruppen eintragen. Statt einer ID geht auch die ganze Adresse aus dem Browser.
 5. **„Verbindung prüfen“**, bis alles grün ist. Gelb heißt freiwillig oder nur ein Hinweis; ein nicht lesbares Kassenbuch ist richtig so, wenn nur Kassenwart und Vorsitz Zugriff haben.
@@ -58,7 +67,7 @@ In die Übersicht kommen nur Summen: Kontostand, Einnahmen und Ausgaben des Jahr
 
 ## 7. Für den Vorstand
 
-- Adresse: `https://mscc-oss.github.io/fb-vorstands-app/` – auf dem Handy über „Zum Startbildschirm hinzufügen“ installierbar.
+- Adresse: `https://mscc-oss.github.io/fb-vorstands-app/` – installierbar: iPhone in Safari über Teilen → „Zum Home-Bildschirm“, Android in Chrome über das Menü → „Zum Startbildschirm hinzufügen“.
 - Anmelden mit dem Verbindungskonto; beim ersten Mal die Berechtigungen bestätigen.
 - Tipp für die erste Sitzung: Sitzung anlegen, jeder trägt seine TOPs ein, in der Sitzung je TOP Notizen, Beschlüsse und Aufgaben festhalten, danach „Protokoll“ → drucken oder als PDF in „Protokolle“ ablegen.
 
@@ -73,6 +82,11 @@ In die Übersicht kommen nur Summen: Kontostand, Einnahmen und Ausgaben des Jahr
 
 | Meldung | Ursache und Abhilfe |
 |---|---|
+| Google: `redirect_uri_mismatch` | Weiterleitungs-URI im Zugangsschlüssel nicht exakt wie in Abschnitt 4 (https, Schrägstrich am Ende) – korrigieren oder nach einer Änderung noch etwas warten. |
+| Google: `origin_mismatch` | JavaScript-Quelle mit Pfad oder Schrägstrich eingetragen – nur `https://mscc-oss.github.io`. |
+| Google: `org_internal` | Mit einem Konto außerhalb der Verbindung angemeldet, z. B. einem privaten Gmail-Konto. |
+| Google: „Zugriff blockiert“ / `admin_policy_enforced` | Der Workspace lässt die App nicht zu: Admin-Konsole → Sicherheit → Zugriffs- und Datenverwaltung → API-Steuerung → die App (Client-ID) als vertrauenswürdig einstufen. |
+| Google: „… API has not been used in project …“ | Die genannte API ist im Cloud-Projekt nicht aktiviert (Abschnitt 4, Schritt 2). |
 | „Diese App ist dem Vorstand vorbehalten“ | Das Konto kann `config_vorstand.json` nicht lesen: nicht in der Gruppe, Datei nicht in der Ablage „Vorstand“ oder falsche `privateConfigId` in `config.js`. |
 | „Falsches Konto“ | Mit einem privaten Google-Konto angemeldet – abmelden, mit dem Verbindungskonto anmelden. |
 | „App-Einstellungen fehlerhaft“ | `config_vorstand.json` ist ungültig oder eine Nur-lesen-Tabelle ist als Schreibziel eingetragen. In der Einrichtung prüfen und neu herunterladen. |
