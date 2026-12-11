@@ -33,6 +33,7 @@ const CORE = [
   './js/views/login.js',
   './js/views/mehr.js',
   './js/views/mitglieder.js',
+  './js/views/protokollfenster.js',
   './js/views/sitzungen.js',
   './js/views/teile.js',
   './js/views/termine.js',

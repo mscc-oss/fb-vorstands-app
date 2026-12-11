@@ -1,8 +1,10 @@
 // Cockpit: der Überblick für den Vorstand – eigene Aufgaben, nächste Sitzung, Fristen, Haus, Kassen, Termine
 import { html, setHtml, icon, sectionTitle, skeletonList, errorBox, emptyState, on } from '../ui.js';
 import {
-  datenLaden, personenLaden, aufgabeZeile, aufgabenBedienen, aufgabeDialog, nameVon, datumBlock, faelligMeta, fehltBlattHinweis,
+  datenLaden, personenLaden, aufgabeZeile, aufgabenBedienen, aufgabenFenster, nameVon, datumBlock, faelligMeta, fehltBlattHinweis,
+  punktFormular, punkteEinreichenBedienen, punktFokusSetzen,
 } from './teile.js';
+import { neueSitzung } from './sitzungen.js';
 import {
   aufgabenSortieren, offen, istUeberfaellig, fristOffen, fristenSortieren, tageBis, sitzungenTeilen, topsVon, euro, alsDatum,
 } from '../vorstand/logik.js';
@@ -45,7 +47,9 @@ export default async function cockpit(ctx) {
   let personen = [];
   let finanzen = null;
   aufgabenBedienen(el, app, () => ({ aufgaben: daten?.Aufgaben || [], personen }));
-  on(el, 'click', '[data-action=neue-aufgabe]', () => aufgabeDialog(app, { personen }));
+  punkteEinreichenBedienen(el, app, () => daten?.Tagesordnung);
+  on(el, 'click', '[data-action=neue-aufgabe]', () => aufgabenFenster(app, { personen }));
+  on(el, 'click', '[data-action=sitzung-planen]', () => neueSitzung(app, daten));
 
   const zeichnen = () => {
     if (!ctx.alive() || !daten) return;
@@ -85,8 +89,10 @@ export default async function cockpit(ctx) {
           <h3>${naechste.titel}</h3>
           <div class="meta"><span>${icon('clock')}${fTime(alsDatum(naechste.beginn))} Uhr</span>${naechste.ort ? html`<span>${icon('pin')}${naechste.ort}</span>` : ''}</div>
           <div class="meta" style="margin-top:.375rem"><span>${icon('list')}${topsVon(Tagesordnung, naechste.id).length} Punkte auf der Tagesordnung</span></div>
-        </div></a>`
-        : html`<div class="card">${emptyState('clipboard', 'Keine Sitzung geplant', '', html`<a class="btn btn-sm" href="#/sitzungen">Sitzung planen</a>`)}</div>`}`);
+        </div></a>
+        <div style="margin-top:.5rem">${punktFormular(naechste.id, { platzhalter: 'Punkt für diese Sitzung einreichen …' })}</div>`
+        : html`<div class="card">${emptyState('clipboard', 'Keine Sitzung geplant', '', html`<button type="button" class="btn btn-sm" data-action="sitzung-planen">${icon('plus', 'icon-sm')}Sitzung planen</button>`)}</div>`}`);
+    punktFokusSetzen(el);
 
     setHtml(el.querySelector('[data-fristen]'), html`
       ${sectionTitle('Fristen', { href: '#/termine', label: 'Alle Fristen' })}

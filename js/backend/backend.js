@@ -110,6 +110,9 @@ export class VorstandBackend {
   anlegen(blatt, daten) { return this.tabelle.anlegen(blatt, daten); }
   aendern(blatt, id, felder, stand) { return this.tabelle.aendern(blatt, id, felder, stand); }
   archivieren(blatt, id, stand) { return this.tabelle.archivieren(blatt, id, stand); }
+  /** Mehreres auf einmal (V15): je Blatt eine Anfrage; ändern auch über Blätter hinweg, Konflikte vorab */
+  anlegenMehrere(blatt, liste) { return this.tabelle.anlegenMehrere(blatt, liste); }
+  aendernMehrere(liste) { return this.tabelle.aendernMehrere(liste); }
 
   /**
    * Bisherige Zimmerliste lesen – nur lesen, für die einmalige Übernahme (V12). Ohne Blattangabe sucht die App das
@@ -223,6 +226,57 @@ export class VorstandBackend {
       await this.terminLoeschen(t.id).catch(() => {});
       throw e;
     }
+  }
+
+  /**
+   * Neue Sitzung samt Tagesordnung aus einem Fenster (V15): Termin und Zeile wie oben, dann alle Punkte mit einer
+   * Anfrage. Scheitern die Punkte, wird die Sitzung samt Termin wieder entfernt – ein zweiter Versuch legt nichts doppelt an.
+   */
+  async sitzungMitTagesordnung(felder, tops = []) {
+    const sitzung = await this.sitzungAnlegen(felder);
+    try {
+      const liste = await this.anlegenMehrere('Tagesordnung',
+        tops.map((t, i) => ({ ...t, sitzungId: sitzung.id, nr: String(i + 1), eingereichtVon: t.eingereichtVon || this.user.email })));
+      return { sitzung, tops: liste };
+    } catch (e) {
+      await this.sitzungArchivieren(sitzung).catch(() => {});
+      throw e;
+    }
+  }
+
+  /**
+   * Protokoll aus einem Fenster speichern (V15). Erst alle Änderungen gebündelt – auch die Sitzung selbst (Anwesenheit,
+   * Stand) –, mit Prüfung aller Stände vorab; dann neue Punkte, Beschlüsse und Aufgaben, je Blatt eine Anfrage.
+   * Neue Beschlüsse und Aufgaben nennen ihren Punkt mit `top`: der Kennung eines vorhandenen oder dem `schluessel`
+   * eines neuen. Nach jedem Schritt meldet `nachSchritt(schritt, ergebnisse)` das Geschriebene, damit ein zweiter
+   * Versuch nach einem Fehler nichts doppelt anlegt.
+   * @param {{ aendern?: object[], neueTops?: object[], neueBeschluesse?: object[], neueAufgaben?: object[] }} plan
+   */
+  async protokollSpeichern(sitzung, plan, { nachSchritt = () => {} } = {}) {
+    const aus = { geaendert: [], tops: [], beschluesse: [], aufgaben: [] };
+    if (plan.aendern?.length) {
+      aus.geaendert = await this.aendernMehrere(plan.aendern);
+      nachSchritt('geaendert', aus.geaendert);
+    }
+    const neueIds = new Map();
+    if (plan.neueTops?.length) {
+      aus.tops = await this.anlegenMehrere('Tagesordnung', plan.neueTops.map(({ schluessel, ...t }) =>
+        ({ ...t, sitzungId: sitzung.id, eingereichtVon: t.eingereichtVon || this.user.email })));
+      plan.neueTops.forEach((t, i) => neueIds.set(t.schluessel, aus.tops[i].id));
+      nachSchritt('tops', aus.tops);
+    }
+    const topId = (top) => neueIds.get(top) || top || '';
+    if (plan.neueBeschluesse?.length) {
+      aus.beschluesse = await this.anlegenMehrere('Beschluesse', plan.neueBeschluesse.map(({ top, ...b }) =>
+        ({ ...b, sitzungId: sitzung.id, topId: topId(top) })));
+      nachSchritt('beschluesse', aus.beschluesse);
+    }
+    if (plan.neueAufgaben?.length) {
+      aus.aufgaben = await this.anlegenMehrere('Aufgaben', plan.neueAufgaben.map(({ top, ...a }) =>
+        ({ status: 'offen', prioritaet: 'normal', bereich: 'Allgemein', ...a, sitzungId: sitzung.id, topId: topId(top) })));
+      nachSchritt('aufgaben', aus.aufgaben);
+    }
+    return aus;
   }
 
   async sitzungAendern(s, felder) {

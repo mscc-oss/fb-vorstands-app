@@ -1,7 +1,8 @@
 // Gemeinsame Bausteine der Ansichten: Daten laden, Formulare im Dialog, Aufgaben-Zeilen, Fälligkeiten
 import { html, raw, setHtml, icon, openModal, toast, showError, formData, confirmDialog, on, notice } from '../ui.js';
 import { BEREICHE } from '../vorstand/schema.js';
-import { alsDatum, alsIso, tageBis } from '../vorstand/logik.js';
+import { alsDatum, alsIso, tageBis, topsAusText, topsVon, STANDARDPUNKTE } from '../vorstand/logik.js';
+import { norm } from '../lib/text.js';
 import { fDateNoYear, fEventWhen, fWeekdayShort, fMonthShort } from '../lib/dates.js';
 import { DATEN_BLAETTER } from '../backend/backend.js';
 
@@ -133,21 +134,30 @@ export function personAuswahl(name, label, personen, wert, { leer = '– offen �
   return auswahl(name, label, opts, { wert: String(wert || '').toLowerCase(), leer });
 }
 
+/** Rückfrage, bevor Eingaben verloren gehen (V15) – nur wenn wirklich etwas eingegeben wurde */
+export const verwerfenFragen = (geaendert) => !geaendert || confirmDialog('Was du eingegeben hast, ist noch nicht gespeichert.',
+  { title: 'Eingaben verwerfen?', ok: 'Verwerfen', danger: true, abbrechen: 'Weiter bearbeiten' });
+
 /**
  * Formular im Dialog. speichern(daten) schreibt und baut die Seite neu auf; danach schließt der Dialog.
  * Pflichtfelder werden vorher geprüft. Bei einem Konflikt (jemand war schneller) schließt der Dialog und die Seite
- * zeigt den neuen Stand; andere Fehler bleiben im Dialog, damit nichts Getipptes verloren geht.
+ * zeigt den neuen Stand; andere Fehler bleiben im Dialog, damit nichts Getipptes verloren geht. Schließen über
+ * Hintergrund, Esc, × oder „Abbrechen“ fragt nach, sobald etwas eingegeben wurde (V15).
+ * onOpen(form, close, merken): `merken()` zählt eine Änderung, die nicht per Tastatur kam (etwa ein eingefügter Vorschlag).
  */
-export function formDialog(app, { titel, inhalt, speichernText = 'Speichern', speichern, loeschen = null, onOpen = null }) {
+export function formDialog(app, { titel, inhalt, speichernText = 'Speichern', speichern, loeschen = null, onOpen = null, breit = false }) {
   const form = document.createElement('form');
   form.className = 'dialog-form';
   form.noValidate = true;
   setHtml(form, inhalt);
+  let geaendert = false;
+  const merken = () => { geaendert = true; };
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     form.closest('.modal')?.querySelector('.modal-foot .btn-primary')?.click();
   });
-  form.addEventListener('input', (e) => e.target.classList?.remove('invalid'));
+  form.addEventListener('input', (e) => { e.target.classList?.remove('invalid'); merken(); });
+  form.addEventListener('change', merken);
   const ausfuehren = async (fn, close) => {
     try {
       await fn();
@@ -170,7 +180,7 @@ export function formDialog(app, { titel, inhalt, speichernText = 'Speichern', sp
       },
     });
   }
-  actions.push({ label: 'Abbrechen', kind: 'ghost', value: null });
+  actions.push({ label: 'Abbrechen', kind: 'ghost', value: null, onClick: async () => ((await verwerfenFragen(geaendert)) ? undefined : false) });
   actions.push({
     label: speichernText,
     kind: 'primary',
@@ -186,7 +196,130 @@ export function formDialog(app, { titel, inhalt, speichernText = 'Speichern', sp
       return undefined;
     },
   });
-  return openModal({ title: titel, body: form, actions, onOpen: (_, close) => onOpen?.(form, close) });
+  return openModal({
+    title: titel, body: form, actions, breit, vorSchliessen: () => verwerfenFragen(geaendert), onOpen: (_, close) => onOpen?.(form, close, merken),
+  });
+}
+
+/* ------------------------------------------------------------------ Schnelleingaben (V15) */
+
+/** Auswahl ohne Beschriftung über dem Feld – für Zeilen in Listen; die Beschriftung liest der Screenreader */
+export function personFeld(name, label, personen, wert, { leer = '– offen –' } = {}) {
+  const w = String(wert || '').toLowerCase();
+  const vorhanden = personen.some((p) => p.email === w);
+  return html`<select class="select" name="${name}" aria-label="${label}">
+    <option value="">${leer}</option>
+    ${!vorhanden && w ? html`<option value="${w}" selected>${w}</option>` : ''}
+    ${personen.map((p) => html`<option value="${p.email}"${p.email === w ? raw(' selected') : ''}>${p.amt ? `${p.name} (${p.amt})` : p.name}</option>`)}
+  </select>`;
+}
+
+/** Aus einem html-Baustein ein Element machen (zum Anhängen neuer Zeilen) */
+export function element(baustein) {
+  const box = document.createElement('div');
+  setHtml(box, baustein);
+  return box.firstElementChild;
+}
+
+/**
+ * Mehrere Aufgaben in einem Fenster (V15): je Zeile Was, Wer, bis wann. Beim Tippen entsteht die nächste Zeile von
+ * selbst; Enter springt dorthin, Enter in einer leeren Zeile legt alle an.
+ */
+export function aufgabenFenster(app, { personen = [], vorgaben = {} } = {}) {
+  const zeile = () => html`<div class="af-zeile leer">
+    <input class="input" name="titel" placeholder="Was ist zu tun?" aria-label="Was ist zu tun?" autocomplete="off" enterkeyhint="next">
+    <div class="af-details">
+      ${personFeld('verantwortlich', 'Wer kümmert sich?', personen, vorgaben.verantwortlich ?? app.user.email)}
+      <input class="input" type="date" name="faellig" aria-label="Bis wann?" title="Bis wann?">
+    </div>
+  </div>`;
+  const inhalt = html`
+    <div class="af-zeilen" data-zeilen>${zeile()}</div>
+    <p class="hint" style="margin:.25rem 0 .875rem">Enter springt in die nächste Zeile, Enter in einer leeren Zeile legt alles an.</p>
+    ${auswahl('bereich', 'Bereich', BEREICHE, { wert: vorgaben.bereich || 'Allgemein' })}`;
+  return formDialog(app, {
+    titel: 'Neue Aufgaben',
+    inhalt,
+    speichernText: 'Anlegen',
+    onOpen: (form) => {
+      const box = form.querySelector('[data-zeilen]');
+      form.addEventListener('input', (e) => {
+        const z = e.target.closest('.af-zeile');
+        if (!z || e.target.name !== 'titel') return;
+        z.classList.toggle('leer', !e.target.value.trim());
+        if (z === box.lastElementChild && e.target.value.trim()) box.appendChild(element(zeile()));
+      });
+      // Enter: in die nächste Zeile; in einer leeren Zeile alles anlegen (ein Formular mit mehreren Feldern und ohne
+      // eigenen Absende-Knopf schickt der Browser bei Enter nicht von selbst ab)
+      form.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.target.name !== 'titel') return;
+        e.preventDefault();
+        if (e.target.value.trim()) e.target.closest('.af-zeile').nextElementSibling?.querySelector('[name=titel]')?.focus();
+        else form.closest('.modal')?.querySelector('.modal-foot .btn-primary')?.click();
+      });
+    },
+    speichern: async (d, form) => {
+      const liste = [...form.querySelectorAll('.af-zeile')].map((z) => ({
+        titel: z.querySelector('[name=titel]').value.trim(),
+        verantwortlich: z.querySelector('[name=verantwortlich]').value,
+        faellig: z.querySelector('[name=faellig]').value,
+      })).filter((a) => a.titel);
+      if (!liste.length) {
+        form.querySelector('[name=titel]').classList.add('invalid');
+        throw Object.assign(new Error('Bitte mindestens eine Aufgabe eintragen.'), { code: 'eingabe' });
+      }
+      await app.backend.anlegenMehrere('Aufgaben', liste.map((a) => ({ status: 'offen', prioritaet: 'normal', ...vorgaben, ...a, bereich: d.bereich })));
+      await nachAenderung(app, liste.length === 1 ? 'Aufgabe angelegt' : `${liste.length} Aufgaben angelegt`);
+    },
+  });
+}
+
+/** Feld, in das nach dem Neuzeichnen wieder geschrieben wird – so lassen sich Punkte hintereinander einreichen.
+ * Gilt einige Sekunden, weil eine Seite nach dem Speichern auch zweimal zeichnen kann (Daten, dann Personen). */
+let punktFokus = { id: '', bis: 0 };
+
+/** „Punkt einreichen“ ohne Dialog: tippen, Enter. Mehrere Punkte durch Zeilenumbruch (beim Einfügen). */
+export const punktFormular = (sitzungId, { platzhalter = 'Punkt einreichen, z. B. Kassenbericht (15)' } = {}) => html`
+  <form class="schnell" data-punkt="${sitzungId}" novalidate>
+    <input class="input" name="punkt" placeholder="${platzhalter}" aria-label="Punkt für die Tagesordnung" autocomplete="off" enterkeyhint="send">
+    <button class="btn" type="submit">${icon('plus', 'icon-sm')}<span>Einreichen</span></button>
+  </form>`;
+
+/** Nach dem Zeichnen: war gerade ein Punkt eingereicht, gleich wieder ins Feld */
+export function punktFokusSetzen(el) {
+  if (!punktFokus.id || Date.now() > punktFokus.bis) return;
+  el.querySelector(`[data-punkt="${CSS.escape(punktFokus.id)}"] input`)?.focus({ preventScroll: true });
+}
+
+/**
+ * Eingereichte Punkte anhängen; steht „Verschiedenes“ am Ende, bleibt es dort. holen() liefert die Tagesordnung.
+ */
+export function punkteEinreichenBedienen(el, app, holen) {
+  on(el, 'submit', '[data-punkt]', async (e, form) => {
+    e.preventDefault();
+    const feld = form.elements.punkt;
+    const neu = topsAusText(feld.value);
+    if (!neu.length) { feld.focus(); return; }
+    const btn = form.querySelector('button');
+    btn.disabled = true;
+    try {
+      const sitzungId = form.dataset.punkt;
+      const liste = topsVon(holen() || [], sitzungId);
+      const letzter = liste[liste.length - 1];
+      const ende = letzter && STANDARDPUNKTE.ende.some((p) => norm(p) === norm(letzter.titel)) ? letzter : null;
+      const ab = ende ? Number(ende.nr) || liste.length : liste.length + 1;
+      await app.backend.anlegenMehrere('Tagesordnung', neu.map((t, i) => ({ ...t, sitzungId, nr: String(ab + i), eingereichtVon: app.user.email })));
+      if (ende) {
+        await app.backend.aendern('Tagesordnung', ende.id, { nr: String(ab + neu.length) }, { stand: ende.geaendert, zeile: ende._zeile })
+          .catch((err) => console.warn('„Verschiedenes“ nicht ans Ende gerückt', err));
+      }
+      punktFokus = { id: sitzungId, bis: Date.now() + 4000 };
+      await nachAenderung(app, neu.length === 1 ? 'Punkt eingereicht' : `${neu.length} Punkte eingereicht`);
+    } catch (err) {
+      btn.disabled = false;
+      await speicherFehler(app, err);
+    }
+  });
 }
 
 /* ------------------------------------------------------------------ Aufgaben */

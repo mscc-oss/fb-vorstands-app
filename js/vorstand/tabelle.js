@@ -7,6 +7,9 @@
 //   • Zeilen werden über ihre `id` gefunden und vor dem Schreiben geprüft – Sortieren in Google schadet nicht.
 //   • Geschrieben wird immer roh (RAW) und nur genau eine Zeile – genau das, was der Wächter zulässt.
 //   • Jede Änderung landet zusätzlich im Blatt „Verlauf“ (nur anhängen, nur geänderte Felder).
+//   • Mehreres auf einmal (V15): `anlegenMehrere` hängt alle Zeilen eines Blatts mit einer Anfrage an,
+//     `aendernMehrere` schreibt einzelne ganze Zeilen auch über Blätter hinweg gebündelt – nach einer Prüfung
+//     aller Stände vorab (alles oder nichts).
 // Anfragen gehen über `anfrage(method, url, body)` → JSON. In der App ist das `api()` aus
 // js/google/client.js, das jede ändernde Anfrage vorher durch den Wächter schickt; in der Demo und in den
 // Tests der Google-Nachbau aus js/vorstand/nachbau.js, der ebenfalls jede Anfrage durch den Wächter schickt (V8).
@@ -212,15 +215,121 @@ export class Tabelle {
   }
 
   anhaengen(blatt, zeile) {
+    return this.anhaengenMehrere(blatt, [zeile]);
+  }
+
+  anhaengenMehrere(blatt, zeilen) {
     const query = { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' };
-    return this.anfrage('POST', this.url(`'${blatt}'!A1`, ':append', query), { values: [zeile] });
+    return this.anfrage('POST', this.url(`'${blatt}'!A1`, ':append', query), { values: zeilen });
   }
 
   async verlauf(blatt, id, aktion, vorher, nachher) {
+    await this.verlaufMehrere([{ blatt, id, aktion, vorher, nachher }]);
+  }
+
+  /** Mehrere Einträge im „Verlauf“ mit einer Anfrage: [{ blatt, id, aktion, vorher, nachher }] */
+  async verlaufMehrere(eintraege) {
+    if (!eintraege.length) return;
     await this.kopfPruefen('Verlauf');
-    const json = (o) => (Object.keys(o).length ? kuerzen(JSON.stringify(o)) : '');
-    const eintrag = { wann: this.jetzt(), wer: this.wer, blatt, datensatz: id, aktion, vorher: json(vorher), nachher: json(nachher) };
-    await this.anhaengen('Verlauf', datensatzZuZeile('Verlauf', eintrag));
+    const json = (o) => (o && Object.keys(o).length ? kuerzen(JSON.stringify(o)) : '');
+    const wann = this.jetzt();
+    await this.anhaengenMehrere('Verlauf', eintraege.map((e) => datensatzZuZeile('Verlauf', {
+      wann, wer: this.wer, blatt: e.blatt, datensatz: e.id, aktion: e.aktion, vorher: json(e.vorher), nachher: json(e.nachher),
+    })));
+  }
+
+  /**
+   * Mehrere neue Datensätze in einem Blatt (V15): Alle werden geprüft, bevor etwas geschrieben wird; dann eine Anfrage
+   * zum Anhängen und eine für den Verlauf. Gibt die Datensätze in derselben Reihenfolge zurück.
+   */
+  async anlegenMehrere(blatt, liste) {
+    if (!liste?.length) return [];
+    this.nurDatensaetze(blatt);
+    await this.kopfPruefen(blatt);
+    await this.kopfPruefen('Verlauf');
+    const t = this.jetzt();
+    const neu = liste.map((daten) => {
+      const fach = nurFachlich(daten);
+      const d = { ...fach, id: this.id(), erstellt: t, erstelltVon: this.wer, geaendert: t, geaendertVon: this.wer, archiviert: '' };
+      return { fach, d, zeile: datensatzZuZeile(blatt, d) };
+    });
+    const r = await this.anhaengenMehrere(blatt, neu.map((x) => x.zeile));
+    await this.verlaufMehrere(neu.map((x) => ({ blatt, id: x.d.id, aktion: 'angelegt', vorher: {}, nachher: x.fach })));
+    const start = Number(String(r?.updates?.updatedRange || '').match(/!A(\d+)/)?.[1]) || 0;
+    return neu.map((x, i) => ({ ...zeileZuDatensatz(blatt, x.zeile), _zeile: start ? start + i : undefined }));
+  }
+
+  /**
+   * Mehrere Datensätze ändern oder archivieren, auch über Blätter hinweg (V15). Alle Zeilen werden mit einer Anfrage
+   * frisch gelesen; weicht auch nur ein Stand ab, wird nichts geschrieben, und der KonfliktError nennt in `konflikte`
+   * alle betroffenen Einträge mit ihrem aktuellen Stand. Sonst eine Anfrage für alle Zeilen (values:batchUpdate, je
+   * Eintrag genau eine ganze Zeile – wie der Wächter es zulässt) und eine für den Verlauf.
+   * @param {{ blatt: string, id: string, felder?: object, stand: string, zeile?: number, archivieren?: boolean }[]} liste
+   * @returns die geänderten Datensätze in derselben Reihenfolge
+   */
+  async aendernMehrere(liste) {
+    if (!liste?.length) return [];
+    const schluessel = new Set();
+    for (const x of liste) {
+      this.nurDatensaetze(x.blatt);
+      if (x.stand === undefined) throw new Error('Ändern braucht den Stand („geaendert“) des bearbeiteten Datensatzes.');
+      const k = `${x.blatt}|${x.id}`;
+      if (schluessel.has(k)) throw new Error(`${x.blatt}: Eintrag ${x.id} steht doppelt in der Liste.`);
+      schluessel.add(k);
+    }
+    for (const b of new Set(liste.map((x) => x.blatt))) await this.kopfPruefen(b);
+    await this.kopfPruefen('Verlauf');
+    const aktuell = await this.aktuellMehrere(liste);
+    const konflikte = liste.map((x, i) => ({ x, alt: aktuell[i] })).filter(({ x, alt }) => alt.geaendert !== x.stand);
+    if (konflikte.length) {
+      const e = new KonfliktError(konflikte[0].x.blatt, konflikte[0].alt);
+      e.konflikte = konflikte.map(({ x, alt }) => ({ blatt: x.blatt, id: x.id, aktuell: alt }));
+      throw e;
+    }
+    const t = this.jetzt();
+    const schreiben = liste.map((x, i) => {
+      const { _zeile: nr, ...alt } = aktuell[i];
+      const neu = { ...alt, ...(x.archivieren ? { archiviert: t } : nurFachlich(x.felder)), geaendert: t, geaendertVon: this.wer };
+      return { x, nr, alt, neu, werte: datensatzZuZeile(x.blatt, neu) };
+    });
+    await this.anfrage('POST', `${BASE}/${encodeURIComponent(this.tabellenId)}/values:batchUpdate`, {
+      valueInputOption: 'RAW',
+      data: schreiben.map((s) => ({ range: this.bereich(s.x.blatt, s.nr), values: [s.werte] })),
+    });
+    await this.verlaufMehrere(schreiben.map((s) => ({
+      blatt: s.x.blatt, id: s.x.id, aktion: s.x.archivieren ? 'archiviert' : 'geändert', ...unterschied(s.alt, s.neu),
+    })));
+    return schreiben.map((s) => ({ ...zeileZuDatensatz(s.x.blatt, s.werte), _zeile: s.nr }));
+  }
+
+  /** Frische Zeilen zu mehreren Einträgen, in derselben Reihenfolge; `zeile` ist nur ein Hinweis und wird geprüft */
+  async aktuellMehrere(liste) {
+    const lesen = async (stellen) => {
+      if (!stellen.length) return [];
+      const q = stellen.map((s) => `ranges=${encodeURIComponent(this.bereich(s.blatt, s.nr))}`).join('&');
+      const r = await this.anfrage('GET', `${BASE}/${encodeURIComponent(this.tabellenId)}/values:batchGet?${q}`);
+      return stellen.map((s, i) => zeileZuDatensatz(s.blatt, r.valueRanges?.[i]?.values?.[0]));
+    };
+    const out = new Array(liste.length);
+    const mitHinweis = liste.map((x, i) => ({ ...x, i })).filter((x) => x.zeile);
+    const gelesen = await lesen(mitHinweis.map((x) => ({ blatt: x.blatt, nr: x.zeile })));
+    mitHinweis.forEach((x, k) => { if (gelesen[k].id === x.id) out[x.i] = { ...gelesen[k], _zeile: x.zeile }; });
+    const rest = liste.map((x, i) => ({ ...x, i })).filter((x) => !out[x.i]);
+    if (!rest.length) return out;
+    // Hinweis fehlt oder stimmt nicht (etwa nach dem Sortieren in Google): über die Spalte „id“ finden
+    const nr = new Map();
+    for (const b of new Set(rest.map((x) => x.blatt))) {
+      const r = await this.anfrage('GET', this.url(`'${b}'!A2:A`));
+      const ids = (r.values || []).map((z) => z[0]);
+      for (const x of rest.filter((y) => y.blatt === b)) {
+        const j = ids.indexOf(x.id);
+        if (j < 0) throw new Error(`${b}: Eintrag ${x.id} nicht gefunden.`);
+        nr.set(x.i, j + 2);
+      }
+    }
+    const zweite = await lesen(rest.map((x) => ({ blatt: x.blatt, nr: nr.get(x.i) })));
+    rest.forEach((x, k) => { out[x.i] = { ...zweite[k], _zeile: nr.get(x.i) }; });
+    return out;
   }
 
   nurDatensaetze(blatt) {

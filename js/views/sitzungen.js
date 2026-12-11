@@ -2,10 +2,13 @@
 // danach das Protokoll als Druckansicht (V5). Termine landen zugleich im Vorstandskalender.
 import { html, raw, setHtml, icon, hero, sectionTitle, skeletonList, errorBox, emptyState, on, backLink, avatarStack, copyText, toast } from '../ui.js';
 import {
-  datenLaden, personenLaden, formDialog, eingabe, auswahl, textfeld, haken, nachAenderung, speicherFehler, DATEN_SCHLUESSEL,
-  aufgabeZeile, aufgabenBedienen, aufgabeDialog, datumBlock, nameVon, personVon, mailLink,
+  datenLaden, personenLaden, formDialog, eingabe, auswahl, textfeld, nachAenderung, speicherFehler, DATEN_SCHLUESSEL,
+  aufgabeZeile, aufgabenBedienen, datumBlock, nameVon, personVon, mailLink, punktFormular, punkteEinreichenBedienen, punktFokusSetzen,
 } from './teile.js';
-import { alsDatum, alsIso, alsUhrzeit, datumMitZeit, sitzungenTeilen, topsVon } from '../vorstand/logik.js';
+import { protokollFenster } from './protokollfenster.js';
+import {
+  alsDatum, alsIso, alsUhrzeit, datumMitZeit, sitzungenTeilen, topsVon, topsAusText, mitStandardpunkten, offenePunkte, sitzungVorschlag,
+} from '../vorstand/logik.js';
 import { BLAETTER } from '../vorstand/schema.js';
 import { fDateLong, fTime, fDate } from '../lib/dates.js';
 import { appBaseUrl } from '../config.js';
@@ -18,8 +21,14 @@ const statusPill = (s) => html`<span class="pill ${STATUS_PILL[s] || 'pill-open'
 /** Anwesende: E-Mail-Adressen oder Namen, durch Komma getrennt */
 const anwesendeVon = (s) => String(s.anwesend || '').split(/[,;]+/).map((x) => x.trim()).filter(Boolean);
 
-function sitzungDialog(app, { sitzung = null } = {}) {
-  const s = sitzung || { titel: 'Vorstandssitzung', art: 'Vorstand', ort: 'Haus' };
+/**
+ * Neue Sitzung in einem Fenster (V15): Eckdaten mit Vorschlägen aus den bisherigen Sitzungen und die ganze
+ * Tagesordnung als Zeilen; Standardpunkte und offene Punkte der letzten Sitzung mit einem Klick. Bearbeiten: nur Eckdaten.
+ */
+function sitzungDialog(app, { sitzung = null, daten = null } = {}) {
+  const v = sitzung ? null : sitzungVorschlag(daten?.Sitzungen || []);
+  const s = sitzung || { titel: 'Vorstandssitzung', art: 'Vorstand', ort: v.ort, beginn: datumMitZeit(v.datum, v.zeit) };
+  const offen = sitzung ? [] : offenePunkte(daten?.Sitzungen || [], daten?.Tagesordnung || [], daten?.Beschluesse || []);
   const inhalt = html`
     ${eingabe('titel', 'Titel', { wert: s.titel, pflicht: true })}
     <div class="form-grid cols-2">
@@ -28,11 +37,36 @@ function sitzungDialog(app, { sitzung = null } = {}) {
       ${eingabe('datum', 'Datum', { wert: alsIso(s.beginn), typ: 'date', pflicht: true })}
       ${eingabe('zeit', 'Beginn', { wert: alsUhrzeit(s.beginn) || '19:30', typ: 'time' })}
     </div>
-    ${sitzung ? '' : html`<p class="hint">Die Sitzung wird zugleich im Vorstandskalender eingetragen.</p>`}`;
+    ${sitzung ? '' : html`
+      ${textfeld('tops', 'Tagesordnung', { zeilen: 6, platzhalter: 'Ein Punkt je Zeile, z. B.\nKassenbericht (15)', hint: 'Ein Punkt je Zeile, die Dauer in Minuten in Klammern. Weitere Punkte kann jeder später einreichen.' })}
+      <div class="chips chips-sm einfuegen">
+        <button type="button" class="chip" data-einfuegen="standard">${icon('plus', 'icon-sm')}Standardpunkte</button>
+        ${offen.length ? html`<button type="button" class="chip" data-einfuegen="offen">${icon('plus', 'icon-sm')}${offen.length} offen${offen.length === 1 ? 'er Punkt' : 'e Punkte'} der letzten Sitzung</button>` : ''}
+      </div>
+      <p class="small muted" style="margin:0">Die Sitzung wird zugleich im Vorstandskalender eingetragen.</p>`}`;
   return formDialog(app, {
     titel: sitzung ? 'Sitzung bearbeiten' : 'Neue Sitzung',
     inhalt,
     speichernText: sitzung ? 'Speichern' : 'Anlegen',
+    onOpen: sitzung ? null : (form, close, merken) => {
+      const feld = form.elements.tops;
+      form.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-einfuegen]');
+        if (!b) return;
+        const zeilen = feld.value.split(/\r?\n/).map((z) => z.trim()).filter(Boolean);
+        let neu;
+        if (b.dataset.einfuegen === 'standard') neu = mitStandardpunkten(zeilen);
+        else {
+          // offene Punkte vor „Verschiedenes“, falls es schon am Ende steht
+          const ende = zeilen.length && /^verschiedenes$/i.test(topsAusText(zeilen[zeilen.length - 1])[0]?.titel || '') ? zeilen.splice(-1) : [];
+          neu = [...zeilen, ...offen.filter((p) => !zeilen.includes(p)), ...ende];
+        }
+        feld.value = neu.join('\n');
+        b.disabled = true;
+        merken();
+        feld.focus();
+      });
+    },
     loeschen: sitzung ? {
       label: 'Sitzung löschen',
       frage: 'Sitzung löschen? Der Termin im Vorstandskalender wird ebenfalls gelöscht. Tagesordnung und Beschlüsse bleiben in der Tabelle erhalten.',
@@ -49,87 +83,40 @@ function sitzungDialog(app, { sitzung = null } = {}) {
         await app.backend.sitzungAendern(sitzung, felder);
         await nachAenderung(app, 'Gespeichert');
       } else {
-        const neu = await app.backend.sitzungAnlegen(felder);
+        const tops = topsAusText(d.tops);
+        const neu = await app.backend.sitzungMitTagesordnung(felder, tops);
         await app.forget(DATEN_SCHLUESSEL);
-        toast('Sitzung angelegt und im Vorstandskalender eingetragen');
-        app.navigate(`#/sitzung/${neu.id}`);
+        toast(tops.length ? `Sitzung mit ${tops.length} ${tops.length === 1 ? 'Punkt' : 'Punkten'} angelegt und im Vorstandskalender eingetragen`
+          : 'Sitzung angelegt und im Vorstandskalender eingetragen');
+        app.navigate(`#/sitzung/${neu.sitzung.id}`);
       }
     },
   });
 }
 
-function topDialog(app, { top = null, sitzung, nr = 1 }) {
-  const t = top || { dauerMin: '10' };
+/** Neue Sitzung – auch vom Cockpit aus; `daten` liefert die Vorschläge */
+export const neueSitzung = (app, daten) => sitzungDialog(app, { daten });
+
+/** Punkt planen (Titel, Worum geht es, Dauer); Notizen und Ergebnis stehen im Protokoll-Fenster */
+function topDialog(app, { top }) {
   const inhalt = html`
-    ${eingabe('titel', 'Punkt der Tagesordnung', { wert: t.titel || '', pflicht: true })}
-    ${textfeld('beschreibung', 'Worum geht es?', { wert: t.beschreibung || '', zeilen: 2 })}
-    ${eingabe('dauerMin', 'Geschätzte Dauer (Minuten)', { wert: t.dauerMin || '', typ: 'number', step: '5' })}
-    ${top ? html`
-      ${textfeld('notizen', 'Notizen aus der Sitzung', { wert: t.notizen || '', zeilen: 8, platzhalter: 'Was wurde besprochen?' })}
-      ${textfeld('ergebnis', 'Ergebnis', { wert: t.ergebnis || '', zeilen: 2, platzhalter: 'Kurz und knapp – erscheint im Protokoll' })}` : ''}`;
+    ${eingabe('titel', 'Punkt der Tagesordnung', { wert: top.titel || '', pflicht: true })}
+    ${textfeld('beschreibung', 'Worum geht es?', { wert: top.beschreibung || '', zeilen: 2 })}
+    ${eingabe('dauerMin', 'Geschätzte Dauer (Minuten)', { wert: top.dauerMin || '', typ: 'number', step: '5' })}
+    <p class="hint">Notizen, Ergebnis, Beschlüsse und Aufgaben kommen ins Protokoll-Fenster.</p>`;
   return formDialog(app, {
-    titel: top ? `TOP: ${top.titel}` : 'Punkt hinzufügen',
+    titel: `TOP: ${top.titel}`,
     inhalt,
-    speichernText: top ? 'Speichern' : 'Hinzufügen',
-    loeschen: top ? {
+    loeschen: {
       frage: `„${top.titel}“ von der Tagesordnung nehmen?`,
       fn: async () => {
         await app.backend.archivieren('Tagesordnung', top.id, { stand: top.geaendert, zeile: top._zeile });
         await nachAenderung(app, 'Von der Tagesordnung genommen');
       },
-    } : null,
-    speichern: async (d) => {
-      if (top) await app.backend.aendern('Tagesordnung', top.id, d, { stand: top.geaendert, zeile: top._zeile });
-      else await app.backend.anlegen('Tagesordnung', { ...d, sitzungId: sitzung.id, nr: String(nr), eingereichtVon: app.user.email });
-      await nachAenderung(app, top ? 'Gespeichert' : 'Punkt hinzugefügt');
     },
-  });
-}
-
-function beschlussDialog(app, { beschluss = null, sitzung, top }) {
-  const b = beschluss || { ja: '', nein: '0', enthaltung: '0', angenommen: 'ja' };
-  const inhalt = html`
-    ${textfeld('text', 'Wortlaut des Beschlusses', { wert: b.text || '', zeilen: 3, pflicht: true })}
-    <div class="form-grid cols-3">
-      ${eingabe('ja', 'Ja', { wert: b.ja, typ: 'number' })}
-      ${eingabe('nein', 'Nein', { wert: b.nein, typ: 'number' })}
-      ${eingabe('enthaltung', 'Enthaltungen', { wert: b.enthaltung, typ: 'number' })}
-    </div>
-    ${auswahl('angenommen', 'Ergebnis', [{ wert: 'ja', text: 'angenommen' }, { wert: 'nein', text: 'abgelehnt' }], { wert: b.angenommen || 'ja' })}`;
-  return formDialog(app, {
-    titel: beschluss ? 'Beschluss bearbeiten' : `Beschluss zu „${top.titel}“`,
-    inhalt,
-    loeschen: beschluss ? {
-      frage: 'Diesen Beschluss löschen?',
-      fn: async () => {
-        await app.backend.archivieren('Beschluesse', beschluss.id, { stand: beschluss.geaendert, zeile: beschluss._zeile });
-        await nachAenderung(app, 'Beschluss gelöscht');
-      },
-    } : null,
     speichern: async (d) => {
-      if (beschluss) await app.backend.aendern('Beschluesse', beschluss.id, d, { stand: beschluss.geaendert, zeile: beschluss._zeile });
-      else await app.backend.anlegen('Beschluesse', { ...d, sitzungId: sitzung.id, topId: top.id });
-      await nachAenderung(app, beschluss ? 'Gespeichert' : 'Beschluss festgehalten');
-    },
-  });
-}
-
-function anwesenheitDialog(app, sitzung, personen) {
-  const da = new Set(anwesendeVon(sitzung).map((x) => x.toLowerCase()));
-  const weitere = anwesendeVon(sitzung).filter((x) => !personen.some((p) => p.email === x.toLowerCase()));
-  const inhalt = html`
-    <div class="stack">${personen.map((p) => haken(`p:${p.email}`, p.amt ? `${p.name} (${p.amt})` : p.name, { an: da.has(p.email) }))}</div>
-    ${eingabe('weitere', 'Weitere Teilnehmer', { wert: weitere.join(', '), hint: 'Namen durch Komma getrennt, z. B. Gäste' })}`;
-  return formDialog(app, {
-    titel: 'Anwesenheit',
-    inhalt,
-    speichern: async (d) => {
-      const liste = [
-        ...personen.filter((p) => d[`p:${p.email}`]).map((p) => p.email),
-        ...String(d.weitere || '').split(',').map((x) => x.trim()).filter(Boolean),
-      ];
-      await app.backend.sitzungAendern(sitzung, { anwesend: liste.join(', ') });
-      await nachAenderung(app, 'Anwesenheit gespeichert');
+      await app.backend.aendern('Tagesordnung', top.id, d, { stand: top.geaendert, zeile: top._zeile });
+      await nachAenderung(app, 'Gespeichert');
     },
   });
 }
@@ -163,12 +150,14 @@ export default async function sitzungen(ctx) {
   setHtml(el, html`
     ${hero('Sitzungen', 'Tagesordnung, Notizen, Beschlüsse und Protokoll', html`<button class="btn btn-primary" data-action="neu">${icon('plus', 'icon-sm')}Neue Sitzung</button>`)}
     <div data-liste>${skeletonList(3)}</div>`);
-  on(el, 'click', '[data-action=neu]', () => sitzungDialog(app));
+  let daten = null;
+  on(el, 'click', '[data-action=neu]', () => sitzungDialog(app, { daten }));
   on(el, 'click', '[data-action=retry]', () => app.refresh());
   let geladen = false;
   try {
     await datenLaden(app, (d) => {
       geladen = true;
+      daten = d;
       if (!ctx.alive()) return;
       const { kommend, vergangen } = sitzungenTeilen(d.Sitzungen);
       const karte = (s) => {
@@ -207,6 +196,8 @@ export async function detail(ctx) {
   const tops = () => topsVon(daten?.Tagesordnung || [], params.id);
   const topVon = (id) => tops().find((t) => t.id === id);
   aufgabenBedienen(el, app, () => ({ aufgaben: daten?.Aufgaben || [], personen }));
+  punkteEinreichenBedienen(el, app, () => daten?.Tagesordnung);
+  const protokoll = (fokus = null) => protokollFenster(app, { sitzung: sitzung(), daten, personen, fokus });
 
   const zeichnen = () => {
     if (!ctx.alive() || !daten) return;
@@ -229,7 +220,7 @@ export async function detail(ctx) {
         <div class="top-head">
           <span class="top-nr" aria-hidden="true">${i + 1}</span>
           <div class="grow">
-            <h3><span class="sr-only">TOP ${i + 1}: </span>${t.titel}</h3>
+            <h3><span class="sr-only">TOP ${i + 1}: </span><button type="button" class="top-titel" data-top-bearbeiten="${t.id}" title="Punkt bearbeiten">${t.titel}</button></h3>
             <div class="meta">${t.eingereichtVon ? html`<span>${icon('user')}${nameVon(t.eingereichtVon, personen)}</span>` : ''}${t.dauerMin ? html`<span>${icon('clock')}${t.dauerMin} Min.</span>` : ''}</div>
           </div>
           <div class="top-move">
@@ -247,17 +238,18 @@ export async function detail(ctx) {
           <span class="beschluss-text">${x.text}</span></button>`)}
         ${a.length ? html`<div class="list top-aufgaben">${a.map((x) => aufgabeZeile(x, personen))}</div>` : ''}
         <div class="top-actions">
-          <button type="button" class="btn btn-sm" data-top="${t.id}">${icon('edit', 'icon-sm')}Notizen</button>
-          <button type="button" class="btn btn-sm" data-beschluss-neu="${t.id}">${icon('gavel', 'icon-sm')}Beschluss</button>
-          <button type="button" class="btn btn-sm" data-aufgabe-neu="${t.id}">${icon('plus', 'icon-sm')}Aufgabe</button>
+          <button type="button" class="btn btn-sm" data-fokus="notizen" data-fokus-top="${t.id}">${icon('edit', 'icon-sm')}Notizen</button>
+          <button type="button" class="btn btn-sm" data-fokus="beschluss" data-fokus-top="${t.id}">${icon('gavel', 'icon-sm')}Beschluss</button>
+          <button type="button" class="btn btn-sm" data-fokus="aufgabe" data-fokus-top="${t.id}">${icon('plus', 'icon-sm')}Aufgabe</button>
         </div>
       </li>`;
     };
     setHtml(box, html`
       ${hero(s.titel, d ? `${fDateLong(d)} · ${fTime(d)} Uhr${s.ort ? ` · ${s.ort}` : ''}` : '', html`
-        <button class="btn" data-action="bearbeiten">${icon('edit', 'icon-sm')}Bearbeiten</button>
+        <button class="btn btn-primary" data-action="protokoll">${icon('edit', 'icon-sm')}Protokoll schreiben</button>
         <a class="btn" href="${einladungsLink(app, s, liste, personen)}" data-action="einladung">${icon('mail', 'icon-sm')}Einladung</a>
-        <a class="btn btn-primary" href="#/sitzung/${s.id}/protokoll">${icon('file', 'icon-sm')}Protokoll</a>`)}
+        <a class="btn" href="#/sitzung/${s.id}/protokoll?drucken=1">${icon('printer', 'icon-sm')}Drucken</a>
+        <button class="btn btn-ghost" data-action="bearbeiten">${icon('edit', 'icon-sm')}Bearbeiten</button>`)}
       <div class="card card-pad stack">
         <div class="chips status-wahl" role="group" aria-label="Stand der Sitzung">
           ${STATUS.map((st) => html`<button type="button" class="chip" data-status="${st}" aria-pressed="${st === (s.status || 'geplant')}">${st}</button>`)}
@@ -272,23 +264,20 @@ export async function detail(ctx) {
       ${sectionTitle(`Tagesordnung${dauer ? ` · ca. ${dauer} Min.` : ''}`)}
       ${liste.length ? html`<ol class="tops">${liste.map(topKarte)}</ol>`
         : html`<div class="card">${emptyState('list', 'Noch keine Punkte', 'Jeder im Vorstand kann Punkte einreichen.')}</div>`}
-      <p style="margin-top:.75rem"><button type="button" class="btn" data-action="top-neu">${icon('plus', 'icon-sm')}Punkt hinzufügen</button></p>
+      <div style="margin-top:.75rem">${punktFormular(s.id)}</div>
       ${aufgaben.filter((a) => !a.topId).length ? html`${sectionTitle('Weitere Aufgaben aus dieser Sitzung')}
         <div class="list">${aufgaben.filter((a) => !a.topId).map((a) => aufgabeZeile(a, personen))}</div>` : ''}`);
+    punktFokusSetzen(el);
   };
 
   on(el, 'click', '[data-action=bearbeiten]', () => sitzungDialog(app, { sitzung: sitzung() }));
-  on(el, 'click', '[data-action=anwesend]', () => anwesenheitDialog(app, sitzung(), personen));
-  on(el, 'click', '[data-action=top-neu]', () => topDialog(app, { sitzung: sitzung(), nr: tops().length + 1 }));
-  on(el, 'click', '[data-top]', (e, b) => topDialog(app, { top: topVon(b.dataset.top), sitzung: sitzung() }));
-  on(el, 'click', '[data-beschluss-neu]', (e, b) => beschlussDialog(app, { sitzung: sitzung(), top: topVon(b.dataset.beschlussNeu) }));
+  on(el, 'click', '[data-action=protokoll]', () => protokoll());
+  on(el, 'click', '[data-action=anwesend]', () => protokoll({ bereich: 'anwesend' }));
+  on(el, 'click', '[data-top-bearbeiten]', (e, b) => topDialog(app, { top: topVon(b.dataset.topBearbeiten) }));
+  on(el, 'click', '[data-fokus]', (e, b) => protokoll({ top: b.dataset.fokusTop, feld: b.dataset.fokus }));
   on(el, 'click', '[data-beschluss]', (e, b) => {
     const x = daten.Beschluesse.find((y) => y.id === b.dataset.beschluss);
-    if (x) beschlussDialog(app, { beschluss: x, sitzung: sitzung(), top: topVon(x.topId) || { titel: '' } });
-  });
-  on(el, 'click', '[data-aufgabe-neu]', (e, b) => {
-    const t = topVon(b.dataset.aufgabeNeu);
-    aufgabeDialog(app, { personen, vorgaben: { sitzungId: params.id, topId: t.id, titel: '', beschreibung: `Aus der Sitzung, TOP „${t.titel}“` } });
+    if (x) protokoll({ top: x.topId, feld: 'beschluss', id: x.id });
   });
   on(el, 'click', '[data-status]', async (e, b) => {
     const s = sitzung();
@@ -357,7 +346,8 @@ function protokollText(app, s, liste, beschluesse, aufgaben, personen) {
 }
 
 export async function protokoll(ctx) {
-  const { el, app, params } = ctx;
+  const { el, app, params, query } = ctx;
+  let drucken = !!query.drucken; // „Drucken“ auf der Sitzungsseite: gleich den Druckdialog öffnen (V15)
   setHtml(el, html`${backLink(`#/sitzung/${params.id}`, 'Zur Sitzung')}<div data-inhalt>${skeletonList(3)}</div>`);
   let daten = null;
   let personen = [];
@@ -413,6 +403,11 @@ export async function protokoll(ctx) {
         }) : html`<p class="muted">Die Tagesordnung ist leer.</p>`}
         <footer class="prot-fuss"><div><span class="linie"></span>Protokoll</div><div><span class="linie"></span>Sitzungsleitung</div></footer>
       </article>`);
+    if (drucken && personenFertig) { // erst mit Namen statt E-Mail-Adressen drucken
+      drucken = false;
+      history.replaceState(null, '', `${location.pathname}${location.search}#/sitzung/${params.id}/protokoll`);
+      setTimeout(() => { if (ctx.alive()) window.print(); }, 400);
+    }
   };
   on(el, 'click', '[data-action=drucken]', () => window.print());
   on(el, 'click', '[data-action=kopieren]', () => {
@@ -426,7 +421,9 @@ export async function protokoll(ctx) {
     } catch (err) { await speicherFehler(app, err); }
   });
   on(el, 'click', '[data-action=retry]', () => app.refresh());
-  personenLaden(app, (p) => { personen = p; zeichnen(); }).catch((e) => console.warn('Personen nicht geladen', e));
+  let personenFertig = false;
+  personenLaden(app, (p) => { personen = p; personenFertig = true; zeichnen(); })
+    .catch((e) => { personenFertig = true; console.warn('Personen nicht geladen', e); zeichnen(); });
   try {
     await datenLaden(app, (d) => { daten = d; zeichnen(); });
   } catch (e) {

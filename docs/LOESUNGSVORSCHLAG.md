@@ -13,9 +13,9 @@ Eine App, mit der der Vorstand seine Aufgaben managt und den Überblick über de
 | **Cockpit** | Startseite: meine offenen Aufgaben, nächste Vorstandssitzung mit Tagesordnung, Fristen der nächsten 30 Tage, Kassenstände AHV/HBV, belegte und freie Zimmer, nächste Termine |
 | **Mitglieder** | Zahlen nach Status (Aktivitas, Altherrenschaft …), runde Geburtstage und Bundesjubiläen, Suche im Adressverzeichnis – nur lesend |
 | **Finanzen AHV/HBV** | Kontostand, Einnahmen und Ausgaben nach Kategorie und Jahr, Zahl und Summe der offenen Beiträge – aus einer Finanzübersicht, die ein kleines Skript täglich aus den Kassenbüchern erzeugt; nur lesend |
-| **Aufgaben** | Wer macht was bis wann; Liste nach Fälligkeit, Filter nach Bereich, „meine“ und „erledigt“; Aufgaben direkt aus einer Sitzung anlegen |
+| **Aufgaben** | Wer macht was bis wann; Liste nach Fälligkeit, Filter nach Bereich, „meine“ und „erledigt“; mehrere Aufgaben in einem Fenster, direkt aus dem Protokoll anlegen |
 | **Termine & Fristen** | Vorstandskalender (Sitzungen, Fristen wie Vereinsregister, Steuer, Versicherungen, DS-Meldungen) plus die Termine der Verbindung zum Mitlesen; wiederkehrende Fristen rücken nach „Erledigt“ weiter |
-| **Sitzungen** | Tagesordnung sammeln (jeder im Vorstand trägt TOPs ein); in der Sitzung Notizen, Beschlüsse und Aufgaben je TOP festhalten; danach das Protokoll als Druckansicht |
+| **Sitzungen** | Neue Sitzung samt Tagesordnung in einem Fenster; Punkte einreichen ohne Dialog (jeder im Vorstand); das ganze Protokoll – Anwesenheit, je TOP Notizen, Ergebnis, Beschlüsse und Aufgaben – in einem Fenster festhalten; danach die Druckansicht |
 | **Vermietungen** | Die Zimmer im Haus wie in der bisherigen Zimmerliste: Bewohner, Mietbeginn und -ende, Miete, Nebenkosten, Internet, Warmmiete, Kaution, Nachmieter, Anmerkungen und Verweis auf den Vertrag in Drive. Die bisherige Liste wird einmal übernommen; Räume für Veranstaltungen führt die App nicht |
 
 Annahme zu den Kürzeln: **AHV** = Altherrenverband, **HBV** = Hausbauverein (bitte korrigieren, falls anders).
@@ -141,7 +141,7 @@ Der Vorstand verarbeitet diese Daten ohnehin; neu ist nur der Ort. Zu ergänzen 
 
 | Schritt | Inhalt | Stand |
 |---|---|---|
-| **0 Grundlage** | Ausmisten, neues `AGENTS.md`, Entscheidungen V1–V14, Zugangsprüfung, Demo-Daten; Schema, Wächter und Tabellen-Schicht | umgesetzt |
+| **0 Grundlage** | Ausmisten, neues `AGENTS.md`, Entscheidungen V1–V15, Zugangsprüfung, Demo-Daten; Schema, Wächter und Tabellen-Schicht | umgesetzt |
 | **1 Aufgaben + Sitzungen** | Aufgaben, Tagesordnung, Notizen und Beschlüsse je TOP, Protokoll als Druckansicht | umgesetzt; `Protokoll.gs` (Google-Dokument) offen |
 | **2 Termine & Fristen** | Vorstandskalender, wiederkehrende Fristen, Erinnerung im Cockpit | umgesetzt |
 | **3 Mitglieder + Finanzen** | Kennzahlen aus dem Adressverzeichnis; `Finanzuebersicht.gs` in den Kassenbüchern, Übersicht in der App | umgesetzt |

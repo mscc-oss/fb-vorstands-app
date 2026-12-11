@@ -125,6 +125,68 @@ try {
 }
 pruefe('Blatt fehlt: vollständige Tabelle ohne _fehlend', !('_fehlend' in (await anna.mehrere(['Aufgaben', 'Zimmer']))));
 
+// ---- Mehreres auf einmal (V15): wenige Anfragen, alles oder nichts
+const anfragen = [];
+const zaehlend = new Tabelle({ anfrage: (m, u, b) => { anfragen.push(`${m} ${decodeURIComponent(u)}`); return n.anfrage(m, u, b); },
+  tabellenId: 'VD', wer: 'anna@frankonia-brunonia.de', jetzt: uhr, id: () => `id${++nr}` });
+await zaehlend.liste('Tagesordnung'); // Kopfzeilen prüfen, damit unten nur die Schreibanfragen zählen
+await zaehlend.liste('Verlauf').catch(() => {});
+const topsVorher = zeilen('Tagesordnung').length;
+const verlaufVorher = zeilen('Verlauf').length;
+anfragen.length = 0;
+const neueTops = await zaehlend.anlegenMehrere('Tagesordnung', [
+  { sitzungId: 's9', nr: '1', titel: 'Begrüßung' }, { sitzungId: 's9', nr: '2', titel: 'Kassenbericht', dauerMin: '15' }, { sitzungId: 's9', nr: '3', titel: 'Verschiedenes' },
+]);
+pruefe('mehrere anlegen: drei Zeilen, ein Anhängen plus ein Verlauf', zeilen('Tagesordnung').length === topsVorher + 3
+  && zeilen('Verlauf').length === verlaufVorher + 3 && anfragen.length === 2 && anfragen.every((a) => a.startsWith('POST')));
+pruefe('mehrere anlegen: eigene Kennungen, Zeilen in Reihenfolge', new Set(neueTops.map((t) => t.id)).size === 3
+  && neueTops[1].titel === 'Kassenbericht' && neueTops[1]._zeile === neueTops[0]._zeile + 1);
+await wirft('mehrere anlegen: ein ungültiger Eintrag – nichts geschrieben', () => zaehlend.anlegenMehrere('Tagesordnung', [
+  { sitzungId: 's9', titel: 'gut' }, { sitzungId: 's9' },
+]));
+pruefe('… wirklich nichts geschrieben', zeilen('Tagesordnung').length === topsVorher + 3 && zeilen('Verlauf').length === verlaufVorher + 3);
+pruefe('mehrere anlegen: leere Liste ohne Anfrage', (await zaehlend.anlegenMehrere('Tagesordnung', [])).length === 0);
+
+const aufgabeX = await zaehlend.anlegen('Aufgaben', { titel: 'Protokoll verschicken', status: 'offen' });
+const beschlussX = await zaehlend.anlegen('Beschluesse', { sitzungId: 's9', text: 'Wird archiviert' });
+anfragen.length = 0;
+const geaendert = await zaehlend.aendernMehrere([
+  { blatt: 'Tagesordnung', id: neueTops[0].id, felder: { notizen: 'Alle da', ergebnis: 'eröffnet' }, stand: neueTops[0].geaendert, zeile: neueTops[0]._zeile },
+  { blatt: 'Tagesordnung', id: neueTops[2].id, felder: { notizen: 'Nichts' }, stand: neueTops[2].geaendert, zeile: neueTops[0]._zeile }, // falscher Hinweis
+  { blatt: 'Aufgaben', id: aufgabeX.id, felder: { verantwortlich: 'bernd@frankonia-brunonia.de' }, stand: aufgabeX.geaendert },
+  { blatt: 'Beschluesse', id: beschlussX.id, archivieren: true, stand: beschlussX.geaendert, zeile: beschlussX._zeile },
+]);
+const tz = (id) => zeilen('Tagesordnung').find((z) => z[0] === id);
+const NOTIZEN = spaltenVon('Tagesordnung').indexOf('notizen');
+pruefe('mehrere ändern über Blätter: Werte stehen in den richtigen Zeilen', tz(neueTops[0].id)[NOTIZEN] === 'Alle da' && tz(neueTops[2].id)[NOTIZEN] === 'Nichts'
+  && tz(neueTops[1].id)[NOTIZEN] === '' && geaendert[2].verantwortlich === 'bernd@frankonia-brunonia.de' && !!geaendert[3].archiviert);
+const verlaufNeu = zeilen('Verlauf').slice(-4);
+pruefe('mehrere ändern: Verlauf mit Aktion je Eintrag', verlaufNeu.map((z) => z[4]).join() === 'geändert,geändert,geändert,archiviert'
+  && JSON.parse(verlaufNeu[0][6]).ergebnis === 'eröffnet');
+pruefe('mehrere ändern: ein Schreiben für alle Zeilen, ein Verlauf', anfragen.filter((a) => a.startsWith('POST')).length === 2
+  && anfragen.some((a) => a.includes('values:batchUpdate')));
+pruefe('mehrere ändern: archiviert verschwindet aus der Liste', !(await anna.liste('Beschluesse')).some((b) => b.id === beschlussX.id));
+
+const frischB = (await bernd.liste('Tagesordnung')).find((t) => t.id === neueTops[1].id);
+await bernd.aendern('Tagesordnung', frischB.id, { beschreibung: 'von Bernd' }, { stand: frischB.geaendert, zeile: frischB._zeile });
+const vorKonflikt = JSON.stringify(tabellen.VD.Tagesordnung);
+try {
+  await zaehlend.aendernMehrere([
+    { blatt: 'Tagesordnung', id: neueTops[1].id, felder: { notizen: 'zu spät' }, stand: neueTops[1].geaendert },
+    { blatt: 'Tagesordnung', id: neueTops[0].id, felder: { notizen: 'auch nicht' }, stand: geaendert[0].geaendert },
+  ]);
+  pruefe('mehrere ändern: Konflikt erkannt', false);
+} catch (e) {
+  pruefe('mehrere ändern: Konflikt nennt genau den geänderten Eintrag', e instanceof KonfliktError && e.konflikte.length === 1
+    && e.konflikte[0].id === neueTops[1].id && e.konflikte[0].aktuell.beschreibung === 'von Bernd');
+}
+pruefe('mehrere ändern: bei Konflikt nichts geschrieben', JSON.stringify(tabellen.VD.Tagesordnung) === vorKonflikt);
+await wirft('mehrere ändern: doppelter Eintrag', () => zaehlend.aendernMehrere([
+  { blatt: 'Aufgaben', id: aufgabeX.id, felder: {}, stand: 'x' }, { blatt: 'Aufgaben', id: aufgabeX.id, felder: {}, stand: 'x' },
+]));
+await wirft('mehrere ändern: ohne Stand', () => zaehlend.aendernMehrere([{ blatt: 'Aufgaben', id: aufgabeX.id, felder: {} }]));
+await wirft('mehrere ändern: Verlauf nicht', () => zaehlend.aendernMehrere([{ blatt: 'Verlauf', id: 'x', felder: {}, stand: '' }]));
+
 // ---- Die Tabellen-Schicht hat nie etwas versucht, das der Wächter sperrt
 pruefe('0 Verstöße der Tabellen-Schicht', n.blockiert.length === 0 && n2.blockiert.length === 0);
 

@@ -1,6 +1,6 @@
 # Leitfaden für KI-Assistenten und Entwickler
 
-Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt gegen Google Workspace läuft. Sie ist aus der Mitglieder-App entstanden, schreibt aber – eng begrenzt – in eine Tabelle und einen Kalender. Ausführlich: [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) (Aufbau, Datenmodell, Wächter, Tests) und [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) (warum es so ist, V1–V14). Diese Datei ist die verbindliche Kurzfassung.
+Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt gegen Google Workspace läuft. Sie ist aus der Mitglieder-App entstanden, schreibt aber – eng begrenzt – in eine Tabelle und einen Kalender. Ausführlich: [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) (Aufbau, Datenmodell, Wächter, Tests) und [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) (warum es so ist, V1–V15). Diese Datei ist die verbindliche Kurzfassung.
 
 ## Unverhandelbare Regeln
 
@@ -14,6 +14,7 @@ Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt ge
 8. **Oberfläche auf Deutsch, du-Form.** Barrierearm: Größen in `rem`, Raster mit `minmax(0, 1fr)`. Bei 375 px und Schriftstufe „Sehr groß“ sowie auf Tablets darf nichts seitlich überstehen.
 9. **Öffentlich nur das Nötigste** (V9): `config.js` enthält nur `PUBLIC_KEYS`. Alles Weitere steht in `config_vorstand.json` in der geteilten Ablage „Vorstand“ – nur als JSON gelesen und geprüft (`RULES` in `js/lib/konfiguration.js`), nie als Code ausgeführt. `config_vorstand.json` nie ins Repository.
 10. **Demo-Daten sind frei erfunden** (`js/backend/demo.js`, Adressen `@beispiel.de`). Keine echten Namen, Adressen, Beträge oder Verträge in Code, Tests oder Doku.
+11. **Wenige Klicks** (V15): Was zusammengehört, steht in einem Fenster (Neue Sitzung samt Tagesordnung, Protokoll, mehrere Aufgaben). Leere Zeilen wachsen beim Tippen nach statt „Hinzufügen“-Knöpfen, die App schlägt vor statt nachzufragen, Rückfragen nur, wo Eingaben verloren gingen oder etwas gelöscht wird. Mehrere Datensätze speichert die Tabellen-Schicht gebündelt (`anlegenMehrere`, `aendernMehrere`). Jedes neue Fenster kommt in den Klicktest, auch bei 375 px und „Sehr groß“.
 
 ## Arbeitsablauf
 
@@ -33,7 +34,7 @@ Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt ge
 - Konfiguration: `config.js` (öffentlich), `js/config.js` (Standardwerte, Zusammenführen, Admins und Ämter), private Konfiguration laden und prüfen: `js/lib/konfiguration.js`, Vorlage `config_vorstand.beispiel.json`
 - Fachlicher Kern ohne Oberfläche: `js/vorstand/` – `schema.js` (Datenmodell), `waechter.js` (Schreibregeln), `tabelle.js` (Tabellen-Schicht), `logik.js` (Fälligkeiten, Zählungen, Jubiläen), `zimmer.js` (Zimmer, Kennzahlen, Übernahme der bisherigen Zimmerliste), `finanzen.js`, `adressen.js` (Adressverzeichnis lesen), `nachbau.js` (Google-Nachbau für Demo und Tests)
 - Backend: `js/backend/backend.js`; Demo-Daten: `js/backend/demo.js`
-- Seiten: `js/views/<bereich>.js` – `cockpit`, `aufgaben`, `sitzungen` (Liste, Sitzung, Protokoll), `termine` (Fristen und Termine), `mitglieder`, `finanzen`, `vermietungen`, `mehr` (Mehr, Einstellungen, Über), `einrichtung`, `login`; gemeinsame Bausteine: `js/views/teile.js`
+- Seiten: `js/views/<bereich>.js` – `cockpit`, `aufgaben`, `sitzungen` (Liste, Sitzung, Druckansicht des Protokolls), `protokollfenster` (Protokoll schreiben), `termine` (Fristen und Termine), `mitglieder`, `finanzen`, `vermietungen`, `mehr` (Mehr, Einstellungen, Über), `einrichtung`, `login`; gemeinsame Bausteine: `js/views/teile.js` (Laden, Formular-Fenster, Aufgaben-Fenster, Schnelleingabe „Punkt einreichen“)
 - Skript für die Kassenwarte: `apps-script/Finanzuebersicht.gs`
 - Gestaltung: `css/app.css` (Tokens in `:root`, dunkle Darstellung unter `html[data-theme="dunkel"]` – neue Farbliterale brauchen dort einen Gegenpart; eigene Bausteine im Block „Vorstands-App“ am Ende)
 - Tests: `tests/`; Werkzeuge: `tools/`
