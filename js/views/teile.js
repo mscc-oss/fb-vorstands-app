@@ -1,14 +1,34 @@
 // Gemeinsame Bausteine der Ansichten: Daten laden, Formulare im Dialog, Aufgaben-Zeilen, Fälligkeiten
-import { html, raw, setHtml, icon, openModal, toast, showError, formData, confirmDialog, on } from '../ui.js';
+import { html, raw, setHtml, icon, openModal, toast, showError, formData, confirmDialog, on, notice } from '../ui.js';
 import { BEREICHE } from '../vorstand/schema.js';
 import { alsDatum, alsIso, tageBis } from '../vorstand/logik.js';
 import { fDateNoYear, fEventWhen, fWeekdayShort, fMonthShort } from '../lib/dates.js';
+import { DATEN_BLAETTER } from '../backend/backend.js';
 
 /* ------------------------------------------------------------------ Daten */
 
-/** Alle Vorstand-Daten (eine Anfrage); onData({ Aufgaben, Sitzungen, Tagesordnung, Beschluesse, Zimmer, Fristen }) */
+/** Schlüssel im Zwischenspeicher: enthält die Blätter, damit nach einem Update kein Stand im alten Aufbau erscheint */
+export const DATEN_SCHLUESSEL = `daten:${DATEN_BLAETTER.join(',')}`;
+
+/** Jedes Blatt als Liste, auch wenn es (noch) fehlt; `_fehlend` nennt Blätter, die in der Tabelle fehlen */
+const vollstaendig = (d) => ({
+  ...Object.fromEntries(DATEN_BLAETTER.map((b) => [b, Array.isArray(d?.[b]) ? d[b] : []])),
+  _fehlend: Array.isArray(d?._fehlend) ? d._fehlend : [],
+});
+
+/** Alle Vorstand-Daten (eine Anfrage); onData({ Aufgaben, Sitzungen, Tagesordnung, Beschluesse, Zimmer, Fristen, _fehlend }) */
 export function datenLaden(app, onData) {
-  return app.load('daten', () => app.backend.daten(), onData, { maxAge: 20_000 });
+  return app.load(DATEN_SCHLUESSEL, () => app.backend.daten(), (d, info) => onData(vollstaendig(d), info), { maxAge: 20_000 });
+}
+
+/** Hinweis, wenn in „Vorstand-Daten“ Blätter fehlen (ältere Tabelle) – Admins ergänzen sie in der Einrichtung (V13) */
+export function fehltBlattHinweis(app, fehlend) {
+  if (!fehlend?.length) return '';
+  const namen = fehlend.map((b) => `„${b}“`).join(', ');
+  return notice('gold', `In „Vorstand-Daten“ ${fehlend.length === 1 ? 'fehlt das Blatt' : 'fehlen die Blätter'} ${namen}`,
+    app.isAdmin() ? 'Die Tabelle stammt aus einer älteren Version der App. In der Einrichtung lässt sich das mit einem Klick ergänzen.'
+      : 'Die Tabelle stammt aus einer älteren Version der App. Ein Admin kann das in der Einrichtung mit einem Klick ergänzen.',
+    app.isAdmin() ? html`<a class="btn btn-sm" href="#/einrichtung">${icon('tool', 'icon-sm')}Zur Einrichtung</a>` : '');
 }
 
 /** Der Vorstand mit Namen und Ämtern */
@@ -18,7 +38,7 @@ export function personenLaden(app, onData) {
 
 /** Nach einer Änderung: Zwischenspeicher vergessen, Meldung zeigen, Seite neu aufbauen */
 export async function nachAenderung(app, text = '') {
-  await app.forget('daten');
+  await app.forget(DATEN_SCHLUESSEL);
   if (text) toast(text);
   app.refresh();
 }

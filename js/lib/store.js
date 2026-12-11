@@ -95,9 +95,18 @@ function refetch(key, fetcher, force) {
  *   onData(data, { cached, stale })
  */
 export async function cachedLoad(key, fetcher, onData, { maxAge = 60_000, force = false } = {}) {
-  const cached = force ? null : await kv.get(key);
+  let cached = force ? null : await kv.get(key);
+  if (cached) {
+    try {
+      onData(cached.v, { cached: true, stale: Date.now() - cached.t >= maxAge, time: cached.t });
+    } catch (e) {
+      // Ein Stand aus einer älteren App-Version passt nicht mehr zur Anzeige: verwerfen und frisch laden
+      console.warn('Zwischenspeicher verworfen:', key, e);
+      await kv.del(key).catch(() => {});
+      cached = null;
+    }
+  }
   const fresh = cached && Date.now() - cached.t < maxAge;
-  if (cached) onData(cached.v, { cached: true, stale: !fresh, time: cached.t });
   if (fresh) return cached.v;
   try {
     const v = await refetch(key, fetcher, force);

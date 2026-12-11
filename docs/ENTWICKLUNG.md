@@ -29,7 +29,7 @@ flowchart LR
 | Ort | Aufgabe |
 |---|---|
 | `index.html`, `js/boot.js` | Hülle, CSP, Schriftgröße und Darstellung vor dem ersten Zeichnen |
-| `js/app.js` | Start, Anmeldung, Zugangsprüfung (V9), Demo, Navigation, `app.load()` mit Zwischenspeicher |
+| `js/app.js` | Start, Anmeldung, Zugangsprüfung (V9), Demo, Navigation, `app.load()` mit Zwischenspeicher (Schlüssel der Vorstand-Daten je Aufbau, V13) |
 | `js/router.js` | Seiten: `#/` Cockpit, `#/aufgaben`, `#/sitzungen`, `#/sitzung/<id>`, `#/sitzung/<id>/protokoll`, `#/termine`, `#/mitglieder`, `#/finanzen`, `#/vermietungen`, `#/mehr`, `#/einstellungen`, `#/ueber`, `#/einrichtung` |
 | `js/auth.js` | OAuth (Weiterleitung), Token, Scopes (V4) |
 | `js/google/client.js` | `api()`: Token, Wiederholungen, Fehler; ruft vor jeder ändernden Anfrage den Wächter |
@@ -81,12 +81,12 @@ Jedes Blatt beginnt mit den Verwaltungsspalten `id`, `erstellt`, `erstelltVon`, 
 
 Datumswerte stehen als `JJJJ-MM-TT`, Zeitpunkte als `JJJJ-MM-TTTHH:MM`, Beträge als Zahl. `anwesend` ist eine kommagetrennte Liste (E-Mail-Adressen des Vorstands, dazu frei eingetragene Gäste), `vertragId` die Drive-ID einer Datei im Ordner „Verträge“.
 
-**Ein Feld ergänzen:** Spalte in `schema.js` **hinten** anfügen, in vorhandenen Tabellen die Kopfzeile von Hand ergänzen (sonst meldet die App „Tabelle passt nicht“), Demo-Daten, Formular und Tests nachziehen, hier dokumentieren. Spalten rechts neben dem Schema ignoriert die App.
+**Ein Feld ergänzen:** Spalte in `schema.js` **hinten** anfügen; in vorhandenen Tabellen ergänzt ein Admin die Kopfzeile in der Einrichtung mit „Tabelle ergänzen“ (V13); Demo-Daten, Formular und Tests nachziehen, hier dokumentieren. Spalten rechts neben dem Schema ignoriert die App.
 
 ## 5. Tabellen-Schicht
 
 `new Tabelle({ anfrage, tabellenId, wer, jetzt, id })`:
-- `liste(blatt)` / `mehrere(blaetter)` lesen ab Zeile 2 (archivierte nur mit `{ mitArchiv: true }`) und vergleichen die Kopfzeile mit dem Schema.
+- `liste(blatt)` / `mehrere(blaetter)` lesen ab Zeile 2 (archivierte nur mit `{ mitArchiv: true }`) und vergleichen die Kopfzeile mit dem Schema. Fehlt bei `mehrere` ein Blatt, kommen die übrigen trotzdem; das fehlende ist leer und steht in `_fehlend` (V13).
 - `anlegen(blatt, daten)` prüft Pflichtfelder und Wertelisten, hängt die Zeile an (`INSERT_ROWS`, `RAW`) und schreibt „Verlauf“.
 - `aendern(blatt, id, felder, { stand, zeile })` liest die Zeile frisch (zuerst am Hinweis `zeile`, sonst per `id`-Suche), vergleicht `geaendert` mit `stand` (sonst `KonfliktError`, `code: 'konflikt'`), schreibt genau diese eine Zeile und im Verlauf nur die geänderten Felder.
 - `archivieren(blatt, id, { stand })` setzt `archiviert`.
@@ -97,7 +97,7 @@ Datumswerte stehen als `JJJJ-MM-TT`, Zeitpunkte als `JJJJ-MM-TTTHH:MM`, Beträge
 Erlaubt ist nur, was hier steht (`js/vorstand/waechter.js`); alles andere wirft `WriteBlockedError` (`code: 'write_blocked'`), bevor die Anfrage das Gerät verlässt:
 
 1. **„Vorstand-Daten“** (`spreadsheets/<vorstandDaten>`): `values:append` mit `valueInputOption=RAW` und `insertDataOption=INSERT_ROWS` in ein Blatt des Schemas; `PUT values/'Blatt'!A<n>:<Spalte><n>` mit `RAW` für genau eine ganze Zeile ab Zeile 2 (nicht „Verlauf“); `values:batchUpdate` nur aus solchen Zeilen. Kein `:clear`, kein `batchClear`, kein `spreadsheets:batchUpdate`.
-2. **Neue Tabelle** (`POST /v4/spreadsheets`) nur innerhalb von `inEinrichtung()` (V10).
+2. **Einrichtung** nur innerhalb von `inEinrichtung()`: eine neue Tabelle (`POST /v4/spreadsheets`, V10); mit `{ tabelle }` in genau dieser Tabelle fehlende Schema-Blätter (`spreadsheets:batchUpdate` nur mit `addSheet`) und Zeile 1 eines Schema-Blatts mit genau den Spaltennamen des Schemas (RAW) (V13).
 3. **Vorstandskalender** (`calendars/<vorstandskalender>/events…`): `POST`, `PATCH`, `PUT`, `DELETE` auf Termine; kein Verschieben (`move`), keine Kalender, keine Freigaben (`acl`).
 4. **Eigene Zu-/Absage:** `PATCH calendars/primary/events/<id>` nur mit `attendees`.
 5. **Drive:** nichts.
@@ -150,20 +150,20 @@ Das Skript liest Datum, Betrag (eine Spalte mit Vorzeichen oder zwei Spalten Ein
 
 | Befehl | Prüft | Stand |
 |---|---|---|
-| `node tests/vorstand-waechter.test.mjs` | jede Wächter-Regel erlaubt und gesperrt, Konfigurationsprüfung | 57 |
-| `node tests/vorstand-tabelle.test.mjs` | Tabellen-Schicht gegen den Nachbau: anlegen, ändern, Konflikt, Archiv, Verlauf, Formeln bleiben Text, Kopfzeile, fehlendes Blatt mit klarer Meldung, Sortieren in Google, Nur-lesen-Tabelle unverändert, 0 Verstöße | 29 |
+| `node tests/vorstand-waechter.test.mjs` | jede Wächter-Regel erlaubt und gesperrt, Konfigurationsprüfung, Einrichtung (neue Tabelle, Blatt und Kopfzeile ergänzen) | 75 |
+| `node tests/vorstand-tabelle.test.mjs` | Tabellen-Schicht gegen den Nachbau: anlegen, ändern, Konflikt, Archiv, Verlauf, Formeln bleiben Text, Kopfzeile, fehlendes Blatt (Lesen läuft weiter, Schreiben meldet es klar), Sortieren in Google, Nur-lesen-Tabelle unverändert, 0 Verstöße | 30 |
 | `node tests/vorstand-logik.test.mjs` | Datum, Fälligkeiten, Wiederholungen, Sortierung, Beträge, Zählungen, Geburtstage, Jubiläen, Finanzübersicht und Adressverzeichnis lesen | 34 |
 | `node tests/vorstand-zimmer.test.mjs` | Zimmer: Stand, Kennzahlen, Warmmiete, Mieterwechsel; Übernahme mit den Spaltennamen der echten Liste (erfundene Werte): „FREI“, Gästezimmer, Seriennummern, Daten ohne Jahr, abweichende Warmmiete, unbekannte Spalten, Doppeltes | 42 |
 | `node tests/vorstand-backend.test.mjs` | Backend gegen den Nachbau: alle Blätter mit einer Anfrage, beide Kalender, Sitzung und Frist mit Termin (wandert mit, wird mit gelöscht, Rücknahme bei Fehler), wiederkehrende Fristen, ganztägig ↔ Uhrzeit, Mitglieder, Finanzen, Verträge; Zimmer übernehmen (nur lesen, nichts doppelt); kein Weg am Wächter vorbei; Prüfung der privaten Konfiguration | 43 |
 | `node tests/finanzuebersicht.test.mjs` | `Finanzuebersicht.gs` mit nachgebauten Tabellen: Summen, keine Namen, anderer Verband bleibt, zweiter Lauf verdoppelt nichts | 8 |
-| `python3 tests/klicktest.py` | die ganze App im Browser (Handy, Tablet, Computer, „Sehr groß“): Seiten, Abläufe (Aufgabe, Sitzung, TOP, Beschluss, Protokoll, Frist, Termin, Zimmer anlegen, Nachmieter zieht ein, Filter, Übernahme samt zweitem Lauf), kein seitlicher Überstand, 0 blockierte Anfragen; Hinweis zum Zugangsschlüssel in der Einrichtung | 183 |
+| `python3 tests/klicktest.py` | die ganze App im Browser (Handy, Tablet, Computer, „Sehr groß“): Seiten, Abläufe (Aufgabe, Sitzung, TOP, Beschluss, Protokoll, Frist, Termin, Zimmer anlegen, Nachmieter zieht ein, Filter, Übernahme samt zweitem Lauf; Blatt fehlt → Hinweis → Einrichtung ergänzt), alter Zwischenspeicher wird verworfen, kein seitlicher Überstand, 0 blockierte Anfragen; Hinweis zum Zugangsschlüssel in der Einrichtung | 189 |
 
 Der Klicktest braucht Python mit Playwright und Chrome (`--chrome PFAD`, Standard `/usr/bin/google-chrome`); Bildschirmfotos landen in `tests/ausgabe/` (nicht im Repository).
 
 ## 12. Typische Aufgaben
 
 - **Neue Seite:** Ansicht in `js/views/`, Eintrag in `ROUTES` (`js/router.js`), ggf. in `NAV`/`TABS` (`js/app.js`) oder unter Mehr; `python3 tools/update_sw.py`; Klicktest ergänzen.
-- **Neues Blatt:** Schema, Wächter-Test (Blatt erlaubt), Einrichtung (legt die Kopfzeile mit an), Demo-Daten, Doku. Vorhandene Tabellen brauchen das Blatt mit Kopfzeile von Hand.
+- **Neues Blatt:** Schema, `DATEN_BLAETTER` in `js/backend/backend.js` (ändert auch den Schlüssel im Zwischenspeicher), Wächter-Test (Blatt erlaubt), Demo-Daten, Doku. Neue Tabellen bekommen es beim Anlegen, vorhandene per „Tabelle ergänzen“ in der Einrichtung (V13).
 - **Neue Google-Schnittstelle:** Methode im `VorstandBackend`, dieselbe Adresse im Nachbau, Backend-Test; schreibt sie, zuerst eine enge Wächter-Regel mit Tests und eine Entscheidung (V4).
 - **Neue Einstellung:** `PRIVATE_KEYS` und Standardwert in `js/config.js`, Regel in `RULES`, Feld in der Einrichtung, Vorlage `config_vorstand.beispiel.json`.
 

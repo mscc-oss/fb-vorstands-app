@@ -107,6 +107,18 @@ export function googleNachbau(daten, { waechter = null } = {}) {
         sheets: Object.keys(t).filter((k) => !k.startsWith('_')).map((title) => ({ properties: { title } })),
       };
     }
+    if (rest === ':batchUpdate' && method === 'POST') {
+      // nur „addSheet“ (Einrichtung ergänzt fehlende Blätter, V13)
+      const replies = [];
+      for (const r of body?.requests || []) {
+        const title = r?.addSheet?.properties?.title;
+        if (!title || Object.keys(r).length !== 1) throw fehler(400, 'Nachbau kennt in batchUpdate nur addSheet');
+        if (Array.isArray(t[title])) throw fehler(400, `A sheet with the name "${title}" already exists.`);
+        t[title] = [];
+        replies.push({ addSheet: { properties: { title } } });
+      }
+      return { spreadsheetId: m[1], replies };
+    }
     if (rest === '/values:batchGet' && method === 'GET') {
       return { spreadsheetId: m[1], valueRanges: sp.getAll('ranges').map((r) => ({ range: r, values: lesen(t, r) })) };
     }

@@ -1,7 +1,7 @@
 // Vermietungen: die Zimmer im Haus (V12) – eine Zeile je Zimmer mit Bewohner, Warmmiete, Kaution und Nachmieter,
 // wie die bisherige Zimmerliste. Die lässt sich einmal übernehmen (nur lesen); Verträge liegen in Drive und werden verlinkt.
 import { html, setHtml, icon, hero, sectionTitle, skeletonList, errorBox, emptyState, on, openModal, notice, confirmDialog, showError, formData } from '../ui.js';
-import { datenLaden, formDialog, eingabe, auswahl, textfeld, nachAenderung, speicherFehler } from './teile.js';
+import { datenLaden, formDialog, eingabe, auswahl, textfeld, nachAenderung, speicherFehler, fehltBlattHinweis } from './teile.js';
 import { alsDatum, alsIso, euro, zahl } from '../vorstand/logik.js';
 import {
   zimmerStand, zimmerKennzahlen, zimmerSortieren, brauchtNachmieter, warmmiete, mieterwechsel, auszug, zimmerAusTabelle, BALD,
@@ -188,7 +188,12 @@ export default async function vermietungen(ctx) {
 
   const zeichnen = () => {
     if (!ctx.alive() || !daten) return;
-    const alle = daten.Zimmer;
+    const alle = daten.Zimmer || [];
+    if (daten._fehlend?.includes('Zimmer')) {
+      // Ältere „Vorstand-Daten“ ohne Blatt „Zimmer“: erst ergänzen, dann übernehmen (V13)
+      setHtml(el.querySelector('[data-inhalt]'), fehltBlattHinweis(app, ['Zimmer']));
+      return;
+    }
     if (!alle.length) {
       setHtml(el.querySelector('[data-inhalt]'), html`<div class="card">${emptyState('door', 'Noch keine Zimmer eingetragen',
         'Führt ihr die Zimmer schon in einer Google-Tabelle? Dann übernimm sie einmal – oder lege die Zimmer einzeln an.',

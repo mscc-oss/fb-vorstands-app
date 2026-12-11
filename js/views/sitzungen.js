@@ -2,7 +2,7 @@
 // danach das Protokoll als Druckansicht (V5). Termine landen zugleich im Vorstandskalender.
 import { html, raw, setHtml, icon, hero, sectionTitle, skeletonList, errorBox, emptyState, on, backLink, avatarStack, copyText, toast } from '../ui.js';
 import {
-  datenLaden, personenLaden, formDialog, eingabe, auswahl, textfeld, haken, nachAenderung, speicherFehler,
+  datenLaden, personenLaden, formDialog, eingabe, auswahl, textfeld, haken, nachAenderung, speicherFehler, DATEN_SCHLUESSEL,
   aufgabeZeile, aufgabenBedienen, aufgabeDialog, datumBlock, nameVon, personVon, mailLink,
 } from './teile.js';
 import { alsDatum, alsIso, alsUhrzeit, datumMitZeit, sitzungenTeilen, topsVon } from '../vorstand/logik.js';
@@ -38,7 +38,7 @@ function sitzungDialog(app, { sitzung = null } = {}) {
       frage: 'Sitzung löschen? Der Termin im Vorstandskalender wird ebenfalls gelöscht. Tagesordnung und Beschlüsse bleiben in der Tabelle erhalten.',
       fn: async () => {
         await app.backend.sitzungArchivieren(sitzung);
-        await app.forget('daten');
+        await app.forget(DATEN_SCHLUESSEL);
         toast('Sitzung gelöscht');
         app.navigate('#/sitzungen');
       },
@@ -50,7 +50,7 @@ function sitzungDialog(app, { sitzung = null } = {}) {
         await nachAenderung(app, 'Gespeichert');
       } else {
         const neu = await app.backend.sitzungAnlegen(felder);
-        await app.forget('daten');
+        await app.forget(DATEN_SCHLUESSEL);
         toast('Sitzung angelegt und im Vorstandskalender eingetragen');
         app.navigate(`#/sitzung/${neu.id}`);
       }

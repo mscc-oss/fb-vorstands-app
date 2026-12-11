@@ -1,6 +1,6 @@
 // Ausführen: node tests/vorstand-waechter.test.mjs
 // Regeln des Wächters, jeweils erlaubt und gesperrt (docs/ENTWICKLUNG.md, „Wächter“)
-import { zieleSetzen, assertWriteAllowed } from '../js/vorstand/waechter.js';
+import { zieleSetzen, assertWriteAllowed, inEinrichtung } from '../js/vorstand/waechter.js';
 import { datensatzZuZeile, zeileZuDatensatz, spaltenVon } from '../js/vorstand/schema.js';
 
 const S = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -107,6 +107,33 @@ pruefe('Schema: Zeile hat alle Spalten', z.length === spaltenVon('Aufgaben').len
 pruefe('Schema: hin und zurück', zeileZuDatensatz('Aufgaben', z).titel === 'Kaution prüfen');
 try { datensatzZuZeile('Aufgaben', { titel: 'x', status: 'vielleicht' }); pruefe('Schema: ungültiger Status', false); } catch { ok++; }
 try { datensatzZuZeile('Fristen', { titel: 'Vereinsregister' }); pruefe('Schema: Pflichtfeld', false); } catch { ok++; }
+
+// ---- Einrichtung (V10, V13): neue Tabelle anlegen; fehlende Blätter samt Kopfzeile ergänzen – nur auf Klick
+const KOPF = spaltenVon('Zimmer');
+const kopfUrl = (id, bis = 'U', option = RAW) => `${S}/${id}/values/'Zimmer'!A1:${bis}1?${option}`;
+const neuesBlatt = (title, extra = {}) => ({ requests: [{ addSheet: { properties: { title, ...extra } } }] });
+gesperrt('Neue Tabelle ohne Einrichtung', 'POST', S, { properties: { title: 'X' } });
+gesperrt('Blatt anlegen ohne Einrichtung', 'POST', `${S}/VD:batchUpdate`, neuesBlatt('Zimmer'));
+gesperrt('Kopfzeile ohne Einrichtung', 'PUT', kopfUrl('VD'), { values: [KOPF] });
+await inEinrichtung(async () => {
+  erlaubt('Einrichtung: neue Tabelle', 'POST', S, { properties: { title: 'Vorstand-Daten' } });
+  gesperrt('Einrichtung ohne genannte Tabelle: Blatt anlegen', 'POST', `${S}/VD:batchUpdate`, neuesBlatt('Zimmer'));
+});
+await inEinrichtung(async () => {
+  erlaubt('Einrichtung: fehlendes Blatt anlegen', 'POST', `${S}/VD:batchUpdate`, neuesBlatt('Zimmer', { gridProperties: { frozenRowCount: 1 } }));
+  erlaubt('Einrichtung: Kopfzeile genau wie im Schema', 'PUT', kopfUrl('VD'), { values: [KOPF] });
+  gesperrt('Einrichtung: Blatt, das es im Schema nicht gibt', 'POST', `${S}/VD:batchUpdate`, neuesBlatt('Fremd'));
+  gesperrt('Einrichtung: Blatt löschen', 'POST', `${S}/VD:batchUpdate`, { requests: [{ deleteSheet: { sheetId: 1 } }] });
+  gesperrt('Einrichtung: anlegen und zugleich Zellen ändern', 'POST', `${S}/VD:batchUpdate`, { requests: [{ addSheet: { properties: { title: 'Zimmer' } } }, { updateCells: {} }] });
+  gesperrt('Einrichtung: verstecktes Blatt', 'POST', `${S}/VD:batchUpdate`, neuesBlatt('Zimmer', { hidden: true }));
+  gesperrt('Einrichtung: andere Tabelle', 'POST', `${S}/AV:batchUpdate`, neuesBlatt('Zimmer'));
+  gesperrt('Einrichtung: Kopfzeile mit anderen Namen', 'PUT', kopfUrl('VD'), { values: [[...KOPF.slice(0, -1), 'notiz']] });
+  gesperrt('Einrichtung: Kopfzeile zu breit', 'PUT', kopfUrl('VD', 'Z'), { values: [KOPF] });
+  gesperrt('Einrichtung: Kopfzeile mit Formeln', 'PUT', kopfUrl('VD', 'U', 'valueInputOption=USER_ENTERED'), { values: [KOPF] });
+  gesperrt('Einrichtung: Kopfzeile in fremder Tabelle', 'PUT', kopfUrl('FU'), { values: [KOPF] });
+  gesperrt('Einrichtung: zwei Zeilen', 'PUT', `${S}/VD/values/'Zimmer'!A1:U2?${RAW}`, { values: [KOPF, KOPF] });
+}, { tabelle: 'VD' });
+gesperrt('Nach der Einrichtung wieder gesperrt', 'POST', `${S}/VD:batchUpdate`, neuesBlatt('Zimmer'));
 
 console.log(`Wächter: ${ok} bestanden, ${fehler} fehlgeschlagen`);
 process.exit(fehler ? 1 : 0);
