@@ -29,6 +29,7 @@ const RULES = {
   vorstandGruppe: [orEmpty(isEmail), 'die E-Mail-Adresse der Google-Gruppe oder ""'],
   appUrl: [orEmpty((v) => isStr(v) && /^https:\/\/\S+$/.test(v)), 'eine Adresse (https://…) oder ""'],
   vorstandDaten: [driveId, 'die ID der Tabelle „Vorstand-Daten“'],
+  protokollDoc: [driveId, 'die ID eines Google-Dokuments oder ""'],
   vorstandskalender: [kalenderId, 'eine Kalender-ID (…@group.calendar.google.com)'],
   verbindungskalender: [kalenderId, 'eine Kalender-ID oder ""'],
   adressverzeichnis: [driveId, 'eine Tabellen-ID oder ""'],

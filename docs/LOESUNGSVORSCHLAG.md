@@ -1,6 +1,6 @@
 # Vorstands-App der Frankonia-Brunonia – Architektur und Lösungsvorschlag
 
-Stand: 10.12.2026 · **umgesetzt** (Abschnitt 7) · die offenen Fragen in Abschnitt 8 klärt der Vorstand
+Stand: 11.12.2026 · **umgesetzt** (Abschnitt 7) · die offenen Fragen in Abschnitt 8 klärt der Vorstand
 
 Dieses Dokument ist die Abstimmungsfassung für den Vorstand. Technische Einzelheiten stehen in [ENTWICKLUNG.md](ENTWICKLUNG.md), die Entscheidungen mit Begründung in [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md), die Einrichtung in [EINRICHTUNG.md](EINRICHTUNG.md).
 
@@ -15,7 +15,7 @@ Eine App, mit der der Vorstand seine Aufgaben managt und den Überblick über de
 | **Finanzen AHV/HBV** | Kontostand, Einnahmen und Ausgaben nach Kategorie und Jahr, Zahl und Summe der offenen Beiträge – aus einer Finanzübersicht, die ein kleines Skript täglich aus den Kassenbüchern erzeugt; nur lesend |
 | **Aufgaben** | Wer macht was bis wann; Liste nach Fälligkeit, Filter nach Bereich, „meine“ und „erledigt“; mehrere Aufgaben in einem Fenster, direkt aus dem Protokoll anlegen |
 | **Termine & Fristen** | Vorstandskalender (Sitzungen, Fristen wie Vereinsregister, Steuer, Versicherungen, DS-Meldungen) plus die Termine der Verbindung zum Mitlesen; wiederkehrende Fristen rücken nach „Erledigt“ weiter |
-| **Sitzungen** | Neue Sitzung samt Tagesordnung in einem Fenster; Punkte einreichen ohne Dialog (jeder im Vorstand); das ganze Protokoll – Anwesenheit, je TOP Notizen, Ergebnis, Beschlüsse und Aufgaben – in einem Fenster festhalten; danach die Druckansicht |
+| **Sitzungen** | Neue Sitzung samt Tagesordnung in einem Fenster; Punkte einreichen ohne Dialog (jeder im Vorstand); Notizen schreiben alle gemeinsam in ein fortlaufendes Protokoll-Dokument (Google Docs), in das die App je Sitzung einen Abschnitt setzt; Anwesenheit und je TOP Ergebnis, Beschlüsse und Aufgaben in einem Fenster – die App trägt sie ins Dokument ein; dazu die Druckansicht |
 | **Vermietungen** | Die Zimmer im Haus wie in der bisherigen Zimmerliste: Bewohner, Mietbeginn und -ende, Miete, Nebenkosten, Internet, Warmmiete, Kaution, Nachmieter, Anmerkungen und Verweis auf den Vertrag in Drive. Die bisherige Liste wird einmal übernommen; Räume für Veranstaltungen führt die App nicht |
 
 Annahme zu den Kürzeln: **AHV** = Altherrenverband, **HBV** = Hausbauverein (bitte korrigieren, falls anders).
@@ -28,16 +28,16 @@ Annahme zu den Kürzeln: **AHV** = Altherrenverband, **HBV** = Hausbauverein (bi
 
 **V3 · Google Tabellen als Datenbank, kein eigener Server.** Eine Tabelle „Vorstand-Daten“ mit je einem Blatt pro Bereich (Abschnitt 4). Das kostet nichts, braucht keinen Server, bleibt im Notfall direkt in Google Tabellen lesbar und korrigierbar und hat Googles Versionsverlauf. Einige tausend Zeilen je Blatt sind problemlos; für einen Vorstand reicht das auf Jahrzehnte.
 
-**V4 · Schreiben ja – aber nur in zwei Ziele.** Geschrieben wird **ausschließlich** in die Tabelle „Vorstand-Daten“ (nur Werte, nur ganze einzelne Zeilen, nur Blätter aus dem Schema) und in den Vorstandskalender. Google Drive liest die App nur. Adressverzeichnis, Kassenbücher, Finanzübersicht und der Kalender der Verbindung bleiben auch technisch nur lesbar – im Code gesperrt, gleich welche Rechte das Konto bei Google hat. Das gilt auch für Kassenwarte und Schriftwart, die ihre Tabellen in Google selbst bearbeiten dürfen: aus der App heraus nicht.
+**V4 · Schreiben ja – aber nur in wenige Ziele.** Geschrieben wird **ausschließlich** in die Tabelle „Vorstand-Daten“ (nur Werte, nur ganze einzelne Zeilen, nur Blätter aus dem Schema), in den Vorstandskalender und – seit V16 – in die eigenen Abschnitte des Protokoll-Dokuments. Google Drive liest die App nur. Adressverzeichnis, Kassenbücher, Finanzübersicht und der Kalender der Verbindung bleiben auch technisch nur lesbar – im Code gesperrt, gleich welche Rechte das Konto bei Google hat. Das gilt auch für Kassenwarte und Schriftwart, die ihre Tabellen in Google selbst bearbeiten dürfen: aus der App heraus nicht.
 
-**V5 · Notizen gehören zur Sitzung, das Protokoll entsteht daraus.** Notizen, Ergebnisse und Beschlüsse werden je TOP in „Vorstand-Daten“ festgehalten. Daraus zeigt die App das Protokoll als Druckansicht (drucken oder als PDF sichern). Ein Google-Dokument im Ordner „Protokolle“ kann später ein optionales Skript `Protokoll.gs` im Konto eines Verantwortlichen anlegen (noch nicht gebaut). Verträge legt der Hauswart wie gewohnt in Drive ab; die App verweist nur darauf.
+**V5 · Notizen gehören zur Sitzung, das Protokoll entsteht daraus.** Ergebnisse und Beschlüsse werden je TOP in „Vorstand-Daten“ festgehalten. Daraus zeigt die App das Protokoll als Druckansicht (drucken oder als PDF sichern). Verträge legt der Hauswart wie gewohnt in Drive ab; die App verweist nur darauf. *Geändert durch V16:* Notizen je TOP entfallen – der Vorstand schreibt gemeinsam in ein fortlaufendes Google-Dokument, und die App setzt dort je Sitzung einen Abschnitt mit Tagesordnung, Anwesenden, Ergebnissen, Beschlüssen und Aufgaben.
 *Warum nicht direkt aus der App?* Mit `drive.file` darf eine App nur in Dateien und Ordner schreiben, die das jeweilige Konto selbst mit ihr angelegt hat – in einen vorhandenen Ordner der Ablage also nicht. Möglich wäre das nur mit dem vollen Drive-Zugriff oder dem Google Picker (fremde Skripte, CSP lockern). Beides hat die Mitglieder-App bewusst ausgeschlossen; die Vorstands-App hält es genauso.
 
 **V6 · Finanzen nur lesen – und nur Summen.** Die Kassenbücher von AHV und HBV bleiben, wo und wie sie sind, gepflegt von den Kassenwarten und nur für sie (und den Vorsitz) freigegeben. Ein kleines Skript im jeweiligen Kassenbuch (`Finanzuebersicht.gs`) schreibt täglich Kontostand, Summen je Kategorie und Jahr und Anzahl und Summe offener Beiträge in die Tabelle „Finanzübersicht“ in der Ablage – ohne Einzelbuchungen und ohne Namen. Die App liest nur diese Übersicht. Grund: Wer eine Tabelle lesen darf, kann alles darin lesen; Ausblenden in der App wäre kein Schutz. Wer das Kassenbuch selbst lesen darf, öffnet es über den Link in der App.
 
 **V7 · Online schreiben, offline lesen.** Gelesenes wird zwischengespeichert, Änderungen gehen nur online hinaus. So gibt es keine Konflikte durch spät nachgereichte Offline-Änderungen.
 
-Bei der Umsetzung kamen hinzu: **V8** ein Backend für Google und Demo, **V9** Zugang über die private Konfiguration, **V10** die Einrichtung legt höchstens eine Tabelle an, **V11** Sitzungen und Fristen in Tabelle und Kalender zugleich, **V12** Zimmerliste statt einzelner Mietverhältnisse, **V13** Updates ohne Ausfall (Zwischenspeicher, fehlende Blätter) – siehe [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md).
+Bei der Umsetzung kamen hinzu: **V8** ein Backend für Google und Demo, **V9** Zugang über die private Konfiguration, **V10** die Einrichtung legt höchstens eine Tabelle an, **V11** Sitzungen und Fristen in Tabelle und Kalender zugleich, **V12** Zimmerliste statt einzelner Mietverhältnisse, **V13** Updates ohne Ausfall (Zwischenspeicher, fehlende Blätter), **V14** eine fehlerhafte Konfiguration sperrt niemanden aus, **V15** wenige Klicks (Zusammengehöriges in einem Fenster), **V16** ein fortlaufendes Protokoll-Dokument für die gemeinsamen Notizen – siehe [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md).
 
 ## 3. Aufbau
 
@@ -55,10 +55,12 @@ flowchart LR
     VD[(Vorstand-Daten)]
     FU[(Finanzübersicht)]
     PR[Protokolle / Verträge]
+    PD[Protokoll-Dokument]
     CFG[config_vorstand.json]
   end
   C -->|lesen + schreiben| VD
   C -->|lesen + schreiben| VK[Vorstandskalender]
+  C -->|lesen + eigene Abschnitte| PD
   C -->|nur lesen| FU
   C -->|nur lesen| PR
   C -->|nur lesen| AV[(Adressverzeichnis)]
@@ -76,9 +78,10 @@ flowchart LR
 | `drive.readonly` | Konfiguration, Adressverzeichnis, Finanzübersicht, Protokolle und Verträge lesen | nur lesen |
 | `spreadsheets` | in „Vorstand-Daten“ schreiben | Wächter: nur diese Tabelle, nur Werte, nur ganze einzelne Zeilen ab Zeile 2, „Verlauf“ nur anhängen |
 | `calendar.events` | Sitzungen, Fristen und Termine eintragen, eigene Zu-/Absage | Wächter: nur der Vorstandskalender bzw. die eigene Antwort |
+| `documents` | je Sitzung einen Abschnitt im Protokoll-Dokument anlegen und Tagesordnung, Anwesende, Ergebnisse, Beschlüsse und Aufgaben eintragen (V16) | Wächter: nur das eingetragene Dokument; nur Text anhängen und die eigenen benannten Bereiche neu füllen, nie löschen; keine Bilder, Tabellen oder Links |
 | `directory.readonly` | Namen und Fotos | nur lesen |
 
-Kein `drive.file` und kein voller Drive-Zugriff: Die App legt in Drive nichts an. `spreadsheets` ist der eine echte Zuwachs gegenüber der Mitglieder-App. Google kennt keinen Scope „nur diese eine Tabelle“, und `drive.file` reicht hier nicht, weil mehrere Konten in dieselbe Tabelle schreiben (es gilt nur für das Konto, das sie mit der App angelegt hat). Darum zählen hier der Wächter, abgesichert durch Tests, und die strenge CSP aus der Mitglieder-App, die fremden Code gar nicht erst ausführt.
+Kein `drive.file` und kein voller Drive-Zugriff: Die App legt in Drive nichts an (außer auf Knopfdruck in der Einrichtung eine leere Tabelle und ein leeres Protokoll-Dokument). Auch für `documents` gilt: Google kennt keinen Scope „nur dieses eine Dokument“ – den Rahmen setzt der Wächter. `spreadsheets` ist der eine echte Zuwachs gegenüber der Mitglieder-App. Google kennt keinen Scope „nur diese eine Tabelle“, und `drive.file` reicht hier nicht, weil mehrere Konten in dieselbe Tabelle schreiben (es gilt nur für das Konto, das sie mit der App angelegt hat). Darum zählen hier der Wächter, abgesichert durch Tests, und die strenge CSP aus der Mitglieder-App, die fremden Code gar nicht erst ausführt.
 
 ### Zugang
 
@@ -95,8 +98,8 @@ Jedes Blatt beginnt mit den Spalten `id`, `erstellt`, `erstelltVon`, `geaendert`
 | Blatt | Fachliche Spalten |
 |---|---|
 | **Aufgaben** | titel, beschreibung, verantwortlich (E-Mail), bereich (Aktivitas/AHV/HBV/Haus/Allgemein), faellig, status (offen/in Arbeit/erledigt), prioritaet (niedrig/normal/hoch), sitzungId, topId |
-| **Sitzungen** | titel, art (Vorstand/AHV/HBV/Konvent), beginn, ort, kalenderId, protokollId (für ein späteres Google-Dokument), status (geplant/eingeladen/durchgeführt/protokolliert), anwesend |
-| **Tagesordnung** | sitzungId, nr, titel, eingereichtVon, dauerMin, beschreibung, notizen, ergebnis |
+| **Sitzungen** | titel, art (Vorstand/AHV/HBV/Konvent), beginn, ort, kalenderId, protokollId (Link zum Abschnitt im Protokoll-Dokument, V16), status (geplant/eingeladen/durchgeführt/protokolliert), anwesend |
+| **Tagesordnung** | sitzungId, nr, titel, eingereichtVon, dauerMin, beschreibung, notizen (nur noch ältere Einträge, V16), ergebnis |
 | **Beschluesse** | sitzungId, topId, text, ja, nein, enthaltung, angenommen |
 | **Zimmer** | zimmer, lage, flaeche, art (Mietzimmer/Gästezimmer), bewohntVon, mietbeginn, mietende, miete, nebenkosten, internet, kaution, folgemieter, folgeAb, vertragId (Datei in Drive, nur verlinkt), anmerkungen – Warmmiete rechnet die App |
 | **Fristen** | titel, bereich, faellig, wiederholung (keine/monatlich/vierteljährlich/halbjährlich/jährlich), verantwortlich, kalenderId, erledigtAm |
@@ -128,10 +131,11 @@ Erlaubt ist nur, was hier steht – alles andere wird vor dem Absenden blockiert
    - kein Leeren (`:clear`, `batchClear`), kein Umbau der Tabelle (`spreadsheets:batchUpdate`)
    - eine **neue Tabelle** oder in der eingetragenen Tabelle **fehlende Blätter samt Kopfzeile** nur in der Einrichtung, auf Knopfdruck eines Admins („Neu anlegen“, „Tabelle ergänzen“)
 2. **Kalender:** Termine anlegen, ändern und löschen nur im Vorstandskalender; im eigenen Kalender nur die eigene Zu-/Absage (nur die Teilnehmerliste). Keine Kalender anlegen oder löschen, keine Freigaben, kein Verschieben in andere Kalender.
-3. **Google Drive:** nichts – weder anlegen noch ändern, kopieren oder freigeben.
-4. **Konfiguration:** Ist eine Nur-lesen-Ressource (Adressverzeichnis, Kassenbücher, Finanzübersicht, Verbindungskalender) als Ziel eingetragen, startet die App nicht.
+3. **Protokoll-Dokument (V16):** nur das eingetragene Dokument; Text nur einfügen, nie löschen; nur die Formate Text, Überschrift und fett/kursiv; die eigenen benannten Bereiche („fbv:…“) anlegen und neu füllen; geändert wird nur auf dem gelesenen Stand. Ein leeres Dokument anlegen nur in der Einrichtung, nur mit Titel.
+4. **Google Drive:** nichts – weder anlegen noch ändern, kopieren oder freigeben.
+5. **Konfiguration:** Ist eine Nur-lesen-Ressource (Adressverzeichnis, Kassenbücher, Finanzübersicht, Verbindungskalender) als Ziel eingetragen, startet die App nicht.
 
-Getestet ohne Browser mit Node (`tests/*.test.mjs`, 237 Prüfungen, darunter jede Wächter-Regel erlaubt und gesperrt) und im Browser mit einem Klicktest über alle Seiten und Abläufe auf Handy, Tablet und Computer (190 Prüfungen, keine einzige blockierte Anfrage).
+Getestet ohne Browser mit Node (`tests/*.test.mjs`, 455 Prüfungen, darunter jede Wächter-Regel erlaubt und gesperrt) und im Browser mit einem Klicktest über alle Seiten und Abläufe auf Handy, Tablet und Computer (261 Prüfungen, keine einzige blockierte Anfrage).
 
 ## 6. Datenschutz
 
@@ -141,8 +145,8 @@ Der Vorstand verarbeitet diese Daten ohnehin; neu ist nur der Ort. Zu ergänzen 
 
 | Schritt | Inhalt | Stand |
 |---|---|---|
-| **0 Grundlage** | Ausmisten, neues `AGENTS.md`, Entscheidungen V1–V15, Zugangsprüfung, Demo-Daten; Schema, Wächter und Tabellen-Schicht | umgesetzt |
-| **1 Aufgaben + Sitzungen** | Aufgaben, Tagesordnung, Notizen und Beschlüsse je TOP, Protokoll als Druckansicht | umgesetzt; `Protokoll.gs` (Google-Dokument) offen |
+| **0 Grundlage** | Ausmisten, neues `AGENTS.md`, Entscheidungen V1–V16, Zugangsprüfung, Demo-Daten; Schema, Wächter und Tabellen-Schicht | umgesetzt |
+| **1 Aufgaben + Sitzungen** | Aufgaben, Tagesordnung, Ergebnisse und Beschlüsse je TOP, gemeinsame Notizen im fortlaufenden Protokoll-Dokument (V16), Protokoll als Druckansicht | umgesetzt |
 | **2 Termine & Fristen** | Vorstandskalender, wiederkehrende Fristen, Erinnerung im Cockpit | umgesetzt |
 | **3 Mitglieder + Finanzen** | Kennzahlen aus dem Adressverzeichnis; `Finanzuebersicht.gs` in den Kassenbüchern, Übersicht in der App | umgesetzt |
 | **4 Vermietungen** | Zimmerliste wie bisher, Nachmieter, Auszüge, Verweis auf Verträge; einmalige Übernahme der bisherigen Liste (V12) | umgesetzt |

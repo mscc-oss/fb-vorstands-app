@@ -5,7 +5,7 @@
 export const PUBLIC_KEYS = ['appName', 'googleClientId', 'workspaceDomain', 'privateConfigId', 'demoErlaubt', 'debug'];
 
 /** Schlüssel der privaten Konfiguration (config_vorstand.json) – Prüfung: js/lib/konfiguration.js */
-export const PRIVATE_KEYS = ['admins', 'rollen', 'vorstandGruppe', 'appUrl', 'vorstandDaten', 'vorstandskalender', 'verbindungskalender',
+export const PRIVATE_KEYS = ['admins', 'rollen', 'vorstandGruppe', 'appUrl', 'vorstandDaten', 'vorstandskalender', 'protokollDoc', 'verbindungskalender',
   'adressverzeichnis', 'adressenBlatt', 'finanzuebersicht', 'finanzen', 'ordner', 'statusGruppen'];
 
 const DEFAULTS = {
@@ -25,6 +25,7 @@ const DEFAULTS = {
   appUrl: '', // öffentliche Adresse der App (Links in Einladungen); leer = aktuelle Adresse
   vorstandDaten: '', // Tabelle „Vorstand-Daten“ – lesen und schreiben (V4)
   vorstandskalender: '', // Kalender-ID – lesen und schreiben (V4)
+  protokollDoc: '', // fortlaufendes Protokoll-Dokument (Google Doc) – eigene Abschnitte anhängen und pflegen (V16); leer = aus
   verbindungskalender: '', // Kalender der Verbindung – nur lesen
   adressverzeichnis: '', // Tabelle – nur lesen
   adressenBlatt: '', // Blatt im Adressverzeichnis; leer = „Adressen“, sonst das erste
