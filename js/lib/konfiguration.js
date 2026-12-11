@@ -90,12 +90,24 @@ export const privateConfigStatus = () => status;
 
 const isLocalhost = () => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 
-async function readDrive(id) {
-  const meta = await drive.getFile(id, 'id,name,mimeType,size,modifiedTime,owners(emailAddress),driveId');
-  if (String(meta.mimeType || '').startsWith('application/vnd.google-apps.')) {
+/** Unter der Drive-ID muss eine kleine JSON-Datei liegen – kein Ordner, kein Google-Dokument, nicht im Papierkorb. */
+export function dateiartPruefen(meta) {
+  // Gelöschte Dateien bleiben 30 Tage über ihre ID lesbar – ohne diese Prüfung liest die App unbemerkt eine alte Fassung
+  if (meta?.trashed) {
+    throw configError('Die config_vorstand.json unter dieser Drive-ID liegt im Papierkorb. In Drive wiederherstellen – oder die Drive-ID der neuen Datei eintragen.');
+  }
+  if (meta?.mimeType === 'application/vnd.google-apps.folder') {
+    throw configError('Unter dieser Drive-ID liegt ein Ordner, nicht die Datei „config_vorstand.json“ – bitte den Link der Datei selbst eintragen.');
+  }
+  if (String(meta?.mimeType || '').startsWith('application/vnd.google-apps.')) {
     throw configError('Die private Konfiguration ist ein Google-Dokument – bitte als JSON-Datei „config_vorstand.json“ hochladen.');
   }
-  if (Number(meta.size || 0) > MAX_BYTES) throw configError('Die private Konfiguration ist ungewöhnlich groß und wird nicht verwendet.');
+  if (Number(meta?.size || 0) > MAX_BYTES) throw configError('Die private Konfiguration ist ungewöhnlich groß und wird nicht verwendet.');
+}
+
+async function readDrive(id) {
+  const meta = await drive.getFile(id, 'id,name,mimeType,size,modifiedTime,owners(emailAddress),driveId,trashed');
+  dateiartPruefen(meta);
   const text = await drive.downloadText(id);
   return { text, meta, owner: meta.driveId ? '' : String(meta.owners?.[0]?.emailAddress || '') };
 }
@@ -147,6 +159,38 @@ export async function loadPrivateConfig() {
   if (cacheOk && error?.code !== 'kein_zugang') return fromCache(error);
   status = { status: 'fehler', quelle, error };
   throw error;
+}
+
+/**
+ * Probelesen in der Einrichtung (V14): config_vorstand.json mit dem angemeldeten Konto lesen und prüfen, ohne etwas zu
+ * übernehmen. Läuft vor „Auf diesem Gerät übernehmen“ – eine falsche Drive-ID sperrt dieses Gerät sonst aus.
+ * Liefert { ok: 'ok'|'warn'|'err', text, details } wie eine Zeile von „Verbindung prüfen“.
+ */
+export async function privateConfigTesten(id, { lesen = readDrive } = {}) {
+  try {
+    const { text, meta, owner } = await lesen(id);
+    const res = validatePrivateConfig(parse(text), { owner });
+    if (res.errors.length) return { ok: 'err', text: 'Lesbar, aber fehlerhaft – so würde die App nicht starten.', details: res.errors };
+    const name = meta?.name ? `„${meta.name}“` : 'Die Datei';
+    if (!meta?.driveId) {
+      return {
+        ok: 'warn',
+        text: `${name} ist gültig, liegt aber nicht in einer geteilten Ablage. Die anderen im Vorstand können sich nur anmelden, wenn sie die Datei lesen können – am einfachsten in der Ablage „Vorstand“.`,
+        details: res.warnings,
+      };
+    }
+    return { ok: 'ok', text: `${name} ist lesbar und gültig.`, details: res.warnings };
+  } catch (e) {
+    if (e?.status === 403 || e?.status === 404) {
+      return {
+        ok: 'err',
+        text: 'Mit deinem Konto ist unter dieser Drive-ID keine Datei lesbar. Ist es der Link der Datei config_vorstand.json (nicht der des Ordners), und liegt sie in der geteilten Ablage „Vorstand“?',
+        details: [],
+      };
+    }
+    if (e?.status === 0) return { ok: 'err', text: 'Keine Verbindung – bitte gleich noch einmal versuchen.', details: [] };
+    return { ok: 'err', text: e?.message || String(e), details: [] };
+  }
 }
 
 export function clearPrivateConfigCache() {

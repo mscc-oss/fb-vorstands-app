@@ -3,8 +3,9 @@
 // mit Google, jede Anfrage durch den Wächter. Dazu die Prüfung der privaten Konfiguration.
 import { erzeugeDemo } from '../js/backend/demo.js';
 import { terminNachGoogle } from '../js/backend/backend.js';
-import { validatePrivateConfig } from '../js/lib/konfiguration.js';
+import { validatePrivateConfig, privateConfigTesten, dateiartPruefen } from '../js/lib/konfiguration.js';
 import { isoDate } from '../js/lib/dates.js';
+import { merge } from '../js/config.js';
 import { zimmerAusTabelle } from '../js/vorstand/zimmer.js';
 
 let ok = 0;
@@ -105,6 +106,38 @@ pruefe('fremder Inhaber: Fehler', validatePrivateConfig(gut, { owner: 'fremd@x.d
 pruefe('Inhaber ist Admin: gültig', validatePrivateConfig(gut, { owner: 'a@x.de' }).errors.length === 0);
 pruefe('unsinnige ID: Fehler', validatePrivateConfig({ ...gut, vorstandDaten: 'kurz' }).errors.length > 0);
 pruefe('Rollen ohne E-Mail: Fehler', validatePrivateConfig({ ...gut, rollen: { Sprecher: 'x' } }).errors.length > 0);
+
+// ---- Probelesen vor „Auf diesem Gerät übernehmen“ (V14): nichts übernehmen, was beim nächsten Start aussperrt
+const probe = (antwort) => privateConfigTesten('beispiel-id-123456', {
+  lesen: async () => { if (antwort instanceof Error) throw antwort; return antwort; },
+});
+const datei = (inhalt, meta = { name: 'config_vorstand.json', driveId: 'ablage-1' }, owner = '') => ({ text: typeof inhalt === 'string' ? inhalt : JSON.stringify(inhalt), meta, owner });
+const http = (status) => Object.assign(new Error(`HTTP ${status}`), { status });
+gleich('Probe: gültig in der geteilten Ablage', (await probe(datei(gut))).ok, 'ok');
+const pUnbekannt = await probe(datei({ ...gut, unbekannt: 1 }));
+gleich('Probe: unbekannter Schlüssel nur als Hinweis', [pUnbekannt.ok, pUnbekannt.details.length], ['ok', 1]);
+gleich('Probe: im eigenen Drive eines Admins – Warnung', (await probe(datei(gut, { name: 'x.json' }, 'a@x.de'))).ok, 'warn');
+const pFremd = await probe(datei(gut, { name: 'x.json' }, 'fremd@x.de'));
+pruefe('Probe: fremder Inhaber – Fehler mit Grund', pFremd.ok === 'err' && /fremd@x\.de/.test(pFremd.details.join(' ')), JSON.stringify(pFremd));
+const pOhne = await probe(datei({ vorstandDaten: 'abcdefghijk123', vorstandskalender: 'a@b' }));
+pruefe('Probe: ohne Admins – Fehler mit Grund', pOhne.ok === 'err' && /admins/.test(pOhne.details.join(' ')), JSON.stringify(pOhne));
+pruefe('Probe: kein JSON – Fehler', /kein gültiges JSON/.test((await probe(datei('{ kaputt'))).text));
+for (const s of [403, 404]) {
+  const p = await probe(http(s));
+  pruefe(`Probe: ${s} – nicht lesbar, Hinweis auf Datei-Link`, p.ok === 'err' && /keine Datei lesbar.*nicht der des Ordners/.test(p.text), p.text);
+}
+pruefe('Probe: offline – Fehler', /Keine Verbindung/.test((await probe(http(0))).text));
+// Werte der Einrichtung auf dem Gerät liegen über config_vorstand.json – leere Felder dürfen dort nichts verdrängen (V14)
+gleich('leere Liste „Admins“ verdrängt die Admins nicht', merge({ admins: ['a@x.de'] }, { admins: [] }).admins, ['a@x.de']);
+gleich('ausgefüllte Liste gilt', merge({ admins: ['a@x.de'] }, { admins: ['c@x.de'] }).admins, ['c@x.de']);
+gleich('leerer Text verdrängt nichts, auch verschachtelt', [merge({ vorstandDaten: 'abc' }, { vorstandDaten: '' }).vorstandDaten,
+  merge({ ordner: { protokolle: 'p' } }, { ordner: { protokolle: '' } }).ordner.protokolle], ['abc', 'p']);
+gleich('auf leere Liste folgt Liste', merge({ admins: [] }, { admins: ['b@x.de'] }).admins, ['b@x.de']);
+const artFehler = (meta) => { try { dateiartPruefen(meta); return ''; } catch (e) { return e.code === 'config_invalid' ? e.message : `falscher Code ${e.code}`; } };
+pruefe('Ordner statt Datei: eigener Hinweis', /Ordner/.test(artFehler({ mimeType: 'application/vnd.google-apps.folder' })));
+pruefe('Google-Dokument: Hinweis', /Google-Dokument/.test(artFehler({ mimeType: 'application/vnd.google-apps.document' })));
+pruefe('JSON-Datei: in Ordnung', artFehler({ mimeType: 'application/json', size: '300' }) === '');
+pruefe('im Papierkorb: Hinweis statt alter Fassung', /Papierkorb/.test(artFehler({ mimeType: 'application/json', trashed: true })));
 
 // ---- Zimmer: einmalige Übernahme aus der bisherigen Liste (nur lesen), ein zweiter Lauf verdoppelt nichts (V12)
 const vorher = (await backend.liste('Zimmer')).length;

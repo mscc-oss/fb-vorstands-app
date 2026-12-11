@@ -63,7 +63,7 @@ python3 tests/klicktest.py                       # die ganze App im Browser (Pla
 
 - [docs/EINRICHTUNG.md](docs/EINRICHTUNG.md) – Einrichtung, Amtswechsel, Fehlerbehebung (für Admins)
 - [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) – Aufbau, Datenmodell, Wächter, Schnittstellen, Tests, offene Punkte
-- [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) – Entwicklungsentscheidungen V1–V13 mit Begründung
+- [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) – Entwicklungsentscheidungen V1–V14 mit Begründung
 - [docs/LOESUNGSVORSCHLAG.md](docs/LOESUNGSVORSCHLAG.md) – Lösungsvorschlag für den Vorstand mit offenen Fragen
 - [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) – verbindliche Kurzregeln für KI-Assistenten
 - [apps-script/Finanzuebersicht.gs](apps-script/Finanzuebersicht.gs) – für die Kassenwarte: schreibt täglich die Summen in die Finanzübersicht

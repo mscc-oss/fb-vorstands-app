@@ -15,6 +15,7 @@ import { spalte } from '../vorstand/tabelle.js';
 import { eingabe, textfeld, DATEN_SCHLUESSEL } from './teile.js';
 import { GOOGLE_G } from '../icons.js';
 import { idAus } from '../lib/text.js';
+import { privateConfigTesten, validatePrivateConfig } from '../lib/konfiguration.js';
 
 export { idAus };
 
@@ -202,6 +203,12 @@ async function tabelleErgaenzen(anfrage, { tabelle, fehlen, kurz }) {
   }, { tabelle });
 }
 
+/** Admins vorbelegen: Wer die App zum ersten Mal einrichtet (noch keine Admins), ist selbst Admin. */
+export function adminsVorschlag(c, app) {
+  if (c.admins?.length) return c.admins;
+  return app.mode !== 'demo' && app.user?.email ? [app.user.email] : [];
+}
+
 export default async function einrichtung(ctx) {
   const { el, app } = ctx;
   const c = app.cfg || config;
@@ -278,7 +285,7 @@ export default async function einrichtung(ctx) {
       ${sectionTitle('Vorstand')}
       <div class="card card-pad">
         ${eingabe('vorstandGruppe', 'Google-Gruppe des Vorstands', { wert: c.vorstandGruppe, typ: 'email', hint: 'für Einladungen per E-Mail; dieselbe Gruppe bekommt die Ablage „Vorstand“ freigegeben' })}
-        ${textfeld('admins', 'Admins (eine E-Mail-Adresse je Zeile)', { wert: (c.admins || []).join('\n'), zeilen: 2 })}
+        ${textfeld('admins', 'Admins (eine E-Mail-Adresse je Zeile)', { wert: adminsVorschlag(c, app).join('\n'), zeilen: 2, hint: 'dürfen die Einrichtung öffnen – mindestens du selbst' })}
         ${textfeld('rollen', 'Ämter (je Zeile: E-Mail-Adresse = Amt)', { wert: Object.entries(c.rollen || {}).map(([e, a]) => `${e} = ${a}`).join('\n'), zeilen: 6, platzhalter: 'x@frankonia-brunonia.de = x – Sprecher' })}
       </div>
       ${sectionTitle('Öffentlich (config.js)')}
@@ -293,6 +300,7 @@ export default async function einrichtung(ctx) {
         <button type="button" class="btn" data-action="oeffentlich">${icon('download', 'icon-sm')}config.js</button>
         ${hasOverride() && app.mode !== 'demo' ? html`<button type="button" class="btn btn-ghost" data-action="vergessen">Lokale Einstellungen löschen</button>` : ''}
       </div>
+      <div data-probe></div>
     </form>
     <section data-ergebnis></section>
     ${sectionTitle('So geht es weiter')}
@@ -307,8 +315,15 @@ export default async function einrichtung(ctx) {
   const werte = () => werteAusFormular(formData(form), c);
 
   let ergebnis = [];
+  const konfigId = () => idAus(formData(form).privateConfigId);
   const pruefenZeigen = async () => {
     ergebnis = await pruefen(app.backend.anfrage, werte());
+    // config_vorstand.json liest die App direkt aus Drive (wie beim Start) – in der Demo gibt es sie nicht
+    if (app.mode !== 'demo') {
+      ergebnis.push(konfigId()
+        ? { name: 'config_vorstand.json', reparatur: null, ...(await privateConfigTesten(konfigId())) }
+        : { name: 'config_vorstand.json', ok: 'aus', text: 'Noch nicht eingetragen – erst wenn alles andere grün ist: herunterladen, in die Ablage „Vorstand“ hochladen und den Link der Datei eintragen.', details: [], reparatur: null });
+    }
     const fehler = ergebnis.filter((r) => r.ok === 'err').length;
     setHtml(el.querySelector('[data-ergebnis]'), html`${sectionTitle('Ergebnis')}
       ${fehler ? notice('red', `${fehler} ${fehler === 1 ? 'Punkt muss' : 'Punkte müssen'} noch geklärt werden`, '') : notice('green', 'Alles bereit', 'Die App kann mit diesen Einstellungen arbeiten.')}
@@ -367,13 +382,42 @@ export default async function einrichtung(ctx) {
     }
   });
 
-  on(el, 'click', '[data-action=uebernehmen]', () => {
+  on(el, 'click', '[data-action=uebernehmen]', async (e, btn) => {
     const d = formData(form);
-    saveOverride({ ...werte(), googleClientId: d.googleClientId, privateConfigId: idAus(d.privateConfigId) });
+    const id = idAus(d.privateConfigId);
+    const probe = el.querySelector('[data-probe]');
+    setHtml(probe, '');
+    // Eine neue Drive-ID von config_vorstand.json erst probelesen – mit einer falschen käme hier niemand mehr hinein (V14)
+    if (id && id !== String(config.privateConfigId || '')) {
+      setBusy(btn, true, 'Prüfe config_vorstand.json …');
+      const r = await privateConfigTesten(id);
+      setBusy(btn, false);
+      if (r.ok === 'err') {
+        setHtml(probe, html`<div style="margin-top:1rem">${notice('red', 'Nicht übernommen: config_vorstand.json', `${r.text} Auf diesem Gerät bleibt alles, wie es war.`,
+          r.details.length ? html`<ul class="check-lines">${r.details.map((x) => html`<li>${x}</li>`)}</ul>` : '')}</div>`);
+        probe.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      if (r.ok === 'warn' && !(await confirmDialog(`${r.text} Trotzdem übernehmen?`, { title: 'config_vorstand.json', ok: 'Übernehmen' }))) return;
+    }
+    saveOverride({ ...werte(), googleClientId: d.googleClientId, privateConfigId: id });
     toast('Auf diesem Gerät übernommen – die App startet neu');
     setTimeout(() => location.reload(), 900);
   });
-  on(el, 'click', '[data-action=privat]', () => downloadText('config_vorstand.json', privateConfigContent(werte()), 'application/json'));
+  on(el, 'click', '[data-action=privat]', () => {
+    // Nur eine Datei herunterladen, mit der die App auch startet – eine unvollständige sperrt den ganzen Vorstand aus (V14)
+    const inhalt = privateConfigContent(werte());
+    const { errors } = validatePrivateConfig(JSON.parse(inhalt));
+    const probe = el.querySelector('[data-probe]');
+    if (errors.length) {
+      setHtml(probe, html`<div style="margin-top:1rem">${notice('red', 'config_vorstand.json noch nicht vollständig', 'Mit dieser Datei würde die App nicht starten. Bitte zuerst ergänzen:',
+        html`<ul class="check-lines">${errors.map((x) => html`<li>${x}</li>`)}</ul>`)}</div>`);
+      probe.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    setHtml(probe, '');
+    downloadText('config_vorstand.json', inhalt, 'application/json');
+  });
   on(el, 'click', '[data-action=oeffentlich]', () => {
     const d = formData(form);
     downloadText('config.js', publicConfigContent({ googleClientId: d.googleClientId, privateConfigId: idAus(d.privateConfigId) }), 'text/javascript');

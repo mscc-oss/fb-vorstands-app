@@ -141,7 +141,7 @@ Der Vorstand verarbeitet diese Daten ohnehin; neu ist nur der Ort. Zu ergänzen 
 
 | Schritt | Inhalt | Stand |
 |---|---|---|
-| **0 Grundlage** | Ausmisten, neues `AGENTS.md`, Entscheidungen V1–V13, Zugangsprüfung, Demo-Daten; Schema, Wächter und Tabellen-Schicht | umgesetzt |
+| **0 Grundlage** | Ausmisten, neues `AGENTS.md`, Entscheidungen V1–V14, Zugangsprüfung, Demo-Daten; Schema, Wächter und Tabellen-Schicht | umgesetzt |
 | **1 Aufgaben + Sitzungen** | Aufgaben, Tagesordnung, Notizen und Beschlüsse je TOP, Protokoll als Druckansicht | umgesetzt; `Protokoll.gs` (Google-Dokument) offen |
 | **2 Termine & Fristen** | Vorstandskalender, wiederkehrende Fristen, Erinnerung im Cockpit | umgesetzt |
 | **3 Mitglieder + Finanzen** | Kennzahlen aus dem Adressverzeichnis; `Finanzuebersicht.gs` in den Kassenbüchern, Übersicht in der App | umgesetzt |
