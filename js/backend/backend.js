@@ -103,7 +103,8 @@ export class VorstandBackend {
 
   /** Alle Blätter der Ansichten: { Aufgaben, Sitzungen, Tagesordnung, Beschluesse, Zimmer, Fristen } */
   daten() {
-    return this.tabelle.mehrere(DATEN_BLAETTER);
+    // „Verlauf“ nur mit der Kopfzeile: fehlt es, zeigt das Cockpit den Hinweis, bevor jemand speichert
+    return this.tabelle.mehrere(DATEN_BLAETTER, { kopfAuch: ['Verlauf'] });
   }
 
   liste(blatt, opts) { return this.tabelle.liste(blatt, opts); }

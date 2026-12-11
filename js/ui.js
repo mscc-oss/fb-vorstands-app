@@ -192,7 +192,8 @@ export function describeError(err) {
     return { title: 'Inzwischen geändert', text: `${msg} Die Seite zeigt jetzt den neuen Stand – bitte die Änderung noch einmal machen.`, kind: 'gold' };
   }
   if (err?.code === 'kopfzeile') {
-    return { title: 'Tabelle passt nicht', text: `${msg} Die Admins können das in der Einrichtung prüfen.`, kind: 'red', setup: true };
+    const weg = err.fehlt ? 'Ein Admin behebt das in der Einrichtung: „Verbindung prüfen“, dann „Tabelle ergänzen“.' : 'Die Admins können das in der Einrichtung prüfen.';
+    return { title: 'Tabelle passt nicht', text: `${msg} ${weg}`, kind: 'red', setup: true };
   }
   if (err?.code === 'eingabe') {
     return { title: 'Bitte prüfen', text: msg, kind: 'gold' };

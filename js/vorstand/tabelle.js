@@ -65,7 +65,7 @@ export function blattFehlt(e, blaetter = []) {
   const name = m[1].replace(/''/g, "'").trim();
   const blatt = blaetter.find((b) => b === name) || name;
   const kopf = istBlatt(blatt) ? ` mit der Kopfzeile ${spaltenVon(blatt).join(', ')}` : '';
-  return Object.assign(new Error(`In der Tabelle fehlt das Blatt „${blatt}“${kopf}.`), { code: 'kopfzeile', blatt });
+  return Object.assign(new Error(`In der Tabelle fehlt das Blatt „${blatt}“${kopf}.`), { code: 'kopfzeile', blatt, fehlt: true });
 }
 
 export class Tabelle {
@@ -121,36 +121,44 @@ export class Tabelle {
    * Mehrere Blätter mit einer einzigen Anfrage (values:batchGet): { Blatt: [Datensätze] }.
    * Fehlt ein Blatt (eine Tabelle aus einer älteren App-Version), laden die übrigen trotzdem; das fehlende
    * kommt leer zurück und steht in `_fehlend` – die Einrichtung ergänzt es (V13). Schreiben dorthin scheitert
-   * mit einer klaren Meldung.
+   * mit einer klaren Meldung. `kopfAuch`: von diesen Blättern nur die Kopfzeile lesen (etwa „Verlauf“), damit ein
+   * fehlendes Blatt schon beim Laden auffällt und nicht erst beim Speichern.
    */
-  async mehrere(blaetter, { mitArchiv = false } = {}) {
+  async mehrere(blaetter, { mitArchiv = false, kopfAuch = [] } = {}) {
+    const alle = [...blaetter, ...kopfAuch.filter((b) => !blaetter.includes(b))];
+    const bereich = (b) => (blaetter.includes(b) ? `'${b}'!A1:${spalte(spaltenVon(b).length)}` : `'${b}'!1:1`);
     const holen = (liste) => {
-      const q = liste.map((b) => `ranges=${encodeURIComponent(`'${b}'!A1:${spalte(spaltenVon(b).length)}`)}`).join('&');
+      const q = liste.map((b) => `ranges=${encodeURIComponent(bereich(b))}`).join('&');
       return this.anfrage('GET', `${BASE}/${encodeURIComponent(this.tabellenId)}/values:batchGet?${q}`);
     };
-    let vorhanden = blaetter;
+    let vorhanden = alle;
     let r;
     try {
       r = await holen(vorhanden);
     } catch (e) {
-      const fehler = blattFehlt(e, blaetter);
+      const fehler = blattFehlt(e, alle);
       if (fehler.code !== 'kopfzeile') throw fehler;
       const meta = await this.anfrage('GET', `${BASE}/${encodeURIComponent(this.tabellenId)}?fields=${encodeURIComponent('sheets.properties.title')}`);
       const titel = new Set((meta.sheets || []).map((s) => s.properties?.title));
-      vorhanden = blaetter.filter((b) => titel.has(b));
-      if (vorhanden.length === blaetter.length) throw fehler;
+      vorhanden = alle.filter((b) => titel.has(b));
+      if (vorhanden.length === alle.length) throw fehler;
       r = vorhanden.length ? await holen(vorhanden) : { valueRanges: [] };
     }
     const out = {};
     vorhanden.forEach((blatt, i) => {
       const werte = r.valueRanges?.[i]?.values || [];
+      if (!blaetter.includes(blatt)) {
+        // nur Kopfzeile: passt sie, ist das Blatt für das Schreiben schon geprüft; sonst meldet es sich beim Speichern
+        try { this.kopfVergleichen(blatt, werte[0]); } catch { /* beim Speichern */ }
+        return;
+      }
       this.kopfVergleichen(blatt, werte[0]);
       out[blatt] = werte.slice(1)
         .map((z, j) => ({ ...zeileZuDatensatz(blatt, z), _zeile: j + 2 }))
         .filter((d) => d.id && (mitArchiv || !d.archiviert));
     });
-    const fehlend = blaetter.filter((b) => !vorhanden.includes(b));
-    for (const b of fehlend) out[b] = [];
+    const fehlend = alle.filter((b) => !vorhanden.includes(b));
+    for (const b of fehlend) if (blaetter.includes(b)) out[b] = [];
     if (fehlend.length) out._fehlend = fehlend;
     return out;
   }
@@ -159,6 +167,7 @@ export class Tabelle {
   async anlegen(blatt, daten) {
     this.nurDatensaetze(blatt);
     await this.kopfPruefen(blatt);
+    await this.kopfPruefen('Verlauf'); // vorher: sonst stünde die Zeile schon da und ein zweiter Versuch legte sie doppelt an
     const fach = nurFachlich(daten);
     const t = this.jetzt();
     const d = { ...fach, id: this.id(), erstellt: t, erstelltVon: this.wer, geaendert: t, geaendertVon: this.wer, archiviert: '' };
@@ -183,6 +192,7 @@ export class Tabelle {
     this.nurDatensaetze(blatt);
     if (stand === undefined) throw new Error('Ändern braucht den Stand („geaendert“) des bearbeiteten Datensatzes.');
     await this.kopfPruefen(blatt);
+    await this.kopfPruefen('Verlauf');
     const { _zeile: nr, ...alt } = await this.aktuell(blatt, id, zeile);
     if (alt.geaendert !== stand) throw new KonfliktError(blatt, alt);
     const neu = { ...alt, ...felder, geaendert: this.jetzt(), geaendertVon: this.wer };

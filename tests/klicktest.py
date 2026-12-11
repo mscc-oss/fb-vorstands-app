@@ -286,23 +286,35 @@ def ablaeufe(browser, basis, bilder):
     page.wait_for_selector('[data-ergebnis] .notice', timeout=8000)
     pruefe('Einrichtung: alles bereit', page.locator('[data-ergebnis] .notice-green').count() == 1, page.inner_text('[data-ergebnis]')[:300])
 
-    # Ältere „Vorstand-Daten“ ohne Blatt „Zimmer“ (V13): App läuft weiter, Hinweis, Einrichtung ergänzt das Blatt
-    page.evaluate("() => { delete window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten'].Zimmer; }")
+    # Ältere „Vorstand-Daten“ ohne „Zimmer“, dazu „Verlauf“ versehentlich gelöscht (V13): App läuft weiter, Hinweis,
+    # die Einrichtung ergänzt beide, danach lässt sich wieder speichern
+    page.evaluate("""() => {
+      const t = window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten'];
+      delete t.Zimmer;
+      delete t.Verlauf;
+    }""")
     oeffnen(page, '#/')
     page.wait_for_selector('[data-hinweis] .notice', timeout=8000)
-    pruefe('Blatt fehlt: Cockpit läuft weiter, mit Hinweis', 'fehlt das Blatt' in page.inner_text('[data-hinweis]') and page.locator('.kpi').count() >= 5)
+    hinweis = page.inner_text('[data-hinweis]')
+    pruefe('Blätter fehlen: Cockpit läuft weiter, Hinweis nennt beide', '„Zimmer“' in hinweis and '„Verlauf“' in hinweis and page.locator('.kpi').count() >= 5, hinweis)
     oeffnen(page, '#/vermietungen')
     pruefe('Blatt fehlt: Vermietungen zeigt den Hinweis', 'fehlt das Blatt' in page.inner_text('[data-inhalt]'))
     oeffnen(page, '#/einrichtung')
     page.click('[data-action=pruefen]')
     page.wait_for_selector('[data-action=tabelle-ergaenzen]', timeout=8000)
-    pruefe('Einrichtung: fehlendes Blatt erkannt', 'Blatt „Zimmer“ fehlt' in page.inner_text('[data-ergebnis]'))
+    pruefe('Einrichtung: fehlende Blätter erkannt', 'Blatt „Zimmer“ fehlt' in page.inner_text('[data-ergebnis]') and 'Blatt „Verlauf“ fehlt' in page.inner_text('[data-ergebnis]'))
     page.click('[data-action=tabelle-ergaenzen]')
     page.click('.modal-foot .btn-primary')
     page.wait_for_selector('[data-ergebnis] .notice-green', timeout=8000)
     pruefe('Einrichtung: Blatt ergänzt, alles bereit', page.locator('[data-action=tabelle-ergaenzen]').count() == 0)
     oeffnen(page, '#/vermietungen')
     pruefe('Nach dem Ergänzen: Übernahme möglich', page.locator('[data-action=uebernehmen]').count() >= 1 and 'fehlt das Blatt' not in page.inner_text('[data-inhalt]'))
+    page.locator('[data-action=uebernehmen]').first.click()
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_selector('.modal [data-vorschau] .notice', timeout=8000)
+    dialog_speichern(page)
+    pruefe('Nach dem Ergänzen: Speichern geht wieder (Zimmer übernommen, Verlauf geschrieben)',
+           page.locator('.room').count() == 4 and page.evaluate("() => window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten'].Verlauf.length") == 5)
 
     # Cockpit zeigt die neuen Daten
     oeffnen(page, '#/')

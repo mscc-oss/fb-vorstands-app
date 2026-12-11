@@ -86,7 +86,8 @@ Datumswerte stehen als `JJJJ-MM-TT`, Zeitpunkte als `JJJJ-MM-TTTHH:MM`, Beträge
 ## 5. Tabellen-Schicht
 
 `new Tabelle({ anfrage, tabellenId, wer, jetzt, id })`:
-- `liste(blatt)` / `mehrere(blaetter)` lesen ab Zeile 2 (archivierte nur mit `{ mitArchiv: true }`) und vergleichen die Kopfzeile mit dem Schema. Fehlt bei `mehrere` ein Blatt, kommen die übrigen trotzdem; das fehlende ist leer und steht in `_fehlend` (V13).
+- `liste(blatt)` / `mehrere(blaetter)` lesen ab Zeile 2 (archivierte nur mit `{ mitArchiv: true }`) und vergleichen die Kopfzeile mit dem Schema. Fehlt bei `mehrere` ein Blatt, kommen die übrigen trotzdem; das fehlende ist leer und steht in `_fehlend` (V13). Mit `kopfAuch` liest `mehrere` von weiteren Blättern nur die Kopfzeile – das Backend so für „Verlauf“, damit ein fehlender Verlauf schon beim Laden auffällt.
+- `anlegen` und `aendern` prüfen vor dem Schreiben auch die Kopfzeile von „Verlauf“: Fehlt er, wird nichts geschrieben – sonst stünde die Zeile schon da und ein zweiter Versuch legte sie doppelt an.
 - `anlegen(blatt, daten)` prüft Pflichtfelder und Wertelisten, hängt die Zeile an (`INSERT_ROWS`, `RAW`) und schreibt „Verlauf“.
 - `aendern(blatt, id, felder, { stand, zeile })` liest die Zeile frisch (zuerst am Hinweis `zeile`, sonst per `id`-Suche), vergleicht `geaendert` mit `stand` (sonst `KonfliktError`, `code: 'konflikt'`), schreibt genau diese eine Zeile und im Verlauf nur die geänderten Felder.
 - `archivieren(blatt, id, { stand })` setzt `archiviert`.
@@ -151,12 +152,12 @@ Das Skript liest Datum, Betrag (eine Spalte mit Vorzeichen oder zwei Spalten Ein
 | Befehl | Prüft | Stand |
 |---|---|---|
 | `node tests/vorstand-waechter.test.mjs` | jede Wächter-Regel erlaubt und gesperrt, Konfigurationsprüfung, Einrichtung (neue Tabelle, Blatt und Kopfzeile ergänzen) | 75 |
-| `node tests/vorstand-tabelle.test.mjs` | Tabellen-Schicht gegen den Nachbau: anlegen, ändern, Konflikt, Archiv, Verlauf, Formeln bleiben Text, Kopfzeile, fehlendes Blatt (Lesen läuft weiter, Schreiben meldet es klar), Sortieren in Google, Nur-lesen-Tabelle unverändert, 0 Verstöße | 30 |
+| `node tests/vorstand-tabelle.test.mjs` | Tabellen-Schicht gegen den Nachbau: anlegen, ändern, Konflikt, Archiv, Verlauf, Formeln bleiben Text, Kopfzeile, fehlendes Blatt (Lesen läuft weiter, Schreiben meldet es klar), fehlender „Verlauf“ (beim Laden genannt, nichts halb gespeichert), Sortieren in Google, Nur-lesen-Tabelle unverändert, 0 Verstöße | 34 |
 | `node tests/vorstand-logik.test.mjs` | Datum, Fälligkeiten, Wiederholungen, Sortierung, Beträge, Zählungen, Geburtstage, Jubiläen, Finanzübersicht und Adressverzeichnis lesen | 34 |
 | `node tests/vorstand-zimmer.test.mjs` | Zimmer: Stand, Kennzahlen, Warmmiete, Mieterwechsel; Übernahme mit den Spaltennamen der echten Liste (erfundene Werte): „FREI“, Gästezimmer, Seriennummern, Daten ohne Jahr, abweichende Warmmiete, unbekannte Spalten, Doppeltes | 42 |
 | `node tests/vorstand-backend.test.mjs` | Backend gegen den Nachbau: alle Blätter mit einer Anfrage, beide Kalender, Sitzung und Frist mit Termin (wandert mit, wird mit gelöscht, Rücknahme bei Fehler), wiederkehrende Fristen, ganztägig ↔ Uhrzeit, Mitglieder, Finanzen, Verträge; Zimmer übernehmen (nur lesen, nichts doppelt, richtiges Blatt gefunden, „Vorstand-Daten“ abgelehnt, klare Meldungen); kein Weg am Wächter vorbei; Prüfung der privaten Konfiguration | 48 |
 | `node tests/finanzuebersicht.test.mjs` | `Finanzuebersicht.gs` mit nachgebauten Tabellen: Summen, keine Namen, anderer Verband bleibt, zweiter Lauf verdoppelt nichts | 8 |
-| `python3 tests/klicktest.py` | die ganze App im Browser (Handy, Tablet, Computer, „Sehr groß“): Seiten, Abläufe (Aufgabe, Sitzung, TOP, Beschluss, Protokoll, Frist, Termin, Zimmer anlegen, Nachmieter zieht ein, Filter, Übernahme samt zweitem Lauf und abgelehnter „Vorstand-Daten“; Blatt fehlt → Hinweis → Einrichtung ergänzt), alter Zwischenspeicher wird verworfen, kein seitlicher Überstand, 0 blockierte Anfragen; Hinweis zum Zugangsschlüssel in der Einrichtung | 190 |
+| `python3 tests/klicktest.py` | die ganze App im Browser (Handy, Tablet, Computer, „Sehr groß“): Seiten, Abläufe (Aufgabe, Sitzung, TOP, Beschluss, Protokoll, Frist, Termin, Zimmer anlegen, Nachmieter zieht ein, Filter, Übernahme samt zweitem Lauf und abgelehnter „Vorstand-Daten“; „Zimmer“ und „Verlauf“ fehlen → Hinweis → Einrichtung ergänzt → Speichern geht wieder), alter Zwischenspeicher wird verworfen, kein seitlicher Überstand, 0 blockierte Anfragen; Hinweis zum Zugangsschlüssel in der Einrichtung | 191 |
 
 Der Klicktest braucht Python mit Playwright und Chrome (`--chrome PFAD`, Standard `/usr/bin/google-chrome`); Bildschirmfotos landen in `tests/ausgabe/` (nicht im Repository).
 
