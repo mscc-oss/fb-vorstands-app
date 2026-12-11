@@ -6,7 +6,7 @@ import { fDateNoYear, fEventWhen, fWeekdayShort, fMonthShort } from '../lib/date
 
 /* ------------------------------------------------------------------ Daten */
 
-/** Alle Vorstand-Daten (eine Anfrage); onData({ Aufgaben, Sitzungen, Tagesordnung, Beschluesse, Vermietungen, Fristen }) */
+/** Alle Vorstand-Daten (eine Anfrage); onData({ Aufgaben, Sitzungen, Tagesordnung, Beschluesse, Zimmer, Fristen }) */
 export function datenLaden(app, onData) {
   return app.load('daten', () => app.backend.daten(), onData, { maxAge: 20_000 });
 }

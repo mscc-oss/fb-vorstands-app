@@ -6,7 +6,7 @@ Klicktest der Vorstands-App im Demo-Modus (Chrome über Playwright).
 
 Prüft auf Handy, Tablet und Computer: jede Seite lädt ohne Fehlermeldung und ohne Konsolenfehler, nichts steht
 seitlich über (auch bei Schriftgröße „Sehr groß“), und die wichtigsten Abläufe funktionieren – Aufgabe anlegen
-und abhaken, Sitzung anlegen, Tagesordnung, Beschluss und Notizen, Protokoll, Frist und Termin, Vermietung,
+und abhaken, Sitzung anlegen, Tagesordnung, Beschluss und Notizen, Protokoll, Frist und Termin, Zimmer und Übernahme,
 Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein einziger darf blockiert werden).
 
 Benötigt: pip install playwright; Chrome oder `playwright install chromium`.
@@ -219,15 +219,49 @@ def ablaeufe(browser, basis, bilder):
     dialog_speichern(page)
     pruefe('Termin auf ganztägig umgestellt', 'ganztägig' in page.locator('[data-termin]', has_text='Klicktest-Termin').inner_text())
 
-    # Vermietung
+    # Vermietungen: Zimmer anlegen, Mieterwechsel, Filter, Übernahme aus der bisherigen Liste (V12)
     oeffnen(page, '#/vermietungen')
+    pruefe('Zimmer: Übersicht und Karten', page.locator('.zimmer-summe').count() == 1 and page.locator('.room').count() >= 8)
     page.click('[data-action=neu]')
-    page.select_option('.modal select[name=objekt]', 'Zimmer 4')
-    page.fill('.modal input[name=mieter]', 'Klicktest-Mieter')
-    page.fill('.modal input[name=von]', (date.today() - timedelta(days=2)).isoformat())
-    page.select_option('.modal select[name=status]', 'aktiv')
+    page.fill('.modal input[name=zimmer]', 'Klicktest-Zimmer')
+    page.fill('.modal input[name=bewohntVon]', 'Klicktest-Mieter')
+    page.fill('.modal input[name=miete]', '300')
+    page.fill('.modal input[name=nebenkosten]', '50')
+    page.fill('.modal input[name=internet]', '15')
     dialog_speichern(page)
-    pruefe('Vermietung angelegt und Zimmer belegt', 'Klicktest-Mieter' in page.locator('.room', has_text='Zimmer 4').inner_text())
+    karte = page.locator('.room', has_text='Klicktest-Zimmer')
+    pruefe('Zimmer angelegt, belegt, Warmmiete gerechnet', karte.count() == 1 and 'Klicktest-Mieter' in karte.inner_text() and '365,00' in karte.inner_text(),
+           karte.inner_text() if karte.count() else '')
+    page.click('[data-action=neu]')
+    page.fill('.modal input[name=zimmer]', 'Zimmer 1')
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_timeout(600)
+    pruefe('Zimmer doppelt: abgelehnt, Dialog bleibt offen', page.locator('.modal').count() == 1)
+    page.click('.modal-foot .btn-ghost')
+    page.locator('.room', has_text='Zimmer 8').locator('[data-einzug]').click()
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
+    page.wait_for_timeout(700)
+    z8 = page.locator('.room', has_text='Zimmer 8').inner_text()
+    pruefe('Nachmieter zieht ein', 'Ole Brandt' in z8 and 'Nachmieter:' not in z8 and 'Niklas Alt' not in z8, z8)
+    page.locator('.chips a', has_text='Ohne Nachmieter').click()
+    page.wait_for_timeout(500)
+    namen = page.locator('.room .room-name').all_inner_texts()
+    pruefe('Filter „Ohne Nachmieter“', 'Zimmer 4' in namen and 'Zimmer 7' in namen and 'Zimmer 5' not in namen, str(namen))
+    oeffnen(page, '#/vermietungen')
+    page.click('[data-action=uebernehmen]')
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_selector('.modal [data-vorschau] .notice', timeout=8000)
+    vorschau = page.inner_text('.modal [data-vorschau]')
+    pruefe('Übernahme: Vorschau mit neuen und vorhandenen Zimmern', '4 Zimmer' in vorschau and '2 neu' in vorschau and 'ohne Jahr' in vorschau, vorschau[:300])
+    dialog_speichern(page)
+    pruefe('Übernahme: neue Zimmer angelegt', page.locator('.room', has_text='Zimmer 9').count() == 1 and page.locator('.room', has_text='Zimmer 10').count() == 1)
+    page.click('[data-action=uebernehmen]')
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_selector('.modal [data-vorschau] .notice', timeout=8000)
+    pruefe('Übernahme zweimal: nichts Neues', 'gibt es schon' in page.inner_text('.modal [data-vorschau]'))
+    dialog_speichern(page)
+    pruefe('Übernahme zweimal: keine doppelten Zimmer', page.locator('.room', has_text='Zimmer 9').count() == 1)
 
     # Einrichtung im Demo-Modus prüfen
     oeffnen(page, '#/einrichtung')

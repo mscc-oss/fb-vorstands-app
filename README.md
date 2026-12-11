@@ -13,14 +13,14 @@ Die App für den Vorstand: **Aufgaben, Vorstandssitzungen mit Tagesordnung, Noti
 
 | Bereich | Umsetzung |
 |---|---|
-| **Cockpit** | Startseite: meine Aufgaben, nächste Sitzung, Fristen der nächsten 30 Tage (überfällige rot), belegte Zimmer und offene Kautionen, Kassenstände AHV/HBV, nächste Termine |
+| **Cockpit** | Startseite: meine Aufgaben, nächste Sitzung, Fristen der nächsten 30 Tage (überfällige rot), belegte und freie Zimmer, anstehende Auszüge ohne Nachmieter, Kassenstände AHV/HBV, nächste Termine |
 | **Aufgaben** | Wer macht was bis wann: Titel, Beschreibung, verantwortlich, Bereich (Aktivitas, AHV, HBV, Haus, Allgemein), Fälligkeit, Priorität. Filter „meine“, „offen“, „erledigt“ und nach Bereich; gruppiert nach überfällig, nächste 7 Tage, später und ohne Datum. Abhaken mit einem Tipp |
 | **Sitzungen** | Sitzung anlegen (trägt sich gleich in den Vorstandskalender ein), Einladung per E-Mail an die Gruppe, Tagesordnung mit Reihenfolge und Dauer, je TOP Notizen, Beschlüsse mit Abstimmung und Aufgaben; Anwesenheit; Stand von „geplant“ bis „protokolliert“ |
 | **Protokoll** | Aus der Sitzung erzeugt: Druckansicht zum Drucken oder als PDF, als Text kopieren |
 | **Termine und Fristen** | Vorstandskalender (anlegen, ändern, ganztägig) und – nur lesend – der Kalender der Verbindung. Fristen wie Vereinsregister, Steuer, Versicherungen oder DS-Meldung mit Zuständigkeit, auf Wunsch im Kalender; wiederkehrende rücken nach „Erledigt“ automatisch weiter |
 | **Mitglieder** | Aus dem Adressverzeichnis, nur lesend: Zahlen nach Statusgruppen, runde Geburtstage der nächsten 90 Tage, Bundesjubiläen, Suche |
 | **Finanzen** | AHV und HBV: Kontostand, Einnahmen, Ausgaben und Saldo des Jahres, offene Beiträge (nur Anzahl und Summe), Summen nach Kategorie und Jahr – aus einer Übersicht, die ein Skript täglich aus den Kassenbüchern erzeugt. Keine Einzelbuchungen, keine Namen |
-| **Vermietungen** | Belegung heute für Zimmer und Räume, Mieter, Zeitraum, Miete, Kaution und Rückzahlung, Status von Anfrage bis beendet, Verweis auf den Vertrag in Drive |
+| **Vermietungen** | Zimmerliste wie bisher in Google Tabellen: je Zimmer Bewohner, Mietbeginn und -ende, Lage, Fläche, Miete, Nebenkosten, Internet, Warmmiete (gerechnet), Kaution, Nachmieter und Anmerkungen; Filter frei, Auszug bald, ohne Nachmieter; „Nachmieter zieht ein“ mit einem Tipp; Verweis auf den Vertrag in Drive. Die bisherige Liste lässt sich einmal übernehmen |
 | **Einrichtung** | Für Admins: Tabellen, Kalender und Ordner verbinden, „Vorstand-Daten“ mit allen Blättern anlegen, alles lesend prüfen, Konfiguration herunterladen |
 | **Für alle** | Schriftgröße bis „Sehr groß“, hell oder dunkel, installierbar, offline lesbar, Demo mit erfundenen Daten |
 
@@ -55,7 +55,7 @@ python3 tools/serve.py
 **Prüfen:**
 
 ```bash
-for t in tests/*.test.mjs; do node "$t"; done   # Wächter, Tabellen-Schicht, Logik, Backend, Finanzübersicht
+for t in tests/*.test.mjs; do node "$t"; done   # Wächter, Tabellen-Schicht, Logik, Zimmer, Backend, Finanzübersicht
 python3 tests/klicktest.py                       # die ganze App im Browser (Playwright)
 ```
 
@@ -63,7 +63,7 @@ python3 tests/klicktest.py                       # die ganze App im Browser (Pla
 
 - [docs/EINRICHTUNG.md](docs/EINRICHTUNG.md) – Einrichtung, Amtswechsel, Fehlerbehebung (für Admins)
 - [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) – Aufbau, Datenmodell, Wächter, Schnittstellen, Tests, offene Punkte
-- [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) – Entwicklungsentscheidungen V1–V11 mit Begründung
+- [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) – Entwicklungsentscheidungen V1–V12 mit Begründung
 - [docs/LOESUNGSVORSCHLAG.md](docs/LOESUNGSVORSCHLAG.md) – Lösungsvorschlag für den Vorstand mit offenen Fragen
 - [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) – verbindliche Kurzregeln für KI-Assistenten
 - [apps-script/Finanzuebersicht.gs](apps-script/Finanzuebersicht.gs) – für die Kassenwarte: schreibt täglich die Summen in die Finanzübersicht
@@ -71,8 +71,8 @@ python3 tests/klicktest.py                       # die ganze App im Browser (Pla
 
 ## Technik in Kürze
 
-Progressive Web App ohne Build-Schritt und ohne eigenen Server · Google Sheets, Calendar, Drive (nur lesen) und People API · OAuth 2.0 · Schreibschutz im Code · ein Backend für Google und Demo, die Demo läuft gegen einen Nachbau der Google-APIs mit demselben Wächter · offline lesbar (Service Worker) · Schriften lokal (DSGVO) · automatische Tests: 168 Prüfungen mit Node, 175 im Klicktest. Entstanden aus der Mitglieder-App der Frankonia-Brunonia.
+Progressive Web App ohne Build-Schritt und ohne eigenen Server · Google Sheets, Calendar, Drive (nur lesen) und People API · OAuth 2.0 · Schreibschutz im Code · ein Backend für Google und Demo, die Demo läuft gegen einen Nachbau der Google-APIs mit demselben Wächter · offline lesbar (Service Worker) · Schriften lokal (DSGVO) · automatische Tests: 213 Prüfungen mit Node, 183 im Klicktest. Entstanden aus der Mitglieder-App der Frankonia-Brunonia.
 
 ## Lizenzen
 
-App-Code: für die Frankonia-Brunonia erstellt. Schriften Raleway und UnifrakturMaguntia (SIL Open Font License), Lizenztexte in `assets/fonts/`. Symbole angelehnt an Feather Icons (MIT). Alle Personen, Termine, Beträge und Vermietungen im Demo-Modus sind frei erfunden.
+App-Code: für die Frankonia-Brunonia erstellt. Schriften Raleway und UnifrakturMaguntia (SIL Open Font License), Lizenztexte in `assets/fonts/`. Symbole angelehnt an Feather Icons (MIT). Alle Personen, Termine, Beträge und Zimmer im Demo-Modus sind frei erfunden.

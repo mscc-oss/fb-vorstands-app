@@ -13,6 +13,8 @@ import { Tabelle } from '../vorstand/tabelle.js';
 import { adressenAusZeilen, adressBlatt } from '../vorstand/adressen.js';
 import { finanzenAusZeilen } from '../vorstand/finanzen.js';
 import { naechsteFaelligkeit, alsDatum, alsIso, heute } from '../vorstand/logik.js';
+import { ohneHilfsfelder } from '../vorstand/zimmer.js';
+import { norm } from '../lib/text.js';
 import { isoDate, addDays } from '../lib/dates.js';
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -22,7 +24,7 @@ const PEOPLE = 'https://people.googleapis.com/v1';
 const enc = encodeURIComponent;
 
 /** Die Blätter, die die Ansichten brauchen – mit einer Anfrage geladen */
-export const DATEN_BLAETTER = ['Aufgaben', 'Sitzungen', 'Tagesordnung', 'Beschluesse', 'Vermietungen', 'Fristen'];
+export const DATEN_BLAETTER = ['Aufgaben', 'Sitzungen', 'Tagesordnung', 'Beschluesse', 'Zimmer', 'Fristen'];
 
 export function query(o) {
   const p = new URLSearchParams();
@@ -84,7 +86,7 @@ export class VorstandBackend {
   /**
    * @param {object} o
    * @param {(method: string, url: string, body?: object) => Promise<object>} o.anfrage
-   * @param {object} o.cfg   wirksame Konfiguration (IDs, Rollen, Objekte …)
+   * @param {object} o.cfg   wirksame Konfiguration (IDs, Rollen …)
    * @param {object} o.user  { email, name, photo }
    * @param {'google'|'demo'} [o.modus]
    */
@@ -98,7 +100,7 @@ export class VorstandBackend {
 
   /* ---------------------------------------------------------------- Vorstand-Daten */
 
-  /** Alle Blätter der Ansichten: { Aufgaben, Sitzungen, Tagesordnung, Beschluesse, Vermietungen, Fristen } */
+  /** Alle Blätter der Ansichten: { Aufgaben, Sitzungen, Tagesordnung, Beschluesse, Zimmer, Fristen } */
   daten() {
     return this.tabelle.mehrere(DATEN_BLAETTER);
   }
@@ -107,6 +109,42 @@ export class VorstandBackend {
   anlegen(blatt, daten) { return this.tabelle.anlegen(blatt, daten); }
   aendern(blatt, id, felder, stand) { return this.tabelle.aendern(blatt, id, felder, stand); }
   archivieren(blatt, id, stand) { return this.tabelle.archivieren(blatt, id, stand); }
+
+  /**
+   * Bisherige Zimmerliste lesen – nur lesen, für die einmalige Übernahme (V12). Echte Datumswerte kommen als
+   * Seriennummer, damit auch ein Datum mit verstecktem Jahr („1. November“) vollständig ankommt.
+   * Liefert { titel, blatt, blaetter, werte }.
+   */
+  async zimmerQuelle(id, blatt = '') {
+    if (!id) throw Object.assign(new Error('Bitte die Adresse oder ID der bisherigen Tabelle eintragen.'), { code: 'eingabe' });
+    const meta = await this.anfrage('GET', `${SHEETS}/${enc(id)}${query({ fields: 'properties.title,sheets.properties.title' })}`);
+    const blaetter = (meta.sheets || []).map((s) => s.properties?.title).filter(Boolean);
+    const name = blatt ? blaetter.find((b) => norm(b) === norm(blatt)) : blaetter[0];
+    if (!name) throw Object.assign(new Error(`Ein Blatt „${blatt}“ gibt es in dieser Tabelle nicht (vorhanden: ${blaetter.join(', ')}).`), { code: 'eingabe' });
+    const r = await this.anfrage('GET', `${SHEETS}/${enc(id)}/values/${enc(`'${name.replace(/'/g, "''")}'!A1:AZ`)}${query({
+      valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'SERIAL_NUMBER',
+    })}`);
+    return { titel: meta.properties?.title || '', blatt: name, blaetter, werte: r.values || [] };
+  }
+
+  /**
+   * Zimmer aus der bisherigen Liste anlegen (über die Tabellen-Schicht, mit Verlauf). Zimmer, die es in der App schon
+   * gibt (gleiche Bezeichnung), werden übersprungen – ein zweiter Lauf verdoppelt also nichts.
+   * Liefert { angelegt: [Datensätze], uebersprungen: [Bezeichnungen] }.
+   */
+  async zimmerUebernehmen(liste, { fortschritt = null } = {}) {
+    const vorhanden = new Set((await this.liste('Zimmer')).map((z) => norm(z.zimmer)));
+    const angelegt = [];
+    const uebersprungen = [];
+    for (const z of liste) {
+      const name = norm(z.zimmer);
+      if (!name || vorhanden.has(name)) { uebersprungen.push(z.zimmer); continue; }
+      angelegt.push(await this.anlegen('Zimmer', ohneHilfsfelder(z)));
+      vorhanden.add(name);
+      fortschritt?.(angelegt.length);
+    }
+    return { angelegt, uebersprungen };
+  }
 
   /* ---------------------------------------------------------------- Kalender */
 

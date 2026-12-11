@@ -44,6 +44,7 @@ const CORE = [
   './js/vorstand/schema.js',
   './js/vorstand/tabelle.js',
   './js/vorstand/waechter.js',
+  './js/vorstand/zimmer.js',
   './assets/wappen-klein.webp',
   './assets/wappen-voll.webp',
   './assets/wappen.webp',

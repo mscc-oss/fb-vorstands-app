@@ -4,9 +4,9 @@ import {
   datenLaden, personenLaden, aufgabeZeile, aufgabenBedienen, aufgabeDialog, nameVon, datumBlock, faelligMeta,
 } from './teile.js';
 import {
-  aufgabenSortieren, offen, istUeberfaellig, fristOffen, fristenSortieren, tageBis, sitzungenTeilen, topsVon, belegung,
-  kautionenOffen, euro, alsDatum,
+  aufgabenSortieren, offen, istUeberfaellig, fristOffen, fristenSortieren, tageBis, sitzungenTeilen, topsVon, euro, alsDatum,
 } from '../vorstand/logik.js';
+import { zimmerKennzahlen, zimmerSortieren, zimmerStand, GAESTEZIMMER } from '../vorstand/zimmer.js';
 import { fTime, fDateNoYear, semesterLabel, addDays } from '../lib/dates.js';
 
 function gruss() {
@@ -48,15 +48,14 @@ export default async function cockpit(ctx) {
 
   const zeichnen = () => {
     if (!ctx.alive() || !daten) return;
-    const { Aufgaben, Sitzungen, Tagesordnung, Vermietungen, Fristen } = daten;
+    const { Aufgaben, Sitzungen, Tagesordnung, Zimmer, Fristen } = daten;
     const meine = aufgabenSortieren(Aufgaben.filter((a) => offen(a) && a.verantwortlich === me.email));
     const ueber = meine.filter((a) => istUeberfaellig(a)).length;
     const { kommend } = sitzungenTeilen(Sitzungen);
     const naechste = kommend[0];
     const fristen = fristenSortieren(Fristen.filter(fristOffen)).filter((f) => (tageBis(f.faellig) ?? 999) <= 30);
     const fristenUeber = fristen.filter((f) => tageBis(f.faellig) < 0).length;
-    const zimmer = belegung(Vermietungen.filter((v) => v.art === 'Zimmer'), (app.cfg.objekte || []).filter((o) => /zimmer/i.test(o)));
-    const belegt = zimmer.filter((z) => z.aktuell).length;
+    const haus = zimmerKennzahlen(Zimmer);
     const kasse = (v) => finanzen?.verbaende?.find((x) => x.verband === v);
 
     setHtml(el.querySelector('[data-kpis]'), html`
@@ -64,7 +63,8 @@ export default async function cockpit(ctx) {
       ${kpi(naechste ? `#/sitzung/${naechste.id}` : '#/sitzungen', 'Nächste Sitzung', naechste ? fDateNoYear(alsDatum(naechste.beginn)) : '–',
         naechste ? `${fTime(alsDatum(naechste.beginn))} Uhr · ${topsVon(Tagesordnung, naechste.id).length} TOPs` : 'keine geplant', '', true)}
       ${kpi('#/termine', 'Fristen 30 Tage', fristen.length, fristenUeber ? `${fristenUeber} überfällig` : 'alles im Plan', fristenUeber ? 'red' : '')}
-      ${kpi('#/vermietungen', 'Zimmer belegt', zimmer.length ? `${belegt} / ${zimmer.length}` : '–', kautionenOffen(Vermietungen).length ? `${kautionenOffen(Vermietungen).length} Kaution offen` : '', 'gold')}
+      ${kpi('#/vermietungen', 'Zimmer belegt', haus.gesamt ? `${haus.belegt} / ${haus.gesamt}` : '–',
+        haus.ohneNachmieter.length ? `${haus.ohneNachmieter.length} ohne Nachmieter` : haus.frei ? `${haus.frei} frei` : '', haus.ohneNachmieter.length ? 'gold' : '')}
       ${['AHV', 'HBV'].map((v) => (kasse(v) ? kpi('#/finanzen', `Kasse ${v}`, euro(kasse(v).kontostand, { rund: true }),
         kasse(v).offeneBeitraege ? `${kasse(v).offeneBeitraege} Beiträge offen` : '') : ''))}`);
 
@@ -92,17 +92,20 @@ export default async function cockpit(ctx) {
         <span class="grow"><span class="name">${f.titel}</span><span class="meta">${faelligMeta(f.faellig)}${f.verantwortlich ? html`<span>${icon('user')}${nameVon(f.verantwortlich, personen)}</span>` : ''}</span></span>
       </a>`)}</div>` : html`<div class="card card-pad small muted">In den nächsten 30 Tagen ist keine Frist fällig.</div>`}`);
 
-    const veranstaltungen = Vermietungen.filter((v) => v.art === 'Veranstaltung' && v.status !== 'beendet' && (tageBis(v.von) ?? -1) >= 0)
-      .sort((a, b) => alsDatum(a.von) - alsDatum(b.von));
-    const kautionen = kautionenOffen(Vermietungen);
+    const zimmer = zimmerSortieren(Zimmer).filter((z) => z.art !== GAESTEZIMMER);
     setHtml(el.querySelector('[data-haus]'), html`
       ${sectionTitle('Haus', { href: '#/vermietungen', label: 'Vermietungen' })}
       <div class="card card-pad stack">
-        ${zimmer.length ? html`<div class="belegung-mini">${zimmer.map((z) => html`<span class="room-dot ${z.aktuell ? 'belegt' : 'frei'}" title="${z.objekt}: ${z.aktuell ? z.aktuell.mieter : 'frei'}">${z.objekt.replace(/^Zimmer\s*/i, '')}</span>`)}</div>
-          <p class="small muted" style="margin:0">${belegt} von ${zimmer.length} Zimmern belegt${zimmer.find((z) => !z.aktuell && z.naechste) ? ' · Einzug geplant' : ''}</p>` : ''}
-        ${veranstaltungen[0] ? html`<p style="margin:0">${icon('calendar', 'icon-sm')} <strong>${veranstaltungen[0].objekt}:</strong> ${veranstaltungen[0].mieter} · ${fDateNoYear(alsDatum(veranstaltungen[0].von))}
-          ${veranstaltungen[0].status === 'Anfrage' ? html`<span class="badge badge-gold">Anfrage</span>` : ''}</p>` : ''}
-        ${kautionen.length ? html`<p style="margin:0" class="due-gold">${icon('euro', 'icon-sm')} Kaution noch nicht zurückgezahlt: ${kautionen.map((k) => `${k.objekt} (${k.mieter})`).join(', ')}</p>` : ''}
+        ${zimmer.length ? html`<div class="belegung-mini">${zimmer.map((z) => {
+          const belegt = zimmerStand(z).status === 'belegt';
+          return html`<span class="room-dot ${belegt ? 'belegt' : 'frei'}" title="${z.zimmer}: ${belegt ? z.bewohntVon : 'frei'}">${String(z.zimmer).replace(/^Zimmer\s*/i, '')}</span>`;
+        })}</div>
+          <p class="small muted" style="margin:0">${haus.belegt} von ${haus.gesamt} Zimmern belegt${haus.frei ? ` · ${haus.frei} frei` : ''}</p>`
+          : html`<p class="small muted" style="margin:0">Noch keine Zimmer eingetragen.</p>`}
+        ${haus.auszuege.slice(0, 3).map((z) => {
+          const s = zimmerStand(z);
+          return html`<p style="margin:0" class="${s.nachmieter ? '' : 'due-gold'}">${icon('door', 'icon-sm')} <strong>${z.zimmer}:</strong> Auszug ${fDateNoYear(alsDatum(z.mietende))} · ${s.nachmieter ? `Nachmieter ${s.nachmieter}` : 'noch kein Nachmieter'}</p>`;
+        })}
       </div>`);
   };
 

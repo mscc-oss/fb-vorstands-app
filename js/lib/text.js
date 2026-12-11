@@ -166,3 +166,10 @@ export function initials(name) {
 export function plural(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
 }
+
+/** ID aus einer eingefügten Adresse: …/d/<ID>/…, …/folders/<ID>, ?id=<ID> – sonst der Text selbst */
+export function idAus(v) {
+  const s = String(v || '').trim();
+  const m = s.match(/\/d\/([\w-]{10,})/) || s.match(/\/folders\/([\w-]{10,})/) || s.match(/[?&]id=([\w-]{10,})/);
+  return m ? m[1] : s;
+}

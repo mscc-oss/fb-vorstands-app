@@ -13,19 +13,15 @@ import { finanzenAusZeilen } from '../vorstand/finanzen.js';
 import { query } from '../backend/backend.js';
 import { eingabe, textfeld } from './teile.js';
 import { GOOGLE_G } from '../icons.js';
+import { idAus } from '../lib/text.js';
+
+export { idAus };
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 const CAL = 'https://www.googleapis.com/calendar/v3';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
 const ANLEITUNG = 'https://github.com/mscc-oss/fb-vorstands-app/blob/main/docs/EINRICHTUNG.md';
 const enc = encodeURIComponent;
-
-/** ID aus einer eingefügten Adresse: …/d/<ID>/…, …/folders/<ID>, ?id=<ID> – sonst der Text selbst */
-export function idAus(v) {
-  const s = String(v || '').trim();
-  const m = s.match(/\/d\/([\w-]{10,})/) || s.match(/\/folders\/([\w-]{10,})/) || s.match(/[?&]id=([\w-]{10,})/);
-  return m ? m[1] : s;
-}
 
 const zeilen = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 
@@ -52,7 +48,6 @@ export function werteAusFormular(d, basis = config) {
     vorstandGruppe: String(d.vorstandGruppe || '').trim().toLowerCase(),
     admins: zeilen(String(d.admins || '').replace(/[,;]/g, '\n')).map((x) => x.toLowerCase()),
     rollen,
-    objekte: zeilen(d.objekte),
   };
 }
 
@@ -261,7 +256,6 @@ export default async function einrichtung(ctx) {
         ${eingabe('vorstandGruppe', 'Google-Gruppe des Vorstands', { wert: c.vorstandGruppe, typ: 'email', hint: 'für Einladungen per E-Mail; dieselbe Gruppe bekommt die Ablage „Vorstand“ freigegeben' })}
         ${textfeld('admins', 'Admins (eine E-Mail-Adresse je Zeile)', { wert: (c.admins || []).join('\n'), zeilen: 2 })}
         ${textfeld('rollen', 'Ämter (je Zeile: E-Mail-Adresse = Amt)', { wert: Object.entries(c.rollen || {}).map(([e, a]) => `${e} = ${a}`).join('\n'), zeilen: 6, platzhalter: 'x@frankonia-brunonia.de = x – Sprecher' })}
-        ${textfeld('objekte', 'Zimmer und Räume im Haus (je Zeile eins)', { wert: (c.objekte || []).join('\n'), zeilen: 4 })}
       </div>
       ${sectionTitle('Öffentlich (config.js)')}
       <div class="card card-pad form-grid cols-2">

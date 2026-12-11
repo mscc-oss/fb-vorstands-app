@@ -10,13 +10,13 @@ Eine App, mit der der Vorstand seine Aufgaben managt und den Überblick über de
 
 | Bereich | Was die App leistet |
 |---|---|
-| **Cockpit** | Startseite: meine offenen Aufgaben, nächste Vorstandssitzung mit Tagesordnung, Fristen der nächsten 30 Tage, Kassenstände AHV/HBV, Belegung des Hauses, nächste Termine |
+| **Cockpit** | Startseite: meine offenen Aufgaben, nächste Vorstandssitzung mit Tagesordnung, Fristen der nächsten 30 Tage, Kassenstände AHV/HBV, belegte und freie Zimmer, nächste Termine |
 | **Mitglieder** | Zahlen nach Status (Aktivitas, Altherrenschaft …), runde Geburtstage und Bundesjubiläen, Suche im Adressverzeichnis – nur lesend |
 | **Finanzen AHV/HBV** | Kontostand, Einnahmen und Ausgaben nach Kategorie und Jahr, Zahl und Summe der offenen Beiträge – aus einer Finanzübersicht, die ein kleines Skript täglich aus den Kassenbüchern erzeugt; nur lesend |
 | **Aufgaben** | Wer macht was bis wann; Liste nach Fälligkeit, Filter nach Bereich, „meine“ und „erledigt“; Aufgaben direkt aus einer Sitzung anlegen |
 | **Termine & Fristen** | Vorstandskalender (Sitzungen, Fristen wie Vereinsregister, Steuer, Versicherungen, DS-Meldungen) plus die Termine der Verbindung zum Mitlesen; wiederkehrende Fristen rücken nach „Erledigt“ weiter |
 | **Sitzungen** | Tagesordnung sammeln (jeder im Vorstand trägt TOPs ein); in der Sitzung Notizen, Beschlüsse und Aufgaben je TOP festhalten; danach das Protokoll als Druckansicht |
-| **Vermietungen** | Belegung der Zimmer im Haus (dauerhaft) und Vermietung von Räumen für Veranstaltungen, mit Zeitraum, Miete, Kaution, Status und Verweis auf den Vertrag in Drive |
+| **Vermietungen** | Die Zimmer im Haus wie in der bisherigen Zimmerliste: Bewohner, Mietbeginn und -ende, Miete, Nebenkosten, Internet, Warmmiete, Kaution, Nachmieter, Anmerkungen und Verweis auf den Vertrag in Drive. Die bisherige Liste wird einmal übernommen; Räume für Veranstaltungen führt die App nicht |
 
 Annahme zu den Kürzeln: **AHV** = Altherrenverband, **HBV** = Hausbauverein (bitte korrigieren, falls anders).
 
@@ -37,7 +37,7 @@ Annahme zu den Kürzeln: **AHV** = Altherrenverband, **HBV** = Hausbauverein (bi
 
 **V7 · Online schreiben, offline lesen.** Gelesenes wird zwischengespeichert, Änderungen gehen nur online hinaus. So gibt es keine Konflikte durch spät nachgereichte Offline-Änderungen.
 
-Bei der Umsetzung kamen hinzu: **V8** ein Backend für Google und Demo, **V9** Zugang über die private Konfiguration, **V10** die Einrichtung legt höchstens eine Tabelle an, **V11** Sitzungen und Fristen in Tabelle und Kalender zugleich – siehe [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md).
+Bei der Umsetzung kamen hinzu: **V8** ein Backend für Google und Demo, **V9** Zugang über die private Konfiguration, **V10** die Einrichtung legt höchstens eine Tabelle an, **V11** Sitzungen und Fristen in Tabelle und Kalender zugleich, **V12** Zimmerliste statt einzelner Mietverhältnisse – siehe [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md).
 
 ## 3. Aufbau
 
@@ -98,7 +98,7 @@ Jedes Blatt beginnt mit den Spalten `id`, `erstellt`, `erstelltVon`, `geaendert`
 | **Sitzungen** | titel, art (Vorstand/AHV/HBV/Konvent), beginn, ort, kalenderId, protokollId (für ein späteres Google-Dokument), status (geplant/eingeladen/durchgeführt/protokolliert), anwesend |
 | **Tagesordnung** | sitzungId, nr, titel, eingereichtVon, dauerMin, beschreibung, notizen, ergebnis |
 | **Beschluesse** | sitzungId, topId, text, ja, nein, enthaltung, angenommen |
-| **Vermietungen** | objekt (Zimmer 1…n, Saal, Kneipe, Garten), art (Zimmer/Veranstaltung), mieter, kontakt, von, bis, miete, kaution, kautionZurueck, vertragId (Datei in Drive, nur verlinkt), status (Anfrage/zugesagt/aktiv/beendet), bemerkung |
+| **Zimmer** | zimmer, lage, flaeche, art (Mietzimmer/Gästezimmer), bewohntVon, mietbeginn, mietende, miete, nebenkosten, internet, kaution, folgemieter, folgeAb, vertragId (Datei in Drive, nur verlinkt), anmerkungen – Warmmiete rechnet die App |
 | **Fristen** | titel, bereich, faellig, wiederholung (keine/monatlich/vierteljährlich/halbjährlich/jährlich), verantwortlich, kalenderId, erledigtAm |
 | **Verlauf** | wann, wer, blatt, datensatz, aktion, vorher, nachher – ohne Verwaltungsspalten, nur anhängen, nur geänderte Felder |
 
@@ -131,7 +131,7 @@ Erlaubt ist nur, was hier steht – alles andere wird vor dem Absenden blockiert
 3. **Google Drive:** nichts – weder anlegen noch ändern, kopieren oder freigeben.
 4. **Konfiguration:** Ist eine Nur-lesen-Ressource (Adressverzeichnis, Kassenbücher, Finanzübersicht, Verbindungskalender) als Ziel eingetragen, startet die App nicht.
 
-Getestet ohne Browser mit Node (`tests/*.test.mjs`, 168 Prüfungen, darunter jede Wächter-Regel erlaubt und gesperrt) und im Browser mit einem Klicktest über alle Seiten und Abläufe auf Handy, Tablet und Computer (175 Prüfungen, keine einzige blockierte Anfrage).
+Getestet ohne Browser mit Node (`tests/*.test.mjs`, 213 Prüfungen, darunter jede Wächter-Regel erlaubt und gesperrt) und im Browser mit einem Klicktest über alle Seiten und Abläufe auf Handy, Tablet und Computer (183 Prüfungen, keine einzige blockierte Anfrage).
 
 ## 6. Datenschutz
 
@@ -141,11 +141,11 @@ Der Vorstand verarbeitet diese Daten ohnehin; neu ist nur der Ort. Zu ergänzen 
 
 | Schritt | Inhalt | Stand |
 |---|---|---|
-| **0 Grundlage** | Ausmisten, neues `AGENTS.md`, Entscheidungen V1–V11, Zugangsprüfung, Demo-Daten; Schema, Wächter und Tabellen-Schicht | umgesetzt |
+| **0 Grundlage** | Ausmisten, neues `AGENTS.md`, Entscheidungen V1–V12, Zugangsprüfung, Demo-Daten; Schema, Wächter und Tabellen-Schicht | umgesetzt |
 | **1 Aufgaben + Sitzungen** | Aufgaben, Tagesordnung, Notizen und Beschlüsse je TOP, Protokoll als Druckansicht | umgesetzt; `Protokoll.gs` (Google-Dokument) offen |
 | **2 Termine & Fristen** | Vorstandskalender, wiederkehrende Fristen, Erinnerung im Cockpit | umgesetzt |
 | **3 Mitglieder + Finanzen** | Kennzahlen aus dem Adressverzeichnis; `Finanzuebersicht.gs` in den Kassenbüchern, Übersicht in der App | umgesetzt |
-| **4 Vermietungen** | Belegung, Veranstaltungen, Kautionen, Verweis auf Verträge | umgesetzt |
+| **4 Vermietungen** | Zimmerliste wie bisher, Nachmieter, Auszüge, Verweis auf Verträge; einmalige Übernahme der bisherigen Liste (V12) | umgesetzt |
 | **5 Einrichtung** | Assistent: Tabellen und Kalender verbinden, „Vorstand-Daten“ aus dem Schema anlegen und prüfen, Konfiguration herunterladen | umgesetzt |
 
 Nächster Schritt ist die Einrichtung mit dem echten Workspace ([EINRICHTUNG.md](EINRICHTUNG.md)) und eine erste Vorstandssitzung mit der App.
@@ -156,5 +156,5 @@ Nächster Schritt ist die Einrichtung mit dem echten Workspace ([EINRICHTUNG.md]
 2. Welche Ämter gehören zur Gruppe `vorstand@` (Aktivenvorstand, AH-Vorstand, HBV-Vorstand, Hauswart …)?
 3. Wer soll Einzelbuchungen und Beitragsstände einzelner Personen sehen – nur Kassenwarte und Vorsitz?
 4. Gibt es schon eine geteilte Ablage oder einen Ordner für Vorstandsunterlagen, an die wir anknüpfen?
-5. Welche Objekte im Haus werden vermietet (Anzahl Zimmer, Räume für Veranstaltungen)?
+5. ~~Welche Objekte im Haus werden vermietet?~~ Geklärt: nur Zimmer, keine Räume für Veranstaltungen; die Zimmerliste wird übernommen (V12).
 6. Gibt es eine Protokollvorlage, die wir übernehmen sollen?

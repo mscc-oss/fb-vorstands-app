@@ -1055,7 +1055,7 @@ input[type="date"].input, input[type="time"].input { min-width: 0; }
 .frist { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .5rem; padding: .25rem .75rem .25rem .25rem; }
 .frist-main { flex: 1 1 14rem; display: grid; gap: .25rem; min-width: 0; padding: .625rem .5rem; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
 .frist.done { opacity: .72; }
-:is(.frist, .frist-row, .termin-row, .person-row, .vermietung) .name { font-weight: 650; display: block; overflow-wrap: anywhere; }
+:is(.frist, .frist-row, .termin-row, .person-row, .uebernahme li) .name { font-weight: 650; display: block; overflow-wrap: anywhere; }
 .frist-row, .termin-row, .person-row { display: flex; align-items: center; gap: .75rem; padding: .625rem .875rem; color: inherit; text-decoration: none; border-bottom: 1px solid var(--line); min-width: 0; }
 :is(.frist-row, .termin-row, .person-row):last-child { border-bottom: 0; }
 a.frist-row:hover { background: var(--surface-2); color: inherit; }
@@ -1107,21 +1107,31 @@ button.card.event { width: 100%; text-align: left; font: inherit; color: inherit
 .prot-fuss { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem; margin-top: 3rem; font-size: .875rem; color: var(--ink-3); }
 .prot-fuss .linie { display: block; border-top: 1px solid var(--ink-3); margin-bottom: .25rem; }
 
-/* Vermietungen */
-.belegung { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr)); gap: .625rem; }
-.room { display: grid; gap: .25rem; align-content: start; padding: .75rem .875rem .875rem; text-align: left; font: inherit; color: inherit; cursor: pointer; border-top: 4px solid var(--line-2); min-width: 0; }
+/* Vermietungen: Zimmer im Haus (V12) */
+.zimmer-summe { display: flex; flex-wrap: wrap; gap: .375rem 1.25rem; margin-bottom: .75rem; }
+.zimmer-summe span { overflow-wrap: anywhere; }
+.belegung { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: .625rem; }
+.room { display: flex; flex-direction: column; padding: 0; border-top: 4px solid var(--line-2); min-width: 0; }
+.room-main { flex: 1; display: grid; gap: .25rem; align-content: start; width: 100%; min-width: 0; padding: .75rem .875rem .875rem; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .room-belegt { border-top-color: var(--green); }
-.room-event { border-top-color: var(--gold); }
+.room-gast { border-top-color: var(--ink-3); }
+.room-aktionen { display: flex; flex-wrap: wrap; gap: .375rem; padding: 0 .875rem .75rem; }
+.room-notiz { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.room .meta { margin-top: .125rem; }
 .room-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .room-name { font-weight: 700; overflow-wrap: anywhere; }
 .room-wer { font-weight: 600; overflow-wrap: anywhere; }
-.room-next { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; color: var(--ink-2); margin-top: .25rem; }
+.room-next { display: flex; align-items: flex-start; gap: .25rem; color: var(--ink-2); margin-top: .25rem; }
+.room-next > span { min-width: 0; overflow-wrap: anywhere; }
+.room-next.due-gold, .room-next.due-red { margin-top: 0; }
+.room-next .icon { flex: none; margin-top: .125rem; }
 .belegung-mini { display: flex; flex-wrap: wrap; gap: .375rem; }
 .room-dot { min-width: 2.25rem; height: 2.25rem; padding: 0 .375rem; border-radius: var(--radius); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: .875rem; border: 1px solid var(--line-2); background: var(--surface); }
 .room-dot.belegt { background: var(--green); border-color: var(--green); color: #0f1f00; }
-.vermietung { display: flex; align-items: center; gap: .5rem; padding-right: .5rem; }
-.vermietung-main { flex: 1; display: grid; gap: .25rem; min-width: 0; padding: .75rem .875rem; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
-.vermietung-seite { display: flex; align-items: center; gap: .25rem; flex: none; }
+.room-dot.frei { color: var(--ink-2); }
+.uebernahme { list-style: none; margin: .75rem 0; padding: 0; border-top: 1px solid var(--line); }
+.uebernahme li { display: grid; gap: .125rem; padding: .5rem 0; border-bottom: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere; }
+.dialog-form .form-titel { font-size: 1rem; margin: 1rem 0 .375rem; }
 
 /* Finanzen */
 .kasse-stand { font-size: clamp(1.875rem, 1.4rem + 2vw, 2.5rem); font-weight: 300; margin: .5rem 0 0; line-height: 1.15; overflow-wrap: anywhere; }

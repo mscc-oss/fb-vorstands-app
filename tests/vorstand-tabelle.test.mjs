@@ -38,7 +38,7 @@ const bernd = konto('bernd@frankonia-brunonia.de');
 const zeilen = (blatt) => tabellen.VD[blatt].slice(1);
 const STATUS = spaltenVon('Aufgaben').indexOf('status');
 const TITEL = spaltenVon('Aufgaben').indexOf('titel');
-const MSTATUS = spaltenVon('Vermietungen').indexOf('status');
+const BEWOHNT = spaltenVon('Zimmer').indexOf('bewohntVon');
 
 pruefe('Spaltenbuchstaben', spalte(1) === 'A' && spalte(15) === 'O' && spalte(26) === 'Z' && spalte(27) === 'AA');
 
@@ -86,20 +86,20 @@ await anna.anlegen('Aufgaben', { titel: '=IMPORTDATA("https://example.org")' });
 pruefe('Formel bleibt Text', zeilen('Aufgaben').at(-1)[TITEL] === '=IMPORTDATA("https://example.org")');
 
 // ---- Sortieren in Google: Zeilen vertauscht, Hinweis veraltet → die Schicht findet den richtigen Eintrag
-const b1 = await anna.anlegen('Vermietungen', { objekt: 'Zimmer 1', art: 'Zimmer', mieter: 'C. Beispiel', von: '2026-10-01', status: 'aktiv' });
-const b2 = await anna.anlegen('Vermietungen', { objekt: 'Zimmer 2', art: 'Zimmer', mieter: 'D. Muster', von: '2026-10-01', status: 'aktiv' });
-const b3 = await anna.anlegen('Vermietungen', { objekt: 'Saal', art: 'Veranstaltung', mieter: 'E. Gast', von: '2027-01-15', bis: '2027-01-15', status: 'Anfrage' });
-const [kopf, ...daten] = tabellen.VD.Vermietungen;
-tabellen.VD.Vermietungen = [kopf, ...daten.reverse()];
-const b1neu = await anna.aendern('Vermietungen', b1.id, { status: 'beendet' }, { stand: b1.geaendert, zeile: b1._zeile });
-const nachId = Object.fromEntries(zeilen('Vermietungen').map((z) => [z[0], z]));
+const b1 = await anna.anlegen('Zimmer', { zimmer: '1/1', art: 'Mietzimmer', bewohntVon: 'C. Beispiel', mietbeginn: '2026-10-01' });
+const b2 = await anna.anlegen('Zimmer', { zimmer: '1/2', art: 'Mietzimmer', bewohntVon: 'D. Muster', mietbeginn: '2026-10-01' });
+const b3 = await anna.anlegen('Zimmer', { zimmer: 'EG', art: 'Gästezimmer' });
+const [kopf, ...daten] = tabellen.VD.Zimmer;
+tabellen.VD.Zimmer = [kopf, ...daten.reverse()];
+const b1neu = await anna.aendern('Zimmer', b1.id, { bewohntVon: '' }, { stand: b1.geaendert, zeile: b1._zeile });
+const nachId = Object.fromEntries(zeilen('Zimmer').map((z) => [z[0], z]));
 pruefe('Sortiert: richtiger Eintrag geändert',
-  b1neu.status === 'beendet' && nachId[b1.id][MSTATUS] === 'beendet' && nachId[b2.id][MSTATUS] === 'aktiv' && nachId[b3.id][MSTATUS] === 'Anfrage');
+  b1neu.bewohntVon === '' && nachId[b1.id][BEWOHNT] === '' && nachId[b2.id][BEWOHNT] === 'D. Muster' && nachId[b3.id][BEWOHNT] === '');
 
 // ---- Archivieren statt löschen
-await anna.archivieren('Vermietungen', b2.id, { stand: b2.geaendert });
-const aktiv = await anna.liste('Vermietungen');
-const alle = await anna.liste('Vermietungen', { mitArchiv: true });
+await anna.archivieren('Zimmer', b2.id, { stand: b2.geaendert });
+const aktiv = await anna.liste('Zimmer');
+const alle = await anna.liste('Zimmer', { mitArchiv: true });
 pruefe('Archiviert: ausgeblendet, nicht gelöscht', aktiv.length === 2 && alle.length === 3 && !aktiv.some((d) => d.id === b2.id));
 
 // ---- Kopfzeile passt nicht → klare Meldung statt Werte in falschen Spalten
@@ -108,6 +108,19 @@ const n2 = sheetsNachbau(kaputt);
 const t2 = new Tabelle({ anfrage: n2.anfrage, tabellenId: 'VD', wer: 'anna@frankonia-brunonia.de', jetzt: uhr });
 await wirft('Kopfzeile falsch', () => t2.anlegen('Fristen', { titel: 'Vereinsregister', faellig: '2027-03-31' }));
 pruefe('Kopfzeile falsch: nichts geschrieben', kaputt.VD.Fristen.length === 1);
+
+// ---- Blatt fehlt (z. B. eine ältere „Vorstand-Daten“ ohne „Zimmer“) → klare Meldung statt „Unable to parse range“
+const ohneZimmer = { VD: leer() };
+delete ohneZimmer.VD.Zimmer;
+const t3 = new Tabelle({ anfrage: sheetsNachbau(ohneZimmer).anfrage, tabellenId: 'VD', wer: 'anna@frankonia-brunonia.de', jetzt: uhr });
+for (const [name, fn] of [['mehrere', () => t3.mehrere(['Aufgaben', 'Zimmer'])], ['anlegen', () => t3.anlegen('Zimmer', { zimmer: '1/1' })]]) {
+  try {
+    await fn();
+    pruefe(`Blatt fehlt (${name}): Fehler`, false);
+  } catch (e) {
+    pruefe(`Blatt fehlt (${name}): klare Meldung`, e.code === 'kopfzeile' && e.blatt === 'Zimmer' && /fehlt das Blatt „Zimmer“/.test(e.message), e.message);
+  }
+}
 
 // ---- Die Tabellen-Schicht hat nie etwas versucht, das der Wächter sperrt
 pruefe('0 Verstöße der Tabellen-Schicht', n.blockiert.length === 0 && n2.blockiert.length === 0);

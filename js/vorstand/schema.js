@@ -25,10 +25,12 @@ export const BLAETTER = {
     spalten: ['sitzungId', 'topId', 'text', 'ja', 'nein', 'enthaltung', 'angenommen'],
     pflicht: ['sitzungId', 'text'],
   },
-  Vermietungen: {
-    spalten: ['objekt', 'art', 'mieter', 'kontakt', 'von', 'bis', 'miete', 'kaution', 'kautionZurueck', 'vertragId', 'status', 'bemerkung'],
-    pflicht: ['objekt', 'von'],
-    werte: { art: ['Zimmer', 'Veranstaltung'], status: ['Anfrage', 'zugesagt', 'aktiv', 'beendet'] },
+  // Eine Zeile je Zimmer, wie die bisherige Zimmerliste (V12); Warmmiete = Miete + Nebenkosten + Internet rechnet die App
+  Zimmer: {
+    spalten: ['zimmer', 'lage', 'flaeche', 'art', 'bewohntVon', 'mietbeginn', 'mietende', 'miete', 'nebenkosten', 'internet', 'kaution',
+      'folgemieter', 'folgeAb', 'vertragId', 'anmerkungen'],
+    pflicht: ['zimmer'],
+    werte: { art: ['Mietzimmer', 'Gästezimmer'] },
   },
   Fristen: {
     spalten: ['titel', 'bereich', 'faellig', 'wiederholung', 'verantwortlich', 'kalenderId', 'erledigtAm'],

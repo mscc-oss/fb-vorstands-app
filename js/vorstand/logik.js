@@ -1,4 +1,4 @@
-// Fachlogik ohne Oberfläche und ohne Google: Datumswerte, Fristen, Belegung, Kennzahlen.
+// Fachlogik ohne Oberfläche und ohne Google: Datumswerte, Fristen, Sitzungen, Beträge, Mitglieder. Zimmer: zimmer.js.
 // Alles hier ist rein (gleiche Eingabe → gleiches Ergebnis) und wird in tests/vorstand-logik.test.mjs geprüft.
 import { parseFlexibleDate, isoDate, startOfDay } from '../lib/dates.js';
 import { norm } from '../lib/text.js';
@@ -87,31 +87,6 @@ export function sitzungenTeilen(sitzungen, jetzt = new Date()) {
 export function topsVon(tops, sitzungId) {
   return tops.filter((t) => t.sitzungId === sitzungId).sort((a, b) => (Number(a.nr) || 999) - (Number(b.nr) || 999));
 }
-
-/** Läuft die Vermietung an diesem Tag? (zugesagt oder aktiv, von ≤ Tag ≤ bis; ohne „bis“ unbefristet) */
-export function laeuftAm(v, tag = heute()) {
-  if (!['aktiv', 'zugesagt'].includes(v.status)) return false;
-  const von = alsDatum(v.von);
-  const bis = alsDatum(v.bis);
-  return !!von && startOfDay(von) <= tag && (!bis || startOfDay(bis) >= tag);
-}
-
-/** Belegung je Objekt: aktuelle Vermietung und die nächste, die noch kommt */
-export function belegung(vermietungen, objekte, tag = heute()) {
-  const namen = [...new Set([...(objekte || []), ...vermietungen.map((v) => v.objekt).filter(Boolean)])];
-  return namen.map((objekt) => {
-    const hier = vermietungen.filter((v) => v.objekt === objekt && v.status !== 'beendet');
-    const aktuell = hier.find((v) => laeuftAm(v, tag)) || null;
-    const naechste = hier
-      .filter((v) => v !== aktuell && alsDatum(v.von) && startOfDay(alsDatum(v.von)) > tag)
-      .sort((a, b) => alsDatum(a.von) - alsDatum(b.von))[0] || null;
-    return { objekt, aktuell, naechste };
-  });
-}
-
-/** Beendete Vermietungen mit Kaution, die noch nicht zurückgezahlt ist */
-export const kautionenOffen = (vermietungen) =>
-  vermietungen.filter((v) => v.status === 'beendet' && zahl(v.kaution) > 0 && !v.kautionZurueck);
 
 /** Zahl aus „1.234,56“, „1234.56“, „350 €“ oder einer echten Zahl */
 export function zahl(v) {
