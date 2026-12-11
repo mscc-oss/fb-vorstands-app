@@ -109,18 +109,21 @@ const t2 = new Tabelle({ anfrage: n2.anfrage, tabellenId: 'VD', wer: 'anna@frank
 await wirft('Kopfzeile falsch', () => t2.anlegen('Fristen', { titel: 'Vereinsregister', faellig: '2027-03-31' }));
 pruefe('Kopfzeile falsch: nichts geschrieben', kaputt.VD.Fristen.length === 1);
 
-// ---- Blatt fehlt (z. B. eine ältere „Vorstand-Daten“ ohne „Zimmer“) → klare Meldung statt „Unable to parse range“
+// ---- Blatt fehlt (eine ältere „Vorstand-Daten“ ohne „Zimmer“): Lesen läuft weiter, Schreiben meldet es klar
 const ohneZimmer = { VD: leer() };
 delete ohneZimmer.VD.Zimmer;
+ohneZimmer.VD.Aufgaben.push(['x1', '', '', '', '', '', 'Vorhandene Aufgabe', '', '', 'Haus', '', 'offen', 'normal', '', '']);
 const t3 = new Tabelle({ anfrage: sheetsNachbau(ohneZimmer).anfrage, tabellenId: 'VD', wer: 'anna@frankonia-brunonia.de', jetzt: uhr });
-for (const [name, fn] of [['mehrere', () => t3.mehrere(['Aufgaben', 'Zimmer'])], ['anlegen', () => t3.anlegen('Zimmer', { zimmer: '1/1' })]]) {
-  try {
-    await fn();
-    pruefe(`Blatt fehlt (${name}): Fehler`, false);
-  } catch (e) {
-    pruefe(`Blatt fehlt (${name}): klare Meldung`, e.code === 'kopfzeile' && e.blatt === 'Zimmer' && /fehlt das Blatt „Zimmer“/.test(e.message), e.message);
-  }
+const teil = await t3.mehrere(['Aufgaben', 'Zimmer']);
+pruefe('Blatt fehlt (lesen): übrige Blätter geladen, fehlendes leer und genannt',
+  teil.Aufgaben.length === 1 && Array.isArray(teil.Zimmer) && teil.Zimmer.length === 0 && JSON.stringify(teil._fehlend) === '["Zimmer"]', JSON.stringify(teil));
+try {
+  await t3.anlegen('Zimmer', { zimmer: '1/1' });
+  pruefe('Blatt fehlt (anlegen): Fehler', false);
+} catch (e) {
+  pruefe('Blatt fehlt (anlegen): klare Meldung', e.code === 'kopfzeile' && e.blatt === 'Zimmer' && /fehlt das Blatt „Zimmer“/.test(e.message), e.message);
 }
+pruefe('Blatt fehlt: vollständige Tabelle ohne _fehlend', !('_fehlend' in (await anna.mehrere(['Aufgaben', 'Zimmer']))));
 
 // ---- Die Tabellen-Schicht hat nie etwas versucht, das der Wächter sperrt
 pruefe('0 Verstöße der Tabellen-Schicht', n.blockiert.length === 0 && n2.blockiert.length === 0);

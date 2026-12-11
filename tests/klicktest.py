@@ -129,6 +129,18 @@ def ablaeufe(browser, basis, bilder):
     ctx, page, meldungen = neue_seite(browser, basis, 'handy')
     morgen = (date.today() + timedelta(days=1)).isoformat()
 
+    # Zwischenspeicher aus einer älteren Version (anderer Aufbau) blockiert nichts: verwerfen, frisch laden
+    erg = page.evaluate("""async () => {
+      const { cachedLoad, kv } = await import('./js/lib/store.js');
+      await kv.set('klicktest:alt', { t: Date.now(), v: { Vermietungen: [] } });
+      const gesehen = [];
+      const v = await cachedLoad('klicktest:alt', async () => ({ Zimmer: [1, 2] }), (d) => { gesehen.push(d.Zimmer.length); }, { maxAge: 60000 });
+      const neu = await kv.get('klicktest:alt');
+      await kv.del('klicktest:alt');
+      return { gesehen, v: v.Zimmer.length, neu: neu && neu.v && neu.v.Zimmer ? neu.v.Zimmer.length : null };
+    }""")
+    pruefe('Alter Zwischenspeicher wird verworfen und frisch geladen', erg == {'gesehen': [2], 'v': 2, 'neu': 2}, str(erg))
+
     # Aufgabe anlegen und abhaken
     oeffnen(page, '#/aufgaben?filter=meine')
     vorher = page.locator('.task').count()
@@ -268,6 +280,24 @@ def ablaeufe(browser, basis, bilder):
     page.click('[data-action=pruefen]')
     page.wait_for_selector('[data-ergebnis] .notice', timeout=8000)
     pruefe('Einrichtung: alles bereit', page.locator('[data-ergebnis] .notice-green').count() == 1, page.inner_text('[data-ergebnis]')[:300])
+
+    # Ältere „Vorstand-Daten“ ohne Blatt „Zimmer“ (V13): App läuft weiter, Hinweis, Einrichtung ergänzt das Blatt
+    page.evaluate("() => { delete window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten'].Zimmer; }")
+    oeffnen(page, '#/')
+    page.wait_for_selector('[data-hinweis] .notice', timeout=8000)
+    pruefe('Blatt fehlt: Cockpit läuft weiter, mit Hinweis', 'fehlt das Blatt' in page.inner_text('[data-hinweis]') and page.locator('.kpi').count() >= 5)
+    oeffnen(page, '#/vermietungen')
+    pruefe('Blatt fehlt: Vermietungen zeigt den Hinweis', 'fehlt das Blatt' in page.inner_text('[data-inhalt]'))
+    oeffnen(page, '#/einrichtung')
+    page.click('[data-action=pruefen]')
+    page.wait_for_selector('[data-action=tabelle-ergaenzen]', timeout=8000)
+    pruefe('Einrichtung: fehlendes Blatt erkannt', 'Blatt „Zimmer“ fehlt' in page.inner_text('[data-ergebnis]'))
+    page.click('[data-action=tabelle-ergaenzen]')
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_selector('[data-ergebnis] .notice-green', timeout=8000)
+    pruefe('Einrichtung: Blatt ergänzt, alles bereit', page.locator('[data-action=tabelle-ergaenzen]').count() == 0)
+    oeffnen(page, '#/vermietungen')
+    pruefe('Nach dem Ergänzen: Übernahme möglich', page.locator('[data-action=uebernehmen]').count() >= 1 and 'fehlt das Blatt' not in page.inner_text('[data-inhalt]'))
 
     # Cockpit zeigt die neuen Daten
     oeffnen(page, '#/')

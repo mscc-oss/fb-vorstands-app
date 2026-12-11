@@ -35,7 +35,7 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 - jede Änderung wird zusätzlich im Blatt „Verlauf“ angehängt, nur mit den geänderten Feldern;
 - die Kopfzeile jedes Blatts wird mit dem Schema verglichen; passt sie nicht, schreibt die App nichts.
 
-**Folgen:** Einige tausend Zeilen je Blatt sind kein Problem. Neue Spalten nur hinten anfügen und in vorhandenen Tabellen die Kopfzeile von Hand ergänzen (sonst meldet die App „Tabelle passt nicht“). Spalten rechts neben dem Schema liest und schreibt die App nicht.
+**Folgen:** Einige tausend Zeilen je Blatt sind kein Problem. Neue Spalten nur hinten anfügen; in vorhandenen Tabellen ergänzt die Einrichtung die Kopfzeile mit einem Klick (V13), sonst meldet die App „Tabelle passt nicht“. Spalten rechts neben dem Schema liest und schreibt die App nicht.
 
 ## V4 · Schreiben ja – aber nur in zwei Ziele
 
@@ -91,7 +91,7 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 
 **Folgen:** Wer die Gruppe verlässt, verliert mit der Freigabe zugleich den Zugang zur App.
 
-## V10 · Die Einrichtung legt höchstens eine Tabelle an und schreibt nichts nach Drive
+## V10 · Die Einrichtung legt höchstens eine Tabelle an und schreibt nichts nach Drive (ergänzt durch V13)
 
 **Kontext:** Das Anlegen von „Vorstand-Daten“ mit allen Blättern und Kopfzeilen von Hand ist fehleranfällig. Zugleich soll die App kein Drive-Schreibrecht bekommen.
 
@@ -115,4 +115,16 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 
 Bei der Übernahme gilt: Spalten werden über ihre Namen erkannt (`zimmerAusTabelle` in `js/vorstand/zimmer.js`); „FREI“ heißt niemand, „Gästezimmer“ als Bewohner wird zur Art. Echte Datumswerte kommen als Seriennummer und damit vollständig an, auch wenn die Zelle das Jahr nicht anzeigt. Steht ein Datum ohne Jahr als Text da („1. November“), nimmt die App für den Mietbeginn das letzte und für Mietende und nächste Vermietung das nächste solche Datum und sagt das in der Vorschau. Weicht die alte Warmmiete von der Summe ab, steht auch das in der Vorschau.
 
-**Folgen:** Kein Schreiben in die bisherige Tabelle, keine neue Schreibregel – die Übernahme schreibt nur in „Vorstand-Daten“. Die alte Liste sollte danach nur noch lesbar sein (oder archiviert werden), damit nicht an zwei Stellen gepflegt wird. Wer schon eine „Vorstand-Daten“ mit dem alten Blatt „Vermietungen“ angelegt hat, legt das Blatt „Zimmer“ mit Kopfzeile an (am einfachsten die noch leere Tabelle in der Einrichtung neu anlegen). Geprüft in `tests/vorstand-zimmer.test.mjs` (Spaltennamen wie in der echten Liste, erfundene Werte) und im Backend- und Klicktest.
+**Folgen:** Kein Schreiben in die bisherige Tabelle, keine neue Schreibregel – die Übernahme schreibt nur in „Vorstand-Daten“. Die alte Liste sollte danach nur noch lesbar sein (oder archiviert werden), damit nicht an zwei Stellen gepflegt wird. Wer schon eine „Vorstand-Daten“ mit dem alten Blatt „Vermietungen“ angelegt hat, ergänzt das Blatt „Zimmer“ in der Einrichtung mit „Tabelle ergänzen“ (V13). Geprüft in `tests/vorstand-zimmer.test.mjs` (Spaltennamen wie in der echten Liste, erfundene Werte) und im Backend- und Klicktest.
+
+## V13 · Ein Update legt die App nicht lahm: Zwischenspeicher je Aufbau, fehlende Blätter ergänzt die Einrichtung
+
+**Kontext:** Nach dem Update auf das Blatt „Zimmer“ (V12) zeigte die App „Cannot read properties of undefined (reading 'length')“. Ursache: Mit Google zeigt die App zuerst den zwischengespeicherten Stand (V7) – der stammte noch aus der älteren Version und hatte kein „Zimmer“. Außerdem fehlt in einer „Vorstand-Daten“, die vor dem Update angelegt wurde, das neue Blatt; dann scheiterte das Laden aller Blätter.
+
+**Entscheidung:**
+- Der Schlüssel im Zwischenspeicher enthält die Liste der Blätter (`DATEN_SCHLUESSEL` in `js/views/teile.js`). Ändert sich der Aufbau, wird ein alter Stand gar nicht erst gezeigt. Jede Ansicht bekommt jedes Blatt als Liste, auch wenn es fehlt.
+- Scheitert die Anzeige an einem zwischengespeicherten Stand, verwirft `cachedLoad` ihn und lädt frisch, statt die Seite stehen zu lassen.
+- Fehlt in „Vorstand-Daten“ ein Blatt, laden die übrigen trotzdem (`mehrere` liefert das fehlende leer und nennt es in `_fehlend`). Cockpit und betroffene Seite zeigen einen Hinweis; Schreiben dorthin scheitert mit klarer Meldung.
+- In der Einrichtung ergänzt **„Tabelle ergänzen“** fehlende Blätter des Schemas und Kopfzeilen, denen nur hinten neue Spalten fehlen. Der Wächter erlaubt dafür – nur innerhalb von `inEinrichtung(fn, { tabelle })` und nur für genau diese Tabelle – `spreadsheets:batchUpdate` ausschließlich mit `addSheet` für Blätter aus dem Schema und das Schreiben von Zeile 1 eines Schema-Blatts mit genau den Spaltennamen des Schemas (RAW). Löschen, Umbenennen, Formate, andere Tabellen bleiben gesperrt.
+
+**Folgen:** Erweitert V10 (die Einrichtung durfte bisher nur eine neue Tabelle anlegen). Neue Blätter oder Spalten im Schema brauchen in vorhandenen Tabellen keine Handarbeit mehr, sondern einen Klick eines Admins. Ein überflüssiges altes Blatt (etwa „Vermietungen“) bleibt stehen; die App ignoriert es, ein Admin kann es in Google Tabellen löschen. Geprüft in `tests/vorstand-waechter.test.mjs` (erlaubt und gesperrt), `tests/vorstand-tabelle.test.mjs` und im Klicktest (alter Zwischenspeicher; Blatt fehlt → Hinweis → Einrichtung ergänzt → weiter).

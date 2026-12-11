@@ -1,6 +1,6 @@
 # Leitfaden für KI-Assistenten und Entwickler
 
-Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt gegen Google Workspace läuft. Sie ist aus der Mitglieder-App entstanden, schreibt aber – eng begrenzt – in eine Tabelle und einen Kalender. Ausführlich: [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) (Aufbau, Datenmodell, Wächter, Tests) und [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) (warum es so ist, V1–V12). Diese Datei ist die verbindliche Kurzfassung.
+Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt gegen Google Workspace läuft. Sie ist aus der Mitglieder-App entstanden, schreibt aber – eng begrenzt – in eine Tabelle und einen Kalender. Ausführlich: [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) (Aufbau, Datenmodell, Wächter, Tests) und [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) (warum es so ist, V1–V13). Diese Datei ist die verbindliche Kurzfassung.
 
 ## Unverhandelbare Regeln
 

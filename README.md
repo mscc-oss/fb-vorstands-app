@@ -63,7 +63,7 @@ python3 tests/klicktest.py                       # die ganze App im Browser (Pla
 
 - [docs/EINRICHTUNG.md](docs/EINRICHTUNG.md) – Einrichtung, Amtswechsel, Fehlerbehebung (für Admins)
 - [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) – Aufbau, Datenmodell, Wächter, Schnittstellen, Tests, offene Punkte
-- [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) – Entwicklungsentscheidungen V1–V12 mit Begründung
+- [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) – Entwicklungsentscheidungen V1–V13 mit Begründung
 - [docs/LOESUNGSVORSCHLAG.md](docs/LOESUNGSVORSCHLAG.md) – Lösungsvorschlag für den Vorstand mit offenen Fragen
 - [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) – verbindliche Kurzregeln für KI-Assistenten
 - [apps-script/Finanzuebersicht.gs](apps-script/Finanzuebersicht.gs) – für die Kassenwarte: schreibt täglich die Summen in die Finanzübersicht
@@ -71,7 +71,7 @@ python3 tests/klicktest.py                       # die ganze App im Browser (Pla
 
 ## Technik in Kürze
 
-Progressive Web App ohne Build-Schritt und ohne eigenen Server · Google Sheets, Calendar, Drive (nur lesen) und People API · OAuth 2.0 · Schreibschutz im Code · ein Backend für Google und Demo, die Demo läuft gegen einen Nachbau der Google-APIs mit demselben Wächter · offline lesbar (Service Worker) · Schriften lokal (DSGVO) · automatische Tests: 213 Prüfungen mit Node, 183 im Klicktest. Entstanden aus der Mitglieder-App der Frankonia-Brunonia.
+Progressive Web App ohne Build-Schritt und ohne eigenen Server · Google Sheets, Calendar, Drive (nur lesen) und People API · OAuth 2.0 · Schreibschutz im Code · ein Backend für Google und Demo, die Demo läuft gegen einen Nachbau der Google-APIs mit demselben Wächter · offline lesbar (Service Worker) · Schriften lokal (DSGVO) · automatische Tests: 232 Prüfungen mit Node, 189 im Klicktest. Entstanden aus der Mitglieder-App der Frankonia-Brunonia.
 
 ## Lizenzen
 

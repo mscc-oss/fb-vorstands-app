@@ -1,7 +1,7 @@
 // Cockpit: der Überblick für den Vorstand – eigene Aufgaben, nächste Sitzung, Fristen, Haus, Kassen, Termine
 import { html, setHtml, icon, sectionTitle, skeletonList, errorBox, emptyState, on } from '../ui.js';
 import {
-  datenLaden, personenLaden, aufgabeZeile, aufgabenBedienen, aufgabeDialog, nameVon, datumBlock, faelligMeta,
+  datenLaden, personenLaden, aufgabeZeile, aufgabenBedienen, aufgabeDialog, nameVon, datumBlock, faelligMeta, fehltBlattHinweis,
 } from './teile.js';
 import {
   aufgabenSortieren, offen, istUeberfaellig, fristOffen, fristenSortieren, tageBis, sitzungenTeilen, topsVon, euro, alsDatum,
@@ -27,6 +27,7 @@ export default async function cockpit(ctx) {
       <img class="crest" src="assets/wappen.webp" alt="" width="150" height="142">
       <div class="welcome"><h1>${gruss()}, ${me.firstName || me.name}!</h1><p>${app.amt() || 'Vorstand'} · ${semesterLabel()}</p></div>
     </section>
+    <div data-hinweis></div>
     <div class="kpis" data-kpis>${Array.from({ length: 4 }, () => html`<div class="card kpi skeleton"></div>`)}</div>
     <div class="grid-2">
       <section data-meine>${sectionTitle('Meine Aufgaben')}${skeletonList(3)}</section>
@@ -56,6 +57,7 @@ export default async function cockpit(ctx) {
     const fristen = fristenSortieren(Fristen.filter(fristOffen)).filter((f) => (tageBis(f.faellig) ?? 999) <= 30);
     const fristenUeber = fristen.filter((f) => tageBis(f.faellig) < 0).length;
     const haus = zimmerKennzahlen(Zimmer);
+    setHtml(el.querySelector('[data-hinweis]'), fehltBlattHinweis(app, daten._fehlend));
     const kasse = (v) => finanzen?.verbaende?.find((x) => x.verband === v);
 
     setHtml(el.querySelector('[data-kpis]'), html`

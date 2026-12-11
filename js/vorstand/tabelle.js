@@ -117,20 +117,41 @@ export class Tabelle {
       .filter((d) => d.id && (mitArchiv || !d.archiviert));
   }
 
-  /** Mehrere Blätter mit einer einzigen Anfrage (values:batchGet): { Blatt: [Datensätze] } */
+  /**
+   * Mehrere Blätter mit einer einzigen Anfrage (values:batchGet): { Blatt: [Datensätze] }.
+   * Fehlt ein Blatt (eine Tabelle aus einer älteren App-Version), laden die übrigen trotzdem; das fehlende
+   * kommt leer zurück und steht in `_fehlend` – die Einrichtung ergänzt es (V13). Schreiben dorthin scheitert
+   * mit einer klaren Meldung.
+   */
   async mehrere(blaetter, { mitArchiv = false } = {}) {
-    const bereiche = blaetter.map((b) => `'${b}'!A1:${spalte(spaltenVon(b).length)}`);
-    const q = bereiche.map((b) => `ranges=${encodeURIComponent(b)}`).join('&');
-    const r = await this.anfrage('GET', `${BASE}/${encodeURIComponent(this.tabellenId)}/values:batchGet?${q}`)
-      .catch((e) => { throw blattFehlt(e, blaetter); });
+    const holen = (liste) => {
+      const q = liste.map((b) => `ranges=${encodeURIComponent(`'${b}'!A1:${spalte(spaltenVon(b).length)}`)}`).join('&');
+      return this.anfrage('GET', `${BASE}/${encodeURIComponent(this.tabellenId)}/values:batchGet?${q}`);
+    };
+    let vorhanden = blaetter;
+    let r;
+    try {
+      r = await holen(vorhanden);
+    } catch (e) {
+      const fehler = blattFehlt(e, blaetter);
+      if (fehler.code !== 'kopfzeile') throw fehler;
+      const meta = await this.anfrage('GET', `${BASE}/${encodeURIComponent(this.tabellenId)}?fields=${encodeURIComponent('sheets.properties.title')}`);
+      const titel = new Set((meta.sheets || []).map((s) => s.properties?.title));
+      vorhanden = blaetter.filter((b) => titel.has(b));
+      if (vorhanden.length === blaetter.length) throw fehler;
+      r = vorhanden.length ? await holen(vorhanden) : { valueRanges: [] };
+    }
     const out = {};
-    blaetter.forEach((blatt, i) => {
+    vorhanden.forEach((blatt, i) => {
       const werte = r.valueRanges?.[i]?.values || [];
       this.kopfVergleichen(blatt, werte[0]);
       out[blatt] = werte.slice(1)
         .map((z, j) => ({ ...zeileZuDatensatz(blatt, z), _zeile: j + 2 }))
         .filter((d) => d.id && (mitArchiv || !d.archiviert));
     });
+    const fehlend = blaetter.filter((b) => !vorhanden.includes(b));
+    for (const b of fehlend) out[b] = [];
+    if (fehlend.length) out._fehlend = fehlend;
     return out;
   }
 

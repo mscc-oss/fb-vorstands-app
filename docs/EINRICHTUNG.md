@@ -92,6 +92,7 @@ In die Übersicht kommen nur Summen: Kontostand, Einnahmen und Ausgaben des Jahr
 | „Diese App ist dem Vorstand vorbehalten“ | Das Konto kann `config_vorstand.json` nicht lesen: nicht in der Gruppe, Datei nicht in der Ablage „Vorstand“ oder falsche `privateConfigId` in `config.js`. |
 | „Falsches Konto“ | Mit einem privaten Google-Konto angemeldet – abmelden, mit dem Verbindungskonto anmelden. |
 | „App-Einstellungen fehlerhaft“ | `config_vorstand.json` ist ungültig oder eine Nur-lesen-Tabelle ist als Schreibziel eingetragen. In der Einrichtung prüfen und neu herunterladen. |
+| „In „Vorstand-Daten“ fehlt das Blatt …“ | Die Tabelle stammt aus einer älteren Version der App (z. B. ohne „Zimmer“). Einrichtung → „Verbindung prüfen“ → **„Tabelle ergänzen“**. Vorhandene Einträge bleiben, ein altes Blatt wie „Vermietungen“ kann danach von Hand gelöscht werden. |
 | „Tabelle passt nicht“ (Kopfzeile) | In „Vorstand-Daten“ wurde eine Kopfzeile von Hand geändert oder eine Spalte eingefügt. Zeile 1 wiederherstellen (Versionsverlauf); eigene Spalten nur rechts neben dem Schema. |
 | „Inzwischen geändert“ (Konflikt) | Jemand anderes hat denselben Eintrag gerade gespeichert. Die App lädt den neuen Stand – Änderung erneut eintragen. |
 | „Nicht erlaubt“ | Der Wächter hat eine Anfrage außerhalb der beiden Schreibziele verhindert. Im normalen Betrieb kommt das nicht vor – bitte mit dem Ablauf den Entwicklern melden. |

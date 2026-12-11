@@ -11,7 +11,8 @@ import { inEinrichtung, zielePruefen } from '../vorstand/waechter.js';
 import { adressenAusZeilen, adressBlatt } from '../vorstand/adressen.js';
 import { finanzenAusZeilen } from '../vorstand/finanzen.js';
 import { query } from '../backend/backend.js';
-import { eingabe, textfeld } from './teile.js';
+import { spalte } from '../vorstand/tabelle.js';
+import { eingabe, textfeld, DATEN_SCHLUESSEL } from './teile.js';
 import { GOOGLE_G } from '../icons.js';
 import { idAus } from '../lib/text.js';
 
@@ -61,7 +62,7 @@ function fehlerText(e) {
 /** Alles lesend prüfen. Liefert [{ name, ok: 'ok'|'warn'|'err'|'aus', text, details }] */
 export async function pruefen(anfrage, w) {
   const out = [];
-  const add = (name, ok, text, details = []) => out.push({ name, ok, text, details });
+  const add = (name, ok, text, details = [], reparatur = null) => out.push({ name, ok, text, details, reparatur });
 
   try {
     zielePruefen(w);
@@ -79,16 +80,19 @@ export async function pruefen(anfrage, w) {
       const fehlen = soll.filter((b) => !blaetter.includes(b));
       const da = soll.filter((b) => blaetter.includes(b));
       const r = da.length ? await anfrage('GET', `${SHEETS}/${enc(w.vorstandDaten)}/values:batchGet${query({ ranges: da.map((b) => `'${b}'!1:1`) })}`) : { valueRanges: [] };
-      const falsch = da.filter((b, i) => {
-        const ist = r.valueRanges?.[i]?.values?.[0] || [];
-        return spaltenVon(b).some((k, j) => String(ist[j] ?? '').trim() !== k);
+      const kopf = (i) => (r.valueRanges?.[i]?.values?.[0] || []).map((v) => String(v ?? '').trim());
+      const falsch = da.filter((b, i) => spaltenVon(b).some((k, j) => kopf(i)[j] !== k));
+      // Kopfzeile aus einer älteren Version: stimmt, nur fehlen hinten neue Spalten – lässt sich ergänzen
+      const kurz = falsch.filter((b) => {
+        const ist = kopf(da.indexOf(b)).filter(Boolean);
+        return ist.length > 0 && ist.length < spaltenVon(b).length && ist.every((k, j) => k === spaltenVon(b)[j]);
       });
       if (!fehlen.length && !falsch.length) add('Vorstand-Daten', 'ok', `„${meta.properties?.title || w.vorstandDaten}“: alle ${da.length} Blätter mit passender Kopfzeile.`);
       else {
         add('Vorstand-Daten', 'err', 'Die Tabelle passt nicht zum Aufbau der App.', [
           ...fehlen.map((b) => `Blatt „${b}“ fehlt`),
           ...falsch.map((b) => `Kopfzeile von „${b}“ passt nicht – erwartet: ${spaltenVon(b).join(', ')}`),
-        ]);
+        ], fehlen.length || kurz.length ? { tabelle: w.vorstandDaten, fehlen, kurz } : null);
       }
     } catch (e) {
       add('Vorstand-Daten', 'err', fehlerText(e));
@@ -175,7 +179,27 @@ const ZEICHEN = { ok: 'checkCircle', warn: 'alert', err: 'x', aus: 'minus' };
 
 function ergebnisListe(liste) {
   return html`<ul class="res-status">${liste.map((r) => html`<li class="${r.ok === 'ok' ? 'is-set' : ''} res-${r.ok}">${icon(ZEICHEN[r.ok])}<span><strong>${r.name}:</strong> ${r.text}
-    ${r.details.length ? html`<ul class="check-lines">${r.details.map((d) => html`<li>${d}</li>`)}</ul>` : ''}</span></li>`)}</ul>`;
+    ${r.details.length ? html`<ul class="check-lines">${r.details.map((d) => html`<li>${d}</li>`)}</ul>` : ''}
+    ${r.reparatur ? html`<span class="row wrap" style="margin-top:.5rem"><button type="button" class="btn btn-sm btn-primary" data-action="tabelle-ergaenzen">${icon('tool', 'icon-sm')}Tabelle ergänzen</button>
+      <span class="small muted">${[...r.reparatur.fehlen.map((b) => `Blatt „${b}“ anlegen`), ...r.reparatur.kurz.map((b) => `Kopfzeile von „${b}“ ergänzen`)].join(' · ')}</span></span>` : ''}</span></li>`)}</ul>`;
+}
+
+/**
+ * Fehlende Blätter des Schemas anlegen und Kopfzeilen schreiben (V13) – nur auf Klick, nur in der eingetragenen
+ * Tabelle, nur genau die Spaltennamen des Schemas. Vorhandene Daten bleiben unberührt.
+ */
+async function tabelleErgaenzen(anfrage, { tabelle, fehlen, kurz }) {
+  await inEinrichtung(async () => {
+    if (fehlen.length) {
+      await anfrage('POST', `${SHEETS}/${enc(tabelle)}:batchUpdate`, {
+        requests: fehlen.map((b) => ({ addSheet: { properties: { title: b, gridProperties: { frozenRowCount: 1 } } } })),
+      });
+    }
+    for (const b of [...fehlen, ...kurz]) {
+      const soll = spaltenVon(b);
+      await anfrage('PUT', `${SHEETS}/${enc(tabelle)}/values/${enc(`'${b}'!A1:${spalte(soll.length)}1`)}${query({ valueInputOption: 'RAW' })}`, { values: [soll] });
+    }
+  }, { tabelle });
 }
 
 export default async function einrichtung(ctx) {
@@ -282,18 +306,40 @@ export default async function einrichtung(ctx) {
   const form = el.querySelector('[data-form=einrichtung]');
   const werte = () => werteAusFormular(formData(form), c);
 
+  let ergebnis = [];
+  const pruefenZeigen = async () => {
+    ergebnis = await pruefen(app.backend.anfrage, werte());
+    const fehler = ergebnis.filter((r) => r.ok === 'err').length;
+    setHtml(el.querySelector('[data-ergebnis]'), html`${sectionTitle('Ergebnis')}
+      ${fehler ? notice('red', `${fehler} ${fehler === 1 ? 'Punkt muss' : 'Punkte müssen'} noch geklärt werden`, '') : notice('green', 'Alles bereit', 'Die App kann mit diesen Einstellungen arbeiten.')}
+      <div class="card card-pad">${ergebnisListe(ergebnis)}</div>`);
+    el.querySelector('[data-ergebnis]').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   on(el, 'click', '[data-action=pruefen]', async (e, btn) => {
     setBusy(btn, true, 'Prüfe …');
     try {
-      const ergebnis = await pruefen(app.backend.anfrage, werte());
-      const fehler = ergebnis.filter((r) => r.ok === 'err').length;
-      setHtml(el.querySelector('[data-ergebnis]'), html`${sectionTitle('Ergebnis')}
-        ${fehler ? notice('red', `${fehler} ${fehler === 1 ? 'Punkt muss' : 'Punkte müssen'} noch geklärt werden`, '') : notice('green', 'Alles bereit', 'Die App kann mit diesen Einstellungen arbeiten.')}
-        <div class="card card-pad">${ergebnisListe(ergebnis)}</div>`);
-      el.querySelector('[data-ergebnis]').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      await pruefenZeigen();
     } catch (err) {
       showError(err);
     } finally {
+      setBusy(btn, false);
+    }
+  });
+
+  on(el, 'click', '[data-action=tabelle-ergaenzen]', async (e, btn) => {
+    const r = ergebnis.find((x) => x.reparatur)?.reparatur;
+    if (!r) return;
+    const was = [...r.fehlen.map((b) => `das Blatt „${b}“ anlegen`), ...r.kurz.map((b) => `die Kopfzeile von „${b}“ ergänzen`)].join(', ');
+    if (!(await confirmDialog(`In „Vorstand-Daten“ ${was}? Vorhandene Einträge bleiben unverändert.`, { title: 'Tabelle ergänzen', ok: 'Ergänzen' }))) return;
+    setBusy(btn, true, 'Ergänze …');
+    try {
+      await tabelleErgaenzen(app.backend.anfrage, r);
+      await app.forget(DATEN_SCHLUESSEL);
+      toast('Tabelle ergänzt');
+      await pruefenZeigen();
+    } catch (err) {
+      showError(err);
       setBusy(btn, false);
     }
   });
