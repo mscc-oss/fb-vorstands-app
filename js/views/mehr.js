@@ -21,7 +21,7 @@ export default async function mehr(ctx) {
       <div class="card menu-list">
         ${eintrag('#/mitglieder', 'users', 'Mitglieder', 'Zahlen, runde Geburtstage, Jubiläen, Suche')}
         ${eintrag('#/finanzen', 'euro', 'Finanzen', 'Kassen von AHV und HBV')}
-        ${eintrag('#/vermietungen', 'door', 'Vermietungen', 'Zimmer und Räume im Haus')}
+        ${eintrag('#/vermietungen', 'door', 'Vermietungen', 'Zimmer im Haus')}
       </div>` : ''}
     ${sectionTitle('App')}
     <div class="card menu-list">

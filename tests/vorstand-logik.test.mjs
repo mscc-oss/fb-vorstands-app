@@ -1,7 +1,7 @@
 // Ausführen: node tests/vorstand-logik.test.mjs
-// Fachlogik ohne Oberfläche: Datum, Fristen, Aufgaben, Belegung, Zahlen, Mitglieder, Finanzen, Adressverzeichnis
+// Fachlogik ohne Oberfläche: Datum, Fristen, Aufgaben, Zahlen, Mitglieder, Finanzen, Adressverzeichnis (Zimmer: vorstand-zimmer.test.mjs)
 import {
-  alsIso, datumMitZeit, tageBis, naechsteFaelligkeit, aufgabenSortieren, fristOffen, belegung, kautionenOffen, laeuftAm, zahl, euro,
+  alsIso, datumMitZeit, tageBis, naechsteFaelligkeit, aufgabenSortieren, fristOffen, zahl, euro,
   mitgliederZaehlen, rundeGeburtstage, jubilaeen, rezeptionsJahr, sitzungenTeilen, topsVon,
 } from '../js/vorstand/logik.js';
 import { finanzenAusZeilen, kategorienVon, jahreVon } from '../js/vorstand/finanzen.js';
@@ -40,24 +40,6 @@ const sortiert = aufgabenSortieren([
   { titel: 'A', faellig: '2026-12-20', prioritaet: 'hoch' }, { titel: 'D', faellig: '2026-12-01' },
 ]);
 gleich('Aufgaben: nach Datum, dann Priorität, ohne Datum zuletzt', sortiert.map((x) => x.titel), ['D', 'A', 'B', 'C']);
-
-// ---- Vermietungen
-const v = [
-  { id: '1', objekt: 'Zimmer 1', art: 'Zimmer', status: 'aktiv', von: '2025-10-01', bis: '' },
-  { id: '2', objekt: 'Zimmer 2', art: 'Zimmer', status: 'beendet', von: '2024-10-01', bis: '2026-11-30', kaution: '600', kautionZurueck: '' },
-  { id: '3', objekt: 'Zimmer 2', art: 'Zimmer', status: 'zugesagt', von: '2027-01-01', bis: '' },
-  { id: '4', objekt: 'Saal', art: 'Veranstaltung', status: 'Anfrage', von: '2026-12-10', bis: '2026-12-10' },
-  { id: '5', objekt: 'Garten', art: 'Veranstaltung', status: 'beendet', von: '2026-06-01', bis: '2026-06-01', kaution: '100', kautionZurueck: '2026-06-10' },
-];
-const b = belegung(v, ['Zimmer 1', 'Zimmer 2', 'Zimmer 3', 'Saal'], H);
-const von = (o) => b.find((x) => x.objekt === o);
-gleich('Belegung: Zimmer 1 belegt', von('Zimmer 1').aktuell?.id, '1');
-gleich('Belegung: Zimmer 2 frei, Einzug geplant', [von('Zimmer 2').aktuell, von('Zimmer 2').naechste?.id], [null, '3']);
-gleich('Belegung: eine Anfrage belegt nichts', von('Saal').aktuell, null);
-pruefe('Belegung: Objekte aus den Einträgen kommen dazu', b.some((x) => x.objekt === 'Garten'));
-gleich('Kaution offen nur ohne Rückzahlung', kautionenOffen(v).map((x) => x.id), ['2']);
-pruefe('zugesagt und ohne Ende läuft', laeuftAm({ status: 'zugesagt', von: '2026-12-01', bis: '' }, H));
-pruefe('beendet läuft nicht', !laeuftAm({ status: 'beendet', von: '2026-12-01', bis: '' }, H));
 
 // ---- Zahlen
 gleich('Zahl deutsch', zahl('1.234,56'), 1234.56);

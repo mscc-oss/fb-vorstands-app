@@ -6,7 +6,7 @@ export const PUBLIC_KEYS = ['appName', 'googleClientId', 'workspaceDomain', 'pri
 
 /** Schlüssel der privaten Konfiguration (config_vorstand.json) – Prüfung: js/lib/konfiguration.js */
 export const PRIVATE_KEYS = ['admins', 'rollen', 'vorstandGruppe', 'appUrl', 'vorstandDaten', 'vorstandskalender', 'verbindungskalender',
-  'adressverzeichnis', 'adressenBlatt', 'finanzuebersicht', 'finanzen', 'ordner', 'objekte', 'statusGruppen'];
+  'adressverzeichnis', 'adressenBlatt', 'finanzuebersicht', 'finanzen', 'ordner', 'statusGruppen'];
 
 const DEFAULTS = {
   appName: 'Frankonia-Brunonia',
@@ -31,7 +31,6 @@ const DEFAULTS = {
   finanzuebersicht: '', // Tabelle „Finanzübersicht“ (nur Summen, V6) – nur lesen
   finanzen: {}, // { "ahv": { "kassenbuch": "<ID>", "blatt": "Kassenbuch", "spalten": { … } }, "hbv": { … } } – nur lesen
   ordner: { protokolle: '', vertraege: '' }, // Drive-Ordner – nur lesen
-  objekte: ['Zimmer 1', 'Zimmer 2', 'Zimmer 3', 'Zimmer 4', 'Saal', 'Kneipe', 'Garten'],
   statusGruppen: {
     Aktivitas: ['Fux', 'Aktiver Bursche', 'Inaktiver Bursche'],
     Altherrenschaft: ['Alter Herr'],

@@ -237,7 +237,9 @@ export function errorBox(err, { retry = true } = {}) {
 }
 
 export function showError(err, fallback = 'Das hat nicht geklappt') {
-  console.error(err);
+  // Eingabefehler (code „eingabe“) sind Hinweise an die Person, keine Programmfehler
+  if (err?.code === 'eingabe') console.info(err?.message);
+  else console.error(err);
   const d = describeError(err);
   toast(`${d.title || fallback}${d.text && d.title !== d.text ? `: ${d.text}` : ''}`, { type: 'err', timeout: 7000 });
 }

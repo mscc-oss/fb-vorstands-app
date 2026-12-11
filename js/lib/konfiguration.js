@@ -39,7 +39,6 @@ const RULES = {
   '{ "ahv": { "kassenbuch": "<ID>", "blatt": "…", "spalten": { … } }, "hbv": { … } }'],
   ordner: [(v) => isObj(v) && Object.entries(v).every(([k, x]) => ['protokolle', 'vertraege'].includes(k) && driveId(x)),
     '{ "protokolle": "<Ordner-ID>", "vertraege": "<Ordner-ID>" }'],
-  objekte: [texts, 'eine Liste von Texten (Zimmer und Räume)'],
   statusGruppen: [(v) => isObj(v) && Object.values(v).every(texts), '{ "Gruppe": [Status …] }'],
 };
 

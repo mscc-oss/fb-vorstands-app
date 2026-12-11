@@ -49,7 +49,8 @@ flowchart LR
 | `schema.js` | Datenmodell: Blätter, Spalten, Pflichtfelder, Wertelisten; `zeileZuDatensatz`, `datensatzZuZeile` |
 | `waechter.js` | `assertWriteAllowed(method, url, body)`, `zieleSetzen(cfg)`, `zielePruefen(cfg)`, `inEinrichtung(fn)` |
 | `tabelle.js` | `Tabelle`: `liste`, `mehrere` (ein `batchGet`), `anlegen`, `aendern`, `archivieren`; `KonfliktError` |
-| `logik.js` | Datum, Fälligkeiten und Wiederholung, Sortierung, Sitzungen teilen, Belegung, offene Kautionen, Beträge, Mitglieder zählen, runde Geburtstage, Bundesjubiläen |
+| `logik.js` | Datum, Fälligkeiten und Wiederholung, Sortierung, Sitzungen teilen, Beträge, Mitglieder zählen, runde Geburtstage, Bundesjubiläen |
+| `zimmer.js` | Zimmer (V12): Stand (belegt, frei, Gästezimmer, Auszug bald, Nachmieter), Kennzahlen, Warmmiete, Mieterwechsel; Übernahme der bisherigen Zimmerliste (`zimmerAusTabelle`, Daten ohne Jahr) |
 | `finanzen.js` | Finanzübersicht lesen (`finanzenAusZeilen`, `kategorienVon`, `jahreVon`) |
 | `adressen.js` | Adressverzeichnis lesen (freie Spaltennamen, aus der Mitglieder-App) |
 | `nachbau.js` | `googleNachbau(daten, { waechter })`: Nachbau der genutzten Google-APIs im Speicher |
@@ -74,7 +75,7 @@ Jedes Blatt beginnt mit den Verwaltungsspalten `id`, `erstellt`, `erstelltVon`, 
 | **Sitzungen** | titel, art, beginn, ort, kalenderId, protokollId, status, anwesend | titel, beginn | art: Vorstand / AHV / HBV / Konvent · status: geplant / eingeladen / durchgeführt / protokolliert |
 | **Tagesordnung** | sitzungId, nr, titel, eingereichtVon, dauerMin, beschreibung, notizen, ergebnis | sitzungId, titel | – |
 | **Beschluesse** | sitzungId, topId, text, ja, nein, enthaltung, angenommen | sitzungId, text | – |
-| **Vermietungen** | objekt, art, mieter, kontakt, von, bis, miete, kaution, kautionZurueck, vertragId, status, bemerkung | objekt, von | art: Zimmer / Veranstaltung · status: Anfrage / zugesagt / aktiv / beendet |
+| **Zimmer** | zimmer, lage, flaeche, art, bewohntVon, mietbeginn, mietende, miete, nebenkosten, internet, kaution, folgemieter, folgeAb, vertragId, anmerkungen | zimmer | art: Mietzimmer / Gästezimmer |
 | **Fristen** | titel, bereich, faellig, wiederholung, verantwortlich, kalenderId, erledigtAm | titel, faellig | wiederholung: keine / monatlich / vierteljährlich / halbjährlich / jährlich |
 | **Verlauf** | wann, wer, blatt, datensatz, aktion, vorher, nachher (ohne Verwaltungsspalten) | – | nur anhängen |
 
@@ -117,6 +118,7 @@ Getestet in `tests/vorstand-waechter.test.mjs` (jede Regel erlaubt und gesperrt)
 | `fristAnlegen(d, { kalender })`, `fristAendern`, `fristErledigt`, `fristArchivieren` | Fristen, auf Wunsch als ganztägiger Termin; wiederkehrende rücken weiter |
 | `mitglieder()` | Personen aus dem Adressverzeichnis (`null`, wenn keines eingetragen ist) |
 | `finanzen()` | Finanzübersicht (`null` ohne Eintrag) |
+| `zimmerQuelle(id, blatt)`, `zimmerUebernehmen(liste)` | bisherige Zimmerliste lesen (nur lesen, Datumswerte als Seriennummer) und einmal übernehmen; vorhandene Zimmer werden übersprungen (V12) |
 | `dateien(art)` | Dateien im Ordner `protokolle` oder `vertraege` (nur lesen) |
 | `verzeichnis()`, `personen()` | Workspace-Verzeichnis; der Vorstand mit Namen, Fotos und Ämtern |
 
@@ -129,7 +131,7 @@ Getestet in `tests/vorstand-waechter.test.mjs` (jede Regel erlaubt und gesperrt)
 | Datei | Schlüssel |
 |---|---|
 | `config.js` (öffentlich, im Repository) | `appName`, `googleClientId`, `workspaceDomain`, `privateConfigId`, `demoErlaubt` |
-| `config_vorstand.json` (privat, in der Ablage „Vorstand“) | `admins`, `rollen`, `vorstandGruppe`, `appUrl`, `vorstandDaten`, `vorstandskalender`, `verbindungskalender`, `adressverzeichnis`, `adressenBlatt`, `finanzuebersicht`, `finanzen.{ahv,hbv}.kassenbuch`, `ordner.{protokolle,vertraege}`, `objekte`, `statusGruppen` |
+| `config_vorstand.json` (privat, in der Ablage „Vorstand“) | `admins`, `rollen`, `vorstandGruppe`, `appUrl`, `vorstandDaten`, `vorstandskalender`, `verbindungskalender`, `adressverzeichnis`, `adressenBlatt`, `finanzuebersicht`, `finanzen.{ahv,hbv}.kassenbuch`, `ordner.{protokolle,vertraege}`, `statusGruppen` |
 
 Vorlage: `config_vorstand.beispiel.json`. Geprüft wird die private Konfiguration in `js/lib/konfiguration.js` (`RULES`); sie wird nur als JSON gelesen.
 
@@ -149,11 +151,12 @@ Das Skript liest Datum, Betrag (eine Spalte mit Vorzeichen oder zwei Spalten Ein
 | Befehl | Prüft | Stand |
 |---|---|---|
 | `node tests/vorstand-waechter.test.mjs` | jede Wächter-Regel erlaubt und gesperrt, Konfigurationsprüfung | 57 |
-| `node tests/vorstand-tabelle.test.mjs` | Tabellen-Schicht gegen den Nachbau: anlegen, ändern, Konflikt, Archiv, Verlauf, Formeln bleiben Text, Kopfzeile, Sortieren in Google, Nur-lesen-Tabelle unverändert, 0 Verstöße | 27 |
-| `node tests/vorstand-logik.test.mjs` | Datum, Fälligkeiten, Wiederholungen, Sortierung, Belegung, Kautionen, Beträge, Zählungen, Geburtstage, Jubiläen, Finanzübersicht und Adressverzeichnis lesen | 41 |
-| `node tests/vorstand-backend.test.mjs` | Backend gegen den Nachbau: alle Blätter mit einer Anfrage, beide Kalender, Sitzung und Frist mit Termin (wandert mit, wird mit gelöscht, Rücknahme bei Fehler), wiederkehrende Fristen, ganztägig ↔ Uhrzeit, Mitglieder, Finanzen, Verträge; kein Weg am Wächter vorbei; Prüfung der privaten Konfiguration | 35 |
+| `node tests/vorstand-tabelle.test.mjs` | Tabellen-Schicht gegen den Nachbau: anlegen, ändern, Konflikt, Archiv, Verlauf, Formeln bleiben Text, Kopfzeile, fehlendes Blatt mit klarer Meldung, Sortieren in Google, Nur-lesen-Tabelle unverändert, 0 Verstöße | 29 |
+| `node tests/vorstand-logik.test.mjs` | Datum, Fälligkeiten, Wiederholungen, Sortierung, Beträge, Zählungen, Geburtstage, Jubiläen, Finanzübersicht und Adressverzeichnis lesen | 34 |
+| `node tests/vorstand-zimmer.test.mjs` | Zimmer: Stand, Kennzahlen, Warmmiete, Mieterwechsel; Übernahme mit den Spaltennamen der echten Liste (erfundene Werte): „FREI“, Gästezimmer, Seriennummern, Daten ohne Jahr, abweichende Warmmiete, unbekannte Spalten, Doppeltes | 42 |
+| `node tests/vorstand-backend.test.mjs` | Backend gegen den Nachbau: alle Blätter mit einer Anfrage, beide Kalender, Sitzung und Frist mit Termin (wandert mit, wird mit gelöscht, Rücknahme bei Fehler), wiederkehrende Fristen, ganztägig ↔ Uhrzeit, Mitglieder, Finanzen, Verträge; Zimmer übernehmen (nur lesen, nichts doppelt); kein Weg am Wächter vorbei; Prüfung der privaten Konfiguration | 43 |
 | `node tests/finanzuebersicht.test.mjs` | `Finanzuebersicht.gs` mit nachgebauten Tabellen: Summen, keine Namen, anderer Verband bleibt, zweiter Lauf verdoppelt nichts | 8 |
-| `python3 tests/klicktest.py` | die ganze App im Browser (Handy, Tablet, Computer, „Sehr groß“): Seiten, Abläufe (Aufgabe, Sitzung, TOP, Beschluss, Protokoll, Frist, Termin, Vermietung), kein seitlicher Überstand, 0 blockierte Anfragen; Hinweis zum Zugangsschlüssel in der Einrichtung | 175 |
+| `python3 tests/klicktest.py` | die ganze App im Browser (Handy, Tablet, Computer, „Sehr groß“): Seiten, Abläufe (Aufgabe, Sitzung, TOP, Beschluss, Protokoll, Frist, Termin, Zimmer anlegen, Nachmieter zieht ein, Filter, Übernahme samt zweitem Lauf), kein seitlicher Überstand, 0 blockierte Anfragen; Hinweis zum Zugangsschlüssel in der Einrichtung | 183 |
 
 Der Klicktest braucht Python mit Playwright und Chrome (`--chrome PFAD`, Standard `/usr/bin/google-chrome`); Bildschirmfotos landen in `tests/ausgabe/` (nicht im Repository).
 
@@ -171,3 +174,4 @@ Der Klicktest braucht Python mit Playwright und Chrome (`--chrome PFAD`, Standar
 - Aufgaben als Spalten (offen / in Arbeit / erledigt) zusätzlich zur Liste.
 - Termine, die direkt in Google verschoben wurden, mit der Sitzung abgleichen (V11).
 - Datenschutz: Eintrag im Verzeichnis der Verarbeitungstätigkeiten, Löschfristen für Mieterdaten und „Verlauf“ (siehe Lösungsvorschlag, Abschnitt 6).
+- Zimmer: frühere Bewohner nur im Verlauf; eine eigene Mieterhistorie je Zimmer wäre ein eigenes Blatt (V12).

@@ -29,7 +29,6 @@
     "protokolle": "<ID des Ordners Protokolle>",
     "vertraege": "<ID des Ordners Verträge>"
   },
-  "objekte": ["Zimmer 1", "Zimmer 2", "Zimmer 3", "Zimmer 4", "Saal", "Kneipe", "Garten"],
   "statusGruppen": {
     "Aktivitas": ["Fux", "Aktiver Bursche", "Inaktiver Bursche"],
     "Altherrenschaft": ["Alter Herr"],

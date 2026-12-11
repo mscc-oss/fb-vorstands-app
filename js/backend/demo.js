@@ -101,17 +101,29 @@ export function demoDaten(jetzt = new Date()) {
   ].forEach(([id, titel, verantwortlich, bereich, faellig, status, prioritaet, sitzungId, topId]) =>
     neu('Aufgaben', { id, titel, beschreibung: '', verantwortlich, bereich, faellig, status, prioritaet, sitzungId, topId }, -14));
 
+  // Zimmer im Haus (V12): eine Zeile je Zimmer – erfundene Bewohner und Beträge
   [
-    ['m1', 'Zimmer 1', 'Zimmer', 'Lukas Fink', 'lukas.fink@example.org', tag(-400), '', '320', '640', '', 'vertrag-1', 'aktiv', ''],
-    ['m2', 'Zimmer 2', 'Zimmer', 'Felix Probe', V.felix, tag(-28), '', '320', '640', '', 'vertrag-2', 'aktiv', 'Beschluss vom letzten Monat'],
-    ['m3', 'Zimmer 3', 'Zimmer', 'Niklas Alt', 'niklas.alt@example.org', tag(-800), tag(-20), '300', '600', '', '', 'beendet', 'Auszug mit Übergabeprotokoll'],
-    ['m4', 'Zimmer 3', 'Zimmer', 'Ben Neu', 'ben.neu@example.org', tag(11), '', '320', '640', '', 'vertrag-3', 'zugesagt', ''],
-    ['m5', 'Zimmer 4', 'Zimmer', 'Tim Frisch', 'tim.frisch@example.org', tag(80), '', '320', '640', '', '', 'Anfrage', 'Bewerbung zum Sommersemester'],
-    ['m6', 'Saal', 'Veranstaltung', 'Hochzeitsfeier Familie Sommer', '0531 1234567', tag(24), tag(24), '450', '200', '', 'vertrag-4', 'zugesagt', 'Aufbau ab 14 Uhr'],
-    ['m7', 'Kneipe', 'Veranstaltung', 'Weihnachtsfeier eines Chors', 'chor@example.org', tag(5), tag(5), '150', '100', '', '', 'Anfrage', ''],
-    ['m8', 'Garten', 'Veranstaltung', 'Sommerfest der Nachbarschaft', 'nachbarn@example.org', tag(-60), tag(-60), '0', '100', tag(-50), '', 'beendet', ''],
-  ].forEach(([id, objekt, art, mieter, kontakt, von, bis, miete, kaution, kautionZurueck, vertragId, status, bemerkung]) =>
-    neu('Vermietungen', { id, objekt, art, mieter, kontakt, von, bis, miete, kaution, kautionZurueck, vertragId, status, bemerkung }, -20, V.paul));
+    ['z1', 'Zimmer 1', '1. OG links', '18', 'Mietzimmer', 'Lukas Fink', tag(-400), '', 250, 80, 15, 500, '', '', 'vertrag-1', ''],
+    ['z2', 'Zimmer 2', '1. OG rechts', '16', 'Mietzimmer', 'Felix Probe', tag(-28), '', 240, 80, 15, 480, '', '', 'vertrag-2', 'Beschluss vom letzten Monat'],
+    ['z3', 'Zimmer 3', '1. OG Mitte', '14', 'Mietzimmer', '', '', '', 230, 80, 15, 460, 'Ben Neu', tag(11), 'vertrag-3', 'Kaution des Vormieters noch abrechnen'],
+    ['z4', 'Zimmer 4', '2. OG links', '20/6', 'Mietzimmer', 'Jakob Wendt', tag(-300), tag(45), 260, 85, 15, 520, '', '', '', 'mit Balkon'],
+    ['z5', 'Zimmer 5', '2. OG rechts', '17', 'Mietzimmer', 'Moritz Kern', tag(-500), tag(75), 250, 80, 15, 500, 'Tim Frisch', tag(76), '', 'Bewerbung zum Sommersemester'],
+    ['z6', 'Zimmer 6', 'Dachgeschoss', '22', 'Mietzimmer', 'Paul Lenz', tag(-200), '', 270, 90, 15, 540, '', '', '', 'Dachschräge'],
+    ['z7', 'Zimmer 7', 'Untergeschoss', '12', 'Mietzimmer', '', '', '', 180, 70, 15, 360, '', '', '', 'Renovierungsbedürftig'],
+    ['z8', 'Zimmer 8', '2. OG Mitte', '15', 'Mietzimmer', 'Niklas Alt', tag(-800), tag(-3), 240, 80, 15, 480, 'Ole Brandt', tag(-2), '', ''],
+    ['z9', 'Gästezimmer', 'Erdgeschoss', '15', 'Gästezimmer', '', '', '', '', '', '', '', '', '', '', 'Für Besuch und Bundesbrüder auf der Durchreise'],
+  ].forEach(([id, zimmer, lage, flaeche, art, bewohntVon, mietbeginn, mietende, miete, nebenkosten, internet, kaution, folgemieter, folgeAb, vertragId, anmerkungen]) =>
+    neu('Zimmer', { id, zimmer, lage, flaeche, art, bewohntVon, mietbeginn, mietende, miete, nebenkosten, internet, kaution, folgemieter, folgeAb, vertragId, anmerkungen }, -20, V.paul));
+
+  // Eine bisherige Zimmerliste, wie der Vorstand sie in Google Tabellen geführt hat – zum Ausprobieren der Übernahme
+  const serie = (n) => { const d = addDays(h, n); return Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(1899, 11, 30)) / 86400000); };
+  const alteListe = [
+    ['Bewohnt von', 'Mietbeginn', 'Mietende', 'Zimmer', 'Lage', 'Fläche_m2', 'Miete_EUR', 'Nebenkosten_EUR', 'Internet_EUR', 'Warmmiete_EUR', 'Kaution_EUR', 'Folgemieter/Mieterin', 'Nächste Vermietung ab?', 'Anmerkungen'],
+    ['Lukas Fink', '', '', 'Zimmer 1', '1. OG links', 18, 250, 80, 15, 345, 500, 'FREI', '', ''],
+    ['Felix Probe', '', '', 'Zimmer 2', '1. OG rechts', 16, 240, 80, 15, 335, 480, 'FREI', '', ''],
+    ['Konrad Stein', serie(-100), '31. März', 'Zimmer 9', 'Dachgeschoss Nord', 19, 255, 85, 15, 355, 510, 'FREI', '', 'Fenster undicht, Handwerker bestellt'],
+    ['', '', '', 'Zimmer 10', 'UG Nord', '11/4', 170, 70, 15, 260, 340, 'Emil Rauch', '1. April', 'Renovierungsbedürftig'],
+  ];
 
   const fristen = [
     ['f1', 'Gebäudeversicherung: Beitrag zahlen', 'HBV', tag(18), 'jährlich', V.martin, 'ev-f1'],
@@ -219,7 +231,6 @@ export function demoDaten(jetzt = new Date()) {
     datei('vertrag-1', 'Mietvertrag Zimmer 1 – Fink.pdf', 'demo-ordner-vertraege', -400),
     datei('vertrag-2', 'Mietvertrag Zimmer 2 – Probe.pdf', 'demo-ordner-vertraege', -30),
     datei('vertrag-3', 'Mietvertrag Zimmer 3 – Neu.pdf', 'demo-ordner-vertraege', -5),
-    datei('vertrag-4', 'Raumnutzung Saal – Familie Sommer.pdf', 'demo-ordner-vertraege', -12),
     datei('vertrag-muster', 'Muster: Mietvertrag Zimmer.docx', 'demo-ordner-vertraege', -900, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
     datei('prot-1', `Protokoll Vorstandssitzung ${tag(-35)}`, 'demo-ordner-protokolle', -33, 'application/vnd.google-apps.document'),
   ];
@@ -249,6 +260,7 @@ export function demoDaten(jetzt = new Date()) {
       'demo-vorstand-daten': { _titel: 'Vorstand-Daten (Demo)', ...blaetter },
       'demo-adressen': { _titel: 'Adressverzeichnis (Demo)', Adressen: adressen },
       'demo-finanzen': finanzen,
+      'demo-zimmerliste': { _titel: 'Zimmerliste (Demo)', Vermietung: alteListe },
     },
     kalender: {
       'vorstand@demo': { summary: 'Vorstand', accessRole: 'owner', items: vorstandskalender },

@@ -5,6 +5,7 @@ import { erzeugeDemo } from '../js/backend/demo.js';
 import { terminNachGoogle } from '../js/backend/backend.js';
 import { validatePrivateConfig } from '../js/lib/konfiguration.js';
 import { isoDate } from '../js/lib/dates.js';
+import { zimmerAusTabelle } from '../js/vorstand/zimmer.js';
 
 let ok = 0;
 let fehler = 0;
@@ -16,7 +17,7 @@ const kalender = () => nachbau.daten.kalender[cfg.vorstandskalender].items;
 
 // ---- Lesen
 const d = await backend.daten();
-gleich('alle sechs Blätter mit einer Anfrage', Object.keys(d).sort(), ['Aufgaben', 'Beschluesse', 'Fristen', 'Sitzungen', 'Tagesordnung', 'Vermietungen']);
+gleich('alle sechs Blätter mit einer Anfrage', Object.keys(d).sort(), ['Aufgaben', 'Beschluesse', 'Fristen', 'Sitzungen', 'Tagesordnung', 'Zimmer']);
 pruefe('Demo-Daten vorhanden', d.Aufgaben.length >= 10 && d.Sitzungen.length >= 4 && d.Tagesordnung.length >= 10);
 const tt = await backend.termine();
 pruefe('Termine aus Vorstands- und Verbindungskalender', tt.some((x) => x.quelle === 'verbindung') && tt.some((x) => x.quelle === 'vorstand'));
@@ -25,7 +26,7 @@ const m = await backend.mitglieder();
 pruefe('Mitglieder aus dem Adressverzeichnis', m.length > 40 && m.every((p) => p.name && p.status));
 const f = await backend.finanzen();
 gleich('Finanzübersicht: AHV und HBV', f.verbaende.map((v) => v.verband), ['AHV', 'HBV']);
-gleich('Verträge aus dem Ordner', (await backend.dateien('vertraege')).length, 5);
+gleich('Verträge aus dem Ordner', (await backend.dateien('vertraege')).length, 4);
 const personen = await backend.personen();
 pruefe('Vorstand mit Ämtern und Namen', personen.length === 8 && personen.every((p) => p.amt && p.name && !p.name.includes('@')));
 
@@ -104,6 +105,29 @@ pruefe('fremder Inhaber: Fehler', validatePrivateConfig(gut, { owner: 'fremd@x.d
 pruefe('Inhaber ist Admin: gültig', validatePrivateConfig(gut, { owner: 'a@x.de' }).errors.length === 0);
 pruefe('unsinnige ID: Fehler', validatePrivateConfig({ ...gut, vorstandDaten: 'kurz' }).errors.length > 0);
 pruefe('Rollen ohne E-Mail: Fehler', validatePrivateConfig({ ...gut, rollen: { Sprecher: 'x' } }).errors.length > 0);
+
+// ---- Zimmer: einmalige Übernahme aus der bisherigen Liste (nur lesen), ein zweiter Lauf verdoppelt nichts (V12)
+const vorher = (await backend.liste('Zimmer')).length;
+const blockiertVorUebernahme = nachbau.blockiert.length;
+const quelle = await backend.zimmerQuelle('demo-zimmerliste');
+gleich('Zimmerliste: erstes Blatt gelesen', [quelle.titel, quelle.blatt, quelle.werte.length], ['Zimmerliste (Demo)', 'Vermietung', 5]);
+const vorschau = zimmerAusTabelle(quelle.werte);
+gleich('Zimmerliste: vier Zimmer erkannt', vorschau.zimmer.map((z) => z.zimmer), ['Zimmer 1', 'Zimmer 2', 'Zimmer 9', 'Zimmer 10']);
+const lauf1 = await backend.zimmerUebernehmen(vorschau.zimmer);
+gleich('Übernahme: nur die neuen angelegt, vorhandene übersprungen', [lauf1.angelegt.map((z) => z.zimmer), lauf1.uebersprungen], [['Zimmer 9', 'Zimmer 10'], ['Zimmer 1', 'Zimmer 2']]);
+const lauf2 = await backend.zimmerUebernehmen(vorschau.zimmer);
+gleich('Übernahme zweimal: nichts doppelt', [lauf2.angelegt.length, (await backend.liste('Zimmer')).length], [0, vorher + 2]);
+const z9 = (await backend.liste('Zimmer')).find((z) => z.zimmer === 'Zimmer 9');
+pruefe('Übernommen mit Verlauf und ohne Hilfsfelder', z9.bewohntVon === 'Konrad Stein' && z9.id && !('_hinweise' in z9)
+  && nachbau.daten.tabellen[cfg.vorstandDaten].Verlauf.some((v) => v[3] === z9.id));
+pruefe('Bisherige Liste unverändert (nur gelesen)', nachbau.daten.tabellen['demo-zimmerliste'].Vermietung.length === 5);
+try {
+  await backend.zimmerQuelle('demo-zimmerliste', 'Gibtsnicht');
+  pruefe('unbekanntes Blatt: Fehler', false);
+} catch (e) {
+  pruefe('unbekanntes Blatt: Fehler', /Gibtsnicht/.test(e.message) && e.code === 'eingabe', e.message);
+}
+gleich('Wächter: bei der Übernahme nichts blockiert', nachbau.blockiert.length, blockiertVorUebernahme);
 
 console.log(`Backend: ${ok} bestanden, ${fehler} fehlgeschlagen`);
 process.exit(fehler ? 1 : 0);

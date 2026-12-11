@@ -58,6 +58,16 @@ function unterschied(alt, neu) {
   return { vorher, nachher };
 }
 
+/** Fehlt ein Blatt, antwortet Google mit 400 „Unable to parse range: 'Zimmer'!…“ – das als klare Meldung weitergeben */
+export function blattFehlt(e, blaetter = []) {
+  const m = e?.status === 400 && String(e.message || '').match(/Unable to parse range:\s*'?((?:[^'!]|'')+)/i);
+  if (!m) return e;
+  const name = m[1].replace(/''/g, "'").trim();
+  const blatt = blaetter.find((b) => b === name) || name;
+  const kopf = istBlatt(blatt) ? ` mit der Kopfzeile ${spaltenVon(blatt).join(', ')}` : '';
+  return Object.assign(new Error(`In der Tabelle fehlt das Blatt „${blatt}“${kopf}.`), { code: 'kopfzeile', blatt });
+}
+
 export class Tabelle {
   /**
    * @param {object} o
@@ -94,7 +104,7 @@ export class Tabelle {
   /** Kopfzeile einmal je Blatt prüfen */
   async kopfPruefen(blatt) {
     if (this.geprueft.has(blatt)) return;
-    const r = await this.anfrage('GET', this.url(`'${blatt}'!1:1`));
+    const r = await this.anfrage('GET', this.url(`'${blatt}'!1:1`)).catch((e) => { throw blattFehlt(e, [blatt]); });
     this.kopfVergleichen(blatt, r.values?.[0]);
   }
 
@@ -111,7 +121,8 @@ export class Tabelle {
   async mehrere(blaetter, { mitArchiv = false } = {}) {
     const bereiche = blaetter.map((b) => `'${b}'!A1:${spalte(spaltenVon(b).length)}`);
     const q = bereiche.map((b) => `ranges=${encodeURIComponent(b)}`).join('&');
-    const r = await this.anfrage('GET', `${BASE}/${encodeURIComponent(this.tabellenId)}/values:batchGet?${q}`);
+    const r = await this.anfrage('GET', `${BASE}/${encodeURIComponent(this.tabellenId)}/values:batchGet?${q}`)
+      .catch((e) => { throw blattFehlt(e, blaetter); });
     const out = {};
     blaetter.forEach((blatt, i) => {
       const werte = r.valueRanges?.[i]?.values || [];
