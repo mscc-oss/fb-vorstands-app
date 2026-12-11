@@ -173,7 +173,7 @@ Bei der Übernahme gilt: Ohne Blattangabe sucht die App das erste Blatt mit eine
 
 **Folgen:**
 - V4 hat ein drittes Schreibziel; V5 bleibt für Druckansicht, Ergebnisse und Beschlüsse.
-- Admins schalten im Cloud-Projekt die Google Docs API ein und ergänzen den Scope im Zustimmungsbildschirm ([EINRICHTUNG.md](EINRICHTUNG.md)). Alle stimmen beim nächsten Anmelden einmal neu zu; bis dahin zeigt die App einen Hinweis mit „Neu anmelden“.
+- Admins schalten im Cloud-Projekt die Google Docs API ein ([EINRICHTUNG.md](EINRICHTUNG.md), Abschnitt 9); im Zustimmungsbildschirm ist bei „Intern“ nichts nachzutragen, die App fragt den Scope bei der Anmeldung selbst an. Alle stimmen beim nächsten Anmelden einmal neu zu; bis dahin zeigt die App einen Hinweis mit „Neu anmelden“.
 - Die App lädt vom Dokument nur die nötigen Felder (Text mit Positionen, Absatzformat, benannte Bereiche). Wird es trotzdem sehr lang, legt man ein neues an und trägt es ein; Abschnitte älterer Sitzungen bleiben im alten Dokument und werden nicht mehr geändert.
 - Wird eine Sitzung gelöscht, bleibt ihr Abschnitt im Dokument; man löscht ihn dort von Hand.
 - Der Nachbau bildet die genutzte Docs-Schnittstelle nach (`js/vorstand/nachbau.js`) – mit beiden denkbaren Verhalten an Bereichsrändern und beim Ersetzen –, damit Demo und Tests denselben Weg nehmen. Geprüft in `tests/vorstand-waechter.test.mjs` (jede Regel erlaubt und gesperrt), `tests/vorstand-protokolldok.test.mjs` (Abschnitt, Bereiche, Notizen bleiben, Menschen am Rand und mittendrin, zerteilte Bereiche, frühere Dokumente, in allen vier Spielarten), `tests/vorstand-backend.test.mjs` und im Klicktest (Vorschau in der Demo, Abschnitt nachträglich anlegen, Einrichtung).
