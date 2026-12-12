@@ -125,6 +125,41 @@ try {
 }
 pruefe('Blatt fehlt: vollständige Tabelle ohne _fehlend', !('_fehlend' in (await anna.mehrere(['Aufgaben', 'Zimmer']))));
 
+// ---- „Verlauf“ fehlt (z. B. versehentlich gelöscht): fällt beim Laden auf, und Speichern schreibt NICHTS halb
+const ohneVerlauf = { VD: leer() };
+delete ohneVerlauf.VD.Verlauf;
+const t4 = new Tabelle({ anfrage: sheetsNachbau(ohneVerlauf).anfrage, tabellenId: 'VD', wer: 'anna@frankonia-brunonia.de', jetzt: uhr });
+const mitKopf = await t4.mehrere(['Aufgaben'], { kopfAuch: ['Verlauf'] });
+pruefe('Verlauf fehlt: beim Laden genannt, Daten trotzdem da', JSON.stringify(mitKopf._fehlend) === '["Verlauf"]' && Array.isArray(mitKopf.Aufgaben) && !('Verlauf' in mitKopf), JSON.stringify(mitKopf));
+try {
+  await t4.anlegen('Aufgaben', { titel: 'Darf nicht halb gespeichert werden' });
+  pruefe('Verlauf fehlt: Speichern abgelehnt', false);
+} catch (e) {
+  pruefe('Verlauf fehlt: Speichern abgelehnt, mit Weg zur Einrichtung', e.code === 'kopfzeile' && e.blatt === 'Verlauf' && e.fehlt === true, e.message);
+}
+pruefe('Verlauf fehlt: keine halbe Zeile in „Aufgaben“', ohneVerlauf.VD.Aufgaben.length === 1);
+// … auch nicht beim Sammel-Schreiben (V15): zuerst „Verlauf“ prüfen, dann schreiben
+try {
+  await t4.anlegenMehrere('Aufgaben', [{ titel: 'Auch gebündelt nicht halb' }, { titel: 'Zweite' }]);
+  pruefe('Verlauf fehlt: Sammel-Anlegen abgelehnt', false);
+} catch (e) {
+  pruefe('Verlauf fehlt: Sammel-Anlegen abgelehnt, nichts geschrieben', e.code === 'kopfzeile' && e.blatt === 'Verlauf' && ohneVerlauf.VD.Aufgaben.length === 1, e.message);
+}
+const spaeterOhne = { VD: leer() };
+const vorhanden = await new Tabelle({ anfrage: sheetsNachbau(spaeterOhne).anfrage, tabellenId: 'VD', wer: 'anna@frankonia-brunonia.de', jetzt: uhr })
+  .anlegen('Aufgaben', { titel: 'Schon da' });
+delete spaeterOhne.VD.Verlauf; // etwa beim Aufräumen alter Blätter erwischt
+const vorAendern = JSON.stringify(spaeterOhne.VD.Aufgaben);
+try {
+  await new Tabelle({ anfrage: sheetsNachbau(spaeterOhne).anfrage, tabellenId: 'VD', wer: 'anna@frankonia-brunonia.de', jetzt: uhr })
+    .aendernMehrere([{ blatt: 'Aufgaben', id: vorhanden.id, felder: { status: 'erledigt' }, stand: vorhanden.geaendert }]);
+  pruefe('Verlauf fehlt: Sammel-Ändern abgelehnt', false);
+} catch (e) {
+  pruefe('Verlauf fehlt: Sammel-Ändern abgelehnt, Zeile unverändert', e.code === 'kopfzeile' && e.blatt === 'Verlauf' && JSON.stringify(spaeterOhne.VD.Aufgaben) === vorAendern, e.message);
+}
+const mitVerlauf = await anna.mehrere(['Aufgaben'], { kopfAuch: ['Verlauf'] });
+pruefe('Verlauf da: nichts fehlt, keine Verlaufsdaten geladen', !('_fehlend' in mitVerlauf) && !('Verlauf' in mitVerlauf));
+
 // ---- Mehreres auf einmal (V15): wenige Anfragen, alles oder nichts
 const anfragen = [];
 const zaehlend = new Tabelle({ anfrage: (m, u, b) => { anfragen.push(`${m} ${decodeURIComponent(u)}`); return n.anfrage(m, u, b); },
