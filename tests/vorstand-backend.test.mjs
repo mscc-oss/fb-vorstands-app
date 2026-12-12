@@ -26,8 +26,9 @@ pruefe('Termine aus Vorstands- und Verbindungskalender', tt.some((x) => x.quelle
 pruefe('Termine zeitlich sortiert', tt.every((x, i) => i === 0 || tt[i - 1].beginn <= x.beginn));
 const m = await backend.mitglieder();
 pruefe('Mitglieder aus dem Adressverzeichnis', m.length > 40 && m.every((p) => p.name && p.status));
-pruefe('Mitglieder mit allen Angaben: Anschrift, Geburtstag, Rezeption, Kneipname, Mobil, Beruf', m.every((p) => p.strasse && p.plz && p.ort && p.geburtstag && p.rezeption && p.beruf)
-  && m.some((p) => p.kneipname) && m.some((p) => p.mobil));
+pruefe('Mitglieder mit allen Angaben: Anschrift, Geburtstag, Rezeption, Kneipname, Mobil, Beruf', m.every((p) => p.geburtstag && p.rezeption && p.beruf)
+  && m.filter((p) => p.strasse && p.plz && p.ort && p.email).length >= 35 && m.some((p) => p.kneipname) && m.some((p) => p.mobil));
+pruefe('… einige ohne E-Mail oder Anschrift (für die Filter)', m.some((p) => !p.email) && m.some((p) => !p.strasse));
 pruefe('… und weitere Spalten mit ihrer Überschrift', m.some((p) => p.weitere.some((w) => w.feld === 'Philistrierung')) && m.some((p) => p.weitere.some((w) => w.feld === 'Bemerkung')));
 const f = await backend.finanzen();
 gleich('Finanzübersicht: AHV und HBV', f.verbaende.map((v) => v.verband), ['AHV', 'HBV']);

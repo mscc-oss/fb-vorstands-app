@@ -7,7 +7,7 @@ Klicktest der Vorstands-App im Demo-Modus (Chrome über Playwright).
 Prüft auf Handy, Tablet und Computer: jede Seite lädt ohne Fehlermeldung und ohne Konsolenfehler, nichts steht
 seitlich über (auch bei Schriftgröße „Sehr groß“), und die wichtigsten Abläufe funktionieren – Aufgabe anlegen
 und abhaken, Sitzung anlegen (Tagesordnung auch im Kalendertermin), Ergebnis und Beschluss, Protokoll und Protokoll-Dokument,
-Beschlussbuch, Frist und Termin, Zimmer und Übernahme, alle Angaben zu einem Mitglied, Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein einziger darf blockiert werden).
+Beschlussbuch, Frist und Termin, Zimmer und Übernahme, Mitglieder (Filter, alle Angaben), Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein einziger darf blockiert werden).
 Dazu der Service Worker wie veröffentlicht (V18): erneutes Öffnen ohne Anfrage an den Server, offline, Wechsel auf eine neue Version.
 
 Benötigt: pip install playwright; Chrome oder `playwright install chromium`.
@@ -526,6 +526,55 @@ def mitglieder_pruefen(browser, basis, bilder):
     page.wait_for_selector('.modal .angaben', timeout=5000)
     pruefe('Mitglied: auch aus Geburtstagen und Jubiläen zu öffnen', 'Geburtstag' in page.locator('.modal').inner_text())
     page.keyboard.press('Escape')
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=5000)
+
+    # Vorgefertigte Filter: Chips mit Zahlen, kombinierbar, in der Adresse, Kacheln wählen die Gruppe
+    page.fill('[data-suche]', '')
+    page.wait_for_timeout(150)
+    anzahl = lambda: page.locator('[data-treffer] .person-open').count()
+    alle = anzahl()
+    chip = lambda art, label: page.locator(f'[data-chip={art}]', has_text=label).first
+    zahl_am_chip = lambda art, label: int(chip(art, label).locator('.count').inner_text())
+    ah = zahl_am_chip('gruppe', 'Altherrenschaft')
+    chip('gruppe', 'Altherrenschaft').click()
+    page.wait_for_timeout(150)
+    subs = page.locator('[data-treffer] .person-open .sub').all_inner_texts()
+    pruefe('Filter: Gruppe Altherrenschaft – Zahl am Chip stimmt, nur Alte Herren', anzahl() == ah and 0 < ah < alle
+           and len(subs) == ah and all('Alter Herr' in t for t in subs), f'{anzahl()} / {ah}')
+    pruefe('Filter: steht in der Adresse', 'gruppe=Altherrenschaft' in page.evaluate('() => location.hash'))
+    chip('gruppe', 'Aktivitas').click()
+    page.wait_for_timeout(150)
+    pruefe('Filter: Aktivitas zeigt die Status als Unterauswahl', page.locator('[data-chip=status]').count() >= 2)
+    fuxe = zahl_am_chip('status', 'Fux')
+    chip('status', 'Fux').click()
+    page.wait_for_timeout(150)
+    pruefe('Filter: nur Füxe', anzahl() == fuxe > 0 and all('Fux' in t for t in page.locator('[data-treffer] .person-open .sub').all_inner_texts()))
+    chip('gruppe', 'Alle').click()
+    chip('auswahl', 'Geburtstag in 30 Tagen').click()
+    page.wait_for_timeout(150)
+    zeilen = page.locator('[data-treffer] .person-open').all_inner_texts()
+    pruefe('Filter: Geburtstag in 30 Tagen – mit Datum und neuem Alter', zeilen and all('Geburtstag' in z and 'wird' in z for z in zeilen), str(zeilen[:2]))
+    chip('auswahl', 'Geburtstag in 30 Tagen').click()  # noch einmal: aufheben
+    chip('auswahl', 'Ohne E-Mail').click()
+    page.wait_for_timeout(150)
+    ohne = anzahl()
+    pruefe('Filter: Ohne E-Mail – ohne Mail-Knopf', ohne > 0 and page.locator('[data-treffer] a[href^="mailto:"]').count() == 0, str(ohne))
+    page.reload()
+    page.wait_for_selector('[data-treffer] .person-open', timeout=10000)
+    pruefe('Filter: nach dem Neuladen noch gewählt', anzahl() == ohne and chip('auswahl', 'Ohne E-Mail').get_attribute('aria-pressed') == 'true')
+    page.fill('[data-suche]', 'gibt es nicht xyz')
+    page.wait_for_timeout(150)
+    page.click('[data-treffer] [data-action=zuruecksetzen]')
+    page.wait_for_timeout(150)
+    pruefe('Filter: „Filter zurücksetzen“ zeigt wieder alle', anzahl() == alle and page.input_value('[data-suche]') == ''
+           and 'auswahl=' not in page.evaluate('() => location.hash'))
+    page.locator('[data-kpi-gruppe=Altherrenschaft]').click()
+    page.wait_for_timeout(600)
+    pruefe('Kachel „Altherrenschaft“ wählt die Gruppe und springt zur Liste', anzahl() == ah
+           and chip('gruppe', 'Altherrenschaft').get_attribute('aria-pressed') == 'true'
+           and page.evaluate("() => document.querySelector('[data-liste]').getBoundingClientRect().top < innerHeight / 2"))
+    if bilder:
+        page.screenshot(path=str(bilder / 'handy-mitglieder-filter.png'))
     pruefe('Mitglieder: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
     ctx.close()
 
@@ -594,6 +643,15 @@ def fenster_pruefen(browser, basis, bilder):
         page.wait_for_timeout(300)
         page.screenshot(path=str(bilder / 'klein-sehr-gross-mitglied.png'))
     page.keyboard.press('Escape')
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=5000)
+    page.fill('[data-suche]', '')
+    page.locator('[data-chip=gruppe]', has_text='Aktivitas').first.click()
+    page.locator('[data-chip=auswahl]', has_text='Geburtstag in 30 Tagen').first.click()
+    page.wait_for_timeout(200)
+    u = ueberstand(page)
+    pruefe('375 px „Sehr groß“: Mitglieder mit Filtern ohne Überstand', u['breite'] <= u['fenster'] + 1 and not u['beispiele'], str(u))
+    if bilder:
+        page.screenshot(path=str(bilder / 'klein-sehr-gross-mitglieder-filter.png'))
     pruefe('Fenster bei 375 px: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
     ctx.close()
 
