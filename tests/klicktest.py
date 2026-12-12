@@ -407,6 +407,13 @@ def ablaeufe(browser, basis, bilder):
     page.wait_for_timeout(600)
     pruefe('Zimmer doppelt: abgelehnt, Dialog bleibt offen', page.locator('.modal').count() == 1)
     verwerfen(page)
+    # Wer gleich nach dem Öffnen tippt, behält den Fokus – das Fenster holt ihn nicht ins erste Feld zurück
+    page.click('[data-action=neu]')
+    page.fill('.modal input[name=nebenkosten]', '50')
+    page.wait_for_timeout(150)
+    pruefe('Fenster: schnelles Tippen bleibt im Feld (kein Sprung ins erste Feld)',
+           page.evaluate("() => document.activeElement?.name") == 'nebenkosten' and page.input_value('.modal input[name=zimmer]') == '')
+    verwerfen(page)
     page.locator('.room', has_text='Zimmer 8').locator('[data-einzug]').click()
     page.click('.modal-foot .btn-primary')
     page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
