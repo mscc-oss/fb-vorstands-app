@@ -1,10 +1,9 @@
 // Cockpit: der Überblick für den Vorstand – eigene Aufgaben, nächste Sitzung, Fristen, Haus, Kassen, Termine
-import { html, setHtml, icon, sectionTitle, skeletonList, errorBox, emptyState, on } from '../ui.js';
+import { html, setHtml, icon, sectionTitle, skeletonList, errorBox, emptyState, on, showError } from '../ui.js';
 import {
   datenLaden, personenLaden, aufgabeZeile, aufgabenBedienen, aufgabenFenster, nameVon, datumBlock, faelligMeta, fehltBlattHinweis,
   punktFormular, punkteEinreichenBedienen, punktFokusSetzen,
 } from './teile.js';
-import { neueSitzung } from './sitzungen.js';
 import {
   aufgabenSortieren, offen, istUeberfaellig, fristOffen, fristenSortieren, tageBis, sitzungenTeilen, topsVon, euro, alsDatum,
 } from '../vorstand/logik.js';
@@ -49,7 +48,8 @@ export default async function cockpit(ctx) {
   aufgabenBedienen(el, app, () => ({ aufgaben: daten?.Aufgaben || [], personen }));
   punkteEinreichenBedienen(el, app, () => daten?.Tagesordnung);
   on(el, 'click', '[data-action=neue-aufgabe]', () => aufgabenFenster(app, { personen }));
-  on(el, 'click', '[data-action=sitzung-planen]', () => neueSitzung(app, daten));
+  // Sitzungen samt Protokoll-Fenster erst bei Bedarf laden – das Cockpit startet ohne sie (V18)
+  on(el, 'click', '[data-action=sitzung-planen]', () => import('./sitzungen.js').then((m) => m.neueSitzung(app, daten)).catch(showError));
 
   const zeichnen = () => {
     if (!ctx.alive() || !daten) return;

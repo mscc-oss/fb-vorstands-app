@@ -10,6 +10,8 @@
 //   • Mehreres auf einmal (V15): `anlegenMehrere` hängt alle Zeilen eines Blatts mit einer Anfrage an,
 //     `aendernMehrere` schreibt einzelne ganze Zeilen auch über Blätter hinweg gebündelt – nach einer Prüfung
 //     aller Stände vorab (alles oder nichts).
+//   • Mehrere Schritte, ein Verlauf (V18): Wer `{ verlauf }` mitgibt (eine Liste, etwa aus `mitVerlauf`), sammelt die
+//     Einträge dort; sie gehen am Ende mit einer einzigen Anfrage hinaus statt nach jedem Schritt.
 // Anfragen gehen über `anfrage(method, url, body)` → JSON. In der App ist das `api()` aus
 // js/google/client.js, das jede ändernde Anfrage vorher durch den Wächter schickt; in der Demo und in den
 // Tests der Google-Nachbau aus js/vorstand/nachbau.js, der ebenfalls jede Anfrage durch den Wächter schickt (V8).
@@ -166,32 +168,45 @@ export class Tabelle {
     return out;
   }
 
-  /** Neuen Datensatz anhängen; gibt ihn mit `id` und Stand (`geaendert`) zurück */
-  async anlegen(blatt, daten) {
+  /**
+   * Neuen Datensatz anhängen; gibt ihn mit `id` und Stand (`geaendert`) zurück. `id`: vorab vergebene Kennung (etwa
+   * damit ein Kalendertermin gleich den Weg zur Sitzung kennt); `verlauf`: Sammelliste für den Verlauf (V18).
+   */
+  async anlegen(blatt, daten, { id = '', verlauf = null } = {}) {
     this.nurDatensaetze(blatt);
     await this.kopfPruefen(blatt);
     await this.kopfPruefen('Verlauf'); // vorher: sonst stünde die Zeile schon da und ein zweiter Versuch legte sie doppelt an
-    const fach = nurFachlich(daten);
-    const t = this.jetzt();
-    const d = { ...fach, id: this.id(), erstellt: t, erstelltVon: this.wer, geaendert: t, geaendertVon: this.wer, archiviert: '' };
-    const zeile = datensatzZuZeile(blatt, d); // prüft Pflichtfelder und Wertelisten, bevor etwas geschrieben wird
+    const { fach, d, zeile } = this.entwurf(blatt, daten, this.jetzt(), String(id || '') || this.id());
     const r = await this.anhaengen(blatt, zeile);
-    await this.verlauf(blatt, d.id, 'angelegt', {}, fach);
+    await this.notieren([{ blatt, id: d.id, aktion: 'angelegt', vorher: {}, nachher: fach }], verlauf);
     const nr = Number(String(r?.updates?.updatedRange || '').match(/!A(\d+)/)?.[1]) || undefined;
     return { ...zeileZuDatensatz(blatt, zeile), _zeile: nr };
   }
 
+  /** Neuer Datensatz samt Verwaltungsspalten; prüft Pflichtfelder und Wertelisten (wirft), bevor etwas geschrieben wird */
+  entwurf(blatt, daten, t, id) {
+    const fach = nurFachlich(daten);
+    const d = { ...fach, id, erstellt: t, erstelltVon: this.wer, geaendert: t, geaendertVon: this.wer, archiviert: '' };
+    return { fach, d, zeile: datensatzZuZeile(blatt, d) };
+  }
+
+  /** Nur prüfen, ob sich die Datensätze so anlegen ließen (wirft wie anlegen) – vor Schritten, die sonst zurückzunehmen wären */
+  pruefen(blatt, liste) {
+    this.nurDatensaetze(blatt);
+    for (const daten of liste) this.entwurf(blatt, daten, '2000-01-01T00:00:00.000Z', 'pruefen');
+  }
+
   /** Felder ändern. `stand` ist `geaendert` des Datensatzes, den man bearbeitet hat (Pflicht); `zeile` ein Hinweis. */
-  aendern(blatt, id, aenderungen, { stand, zeile } = {}) {
-    return this.schreiben(blatt, id, nurFachlich(aenderungen), { stand, zeile, aktion: 'geändert' });
+  aendern(blatt, id, aenderungen, { stand, zeile, verlauf } = {}) {
+    return this.schreiben(blatt, id, nurFachlich(aenderungen), { stand, zeile, verlauf, aktion: 'geändert' });
   }
 
   /** Archivieren statt löschen */
-  archivieren(blatt, id, { stand, zeile } = {}) {
-    return this.schreiben(blatt, id, { archiviert: this.jetzt() }, { stand, zeile, aktion: 'archiviert' });
+  archivieren(blatt, id, { stand, zeile, verlauf } = {}) {
+    return this.schreiben(blatt, id, { archiviert: this.jetzt() }, { stand, zeile, verlauf, aktion: 'archiviert' });
   }
 
-  async schreiben(blatt, id, felder, { stand, zeile, aktion }) {
+  async schreiben(blatt, id, felder, { stand, zeile, aktion, verlauf = null }) {
     this.nurDatensaetze(blatt);
     if (stand === undefined) throw new Error('Ändern braucht den Stand („geaendert“) des bearbeiteten Datensatzes.');
     await this.kopfPruefen(blatt);
@@ -202,7 +217,7 @@ export class Tabelle {
     const werte = datensatzZuZeile(blatt, neu);
     await this.anfrage('PUT', this.url(this.bereich(blatt, nr), '', { valueInputOption: 'RAW' }), { values: [werte] });
     const { vorher, nachher } = unterschied(alt, neu);
-    await this.verlauf(blatt, id, aktion, vorher, nachher);
+    await this.notieren([{ blatt, id, aktion, vorher, nachher }], verlauf);
     return { ...zeileZuDatensatz(blatt, werte), _zeile: nr };
   }
 
@@ -237,34 +252,65 @@ export class Tabelle {
     await this.verlaufMehrere([{ blatt, id, aktion, vorher, nachher }]);
   }
 
-  /** Mehrere Einträge im „Verlauf“ mit einer Anfrage: [{ blatt, id, aktion, vorher, nachher }] */
+  /** Mehrere Einträge im „Verlauf“ mit einer Anfrage: [{ blatt, id, aktion, vorher, nachher, wann? }] */
   async verlaufMehrere(eintraege) {
-    if (!eintraege.length) return;
+    if (!eintraege?.length) return;
     await this.kopfPruefen('Verlauf');
     const json = (o) => (o && Object.keys(o).length ? kuerzen(JSON.stringify(o)) : '');
     const wann = this.jetzt();
     await this.anhaengenMehrere('Verlauf', eintraege.map((e) => datensatzZuZeile('Verlauf', {
-      wann, wer: this.wer, blatt: e.blatt, datensatz: e.id, aktion: e.aktion, vorher: json(e.vorher), nachher: json(e.nachher),
+      wann: e.wann || wann, wer: this.wer, blatt: e.blatt, datensatz: e.id, aktion: e.aktion, vorher: json(e.vorher), nachher: json(e.nachher),
     })));
+  }
+
+  /** Einträge für den Verlauf gleich anhängen – oder mit Zeitpunkt in `sammler` legen (V18) */
+  async notieren(eintraege, sammler = null) {
+    if (!eintraege.length) return;
+    const wann = this.jetzt();
+    if (sammler) sammler.push(...eintraege.map((e) => ({ ...e, wann })));
+    else await this.verlaufMehrere(eintraege.map((e) => ({ ...e, wann })));
+  }
+
+  /**
+   * Mehrere Schritte, ein Eintrag im Verlauf (V18): fn(verlauf) reicht `verlauf` an anlegen, anlegenMehrere, aendern …
+   * weiter; die Einträge gehen am Ende mit einer einzigen Anfrage hinaus. Scheitert fn unterwegs, dann für alles, was bis
+   * dahin geschrieben wurde – gemeldet wird der Fehler von fn.
+   */
+  async mitVerlauf(fn) {
+    await this.kopfPruefen('Verlauf');
+    const verlauf = [];
+    try {
+      return await fn(verlauf);
+    } finally {
+      await this.verlaufNachtragen(verlauf);
+    }
+  }
+
+  /**
+   * Gesammelte Einträge anhängen. Scheitert nur das, gilt das Speichern trotzdem (nur eine Warnung): Die Daten stehen
+   * schon, und ein zweiter Versuch legte sonst alles doppelt an.
+   */
+  async verlaufNachtragen(verlauf) {
+    try {
+      await this.verlaufMehrere(verlauf);
+    } catch (e) {
+      console.warn('Verlauf nicht geschrieben', e);
+    }
   }
 
   /**
    * Mehrere neue Datensätze in einem Blatt (V15): Alle werden geprüft, bevor etwas geschrieben wird; dann eine Anfrage
    * zum Anhängen und eine für den Verlauf. Gibt die Datensätze in derselben Reihenfolge zurück.
    */
-  async anlegenMehrere(blatt, liste) {
+  async anlegenMehrere(blatt, liste, { verlauf = null } = {}) {
     if (!liste?.length) return [];
     this.nurDatensaetze(blatt);
     await this.kopfPruefen(blatt);
     await this.kopfPruefen('Verlauf');
     const t = this.jetzt();
-    const neu = liste.map((daten) => {
-      const fach = nurFachlich(daten);
-      const d = { ...fach, id: this.id(), erstellt: t, erstelltVon: this.wer, geaendert: t, geaendertVon: this.wer, archiviert: '' };
-      return { fach, d, zeile: datensatzZuZeile(blatt, d) };
-    });
+    const neu = liste.map((daten) => this.entwurf(blatt, daten, t, this.id()));
     const r = await this.anhaengenMehrere(blatt, neu.map((x) => x.zeile));
-    await this.verlaufMehrere(neu.map((x) => ({ blatt, id: x.d.id, aktion: 'angelegt', vorher: {}, nachher: x.fach })));
+    await this.notieren(neu.map((x) => ({ blatt, id: x.d.id, aktion: 'angelegt', vorher: {}, nachher: x.fach })), verlauf);
     const start = Number(String(r?.updates?.updatedRange || '').match(/!A(\d+)/)?.[1]) || 0;
     return neu.map((x, i) => ({ ...zeileZuDatensatz(blatt, x.zeile), _zeile: start ? start + i : undefined }));
   }
@@ -277,7 +323,7 @@ export class Tabelle {
    * @param {{ blatt: string, id: string, felder?: object, stand: string, zeile?: number, archivieren?: boolean }[]} liste
    * @returns die geänderten Datensätze in derselben Reihenfolge
    */
-  async aendernMehrere(liste) {
+  async aendernMehrere(liste, { verlauf = null } = {}) {
     if (!liste?.length) return [];
     const schluessel = new Set();
     for (const x of liste) {
@@ -306,9 +352,9 @@ export class Tabelle {
       valueInputOption: 'RAW',
       data: schreiben.map((s) => ({ range: this.bereich(s.x.blatt, s.nr), values: [s.werte] })),
     });
-    await this.verlaufMehrere(schreiben.map((s) => ({
+    await this.notieren(schreiben.map((s) => ({
       blatt: s.x.blatt, id: s.x.id, aktion: s.x.archivieren ? 'archiviert' : 'geändert', ...unterschied(s.alt, s.neu),
-    })));
+    })), verlauf);
     return schreiben.map((s) => ({ ...zeileZuDatensatz(s.x.blatt, s.werte), _zeile: s.nr }));
   }
 

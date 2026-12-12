@@ -69,22 +69,35 @@ export const local = {
 
 /** Abrufe, die gerade laufen – je Schlüssel einer (E66) */
 const inflight = new Map();
+/** Stand je Schlüssel: `invalidate` (nach einer eigenen Änderung) erhöht ihn */
+const generation = new Map();
+
+/**
+ * Was gerade für `key` geladen wird, gilt nicht mehr – etwa nach einer eigenen Änderung (V18). Ein noch laufender älterer
+ * Abruf wird dann weder geteilt noch als frischer Stand gespeichert; sonst zeigte die Seite bis zu `maxAge` lang den
+ * Stand von vor der Änderung.
+ */
+export function invalidate(key) {
+  generation.set(key, (generation.get(key) || 0) + 1);
+}
 
 /**
  * Neu laden und speichern. Läuft für den Schlüssel schon ein Abruf (z. B. die Startseite lädt die Galerie, und man tippt
- * währenddessen auf „Galerie“), wartet der zweite Aufruf darauf, statt alles ein zweites Mal zu holen (E66).
- * `force` startet immer einen eigenen Abruf – etwa nach einer eigenen Änderung, die ein älterer Abruf noch nicht kennt.
+ * währenddessen auf „Galerie“), wartet der zweite Aufruf darauf, statt alles ein zweites Mal zu holen (E66) – aber nur,
+ * wenn seitdem nichts verworfen wurde. `force` startet immer einen eigenen Abruf.
  */
 function refetch(key, fetcher, force) {
+  const gen = generation.get(key) || 0;
   const running = inflight.get(key);
-  if (running && !force) return running;
+  if (running && !force && running.gen === gen) return running.p;
   const p = (async () => {
     const v = await fetcher();
-    await kv.set(key, { t: Date.now(), v });
+    if ((generation.get(key) || 0) === gen) await kv.set(key, { t: Date.now(), v });
     return v;
   })();
-  inflight.set(key, p);
-  const done = () => { if (inflight.get(key) === p) inflight.delete(key); };
+  const eintrag = { p, gen };
+  inflight.set(key, eintrag);
+  const done = () => { if (inflight.get(key) === eintrag) inflight.delete(key); };
   p.then(done, done);
   return p;
 }

@@ -8,6 +8,7 @@ Prüft auf Handy, Tablet und Computer: jede Seite lädt ohne Fehlermeldung und o
 seitlich über (auch bei Schriftgröße „Sehr groß“), und die wichtigsten Abläufe funktionieren – Aufgabe anlegen
 und abhaken, Sitzung anlegen (Tagesordnung auch im Kalendertermin), Ergebnis und Beschluss, Protokoll und Protokoll-Dokument,
 Beschlussbuch, Frist und Termin, Zimmer und Übernahme, Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein einziger darf blockiert werden).
+Dazu der Service Worker wie veröffentlicht (V18): erneutes Öffnen ohne Anfrage an den Server, offline, Wechsel auf eine neue Version.
 
 Benötigt: pip install playwright; Chrome oder `playwright install chromium`.
 """
@@ -15,6 +16,9 @@ import argparse
 import json
 import re
 import contextlib
+import shutil
+import subprocess
+import tempfile
 import http.server
 import socketserver
 import sys
@@ -709,6 +713,80 @@ def konfig_anmeldung(browser, basis, bilder):
     ctx.close()
 
 
+class WiePages(Leise):
+    """Wie GitHub Pages: 10 Minuten im Browser wiederverwendbar; zählt die Anfragen"""
+    anfragen = []
+
+    def end_headers(self):
+        self.send_header('Cache-Control', 'max-age=600')
+        super().end_headers()
+
+    def do_GET(self):
+        WiePages.anfragen.append(self.path)
+        super().do_GET()
+
+
+def versionswechsel(browser):
+    """Service Worker wie veröffentlicht (ohne Entwicklungsmodus): App aus dem Speicher, offline, neue Version (V18)"""
+    ziel = Path(tempfile.mkdtemp(prefix='fbv-sw-')) / 'app'
+    ziel.mkdir(parents=True)
+    for f in ['index.html', 'manifest.webmanifest', 'sw.js', 'config.js']:
+        shutil.copy(ROOT / f, ziel / f)
+    for d in ['css', 'js', 'assets', 'tools']:
+        shutil.copytree(ROOT / d, ziel / d)
+
+    def veroeffentlichen(version, marke=None):
+        if marke:
+            boot = ziel / 'js' / 'boot.js'
+            boot.write_text(boot.read_text(encoding='utf-8') + f"\nwindow.__marke = '{marke}';\n", encoding='utf-8')
+        subprocess.run([sys.executable, str(ziel / 'tools' / 'update_sw.py'), '--version', version], check=True, capture_output=True)
+        sw = ziel / 'sw.js'
+        sw.write_text(re.sub(r"const DEV = [^\n]*;", "const DEV = false;", sw.read_text(encoding='utf-8'), count=1), encoding='utf-8')
+
+    veroeffentlichen('v1')
+    with socketserver.ThreadingTCPServer(('127.0.0.1', 0), partial(WiePages, directory=str(ziel))) as httpd:
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        basis = f'http://127.0.0.1:{httpd.server_address[1]}/'
+        ctx = browser.new_context(**GERAETE['handy'], locale='de-DE')
+        ctx.add_init_script("localStorage.setItem('fbv.mode', JSON.stringify('demo'));")
+        try:
+            page = ctx.new_page()
+            page.goto(basis + '#/')
+            page.wait_for_selector('.kpi', timeout=30000)
+            page.wait_for_function('() => !!navigator.serviceWorker.controller', timeout=30000)
+            page.wait_for_timeout(500)
+            WiePages.anfragen.clear()
+            zweite = ctx.new_page()
+            zweite.goto(basis + '#/sitzungen')
+            zweite.wait_for_selector('.main .view .card', timeout=30000)
+            pruefe('Service Worker: erneutes Öffnen ohne Anfrage an den Server (außer sw.js)',
+                   all(a.startswith('/sw.js') for a in WiePages.anfragen), str(WiePages.anfragen))
+            zweite.close()
+            veroeffentlichen('v2', 'v2')
+            page.evaluate('() => navigator.serviceWorker.getRegistration().then((r) => r.update())')
+            page.wait_for_selector('text=Neue Version der App verfügbar', timeout=30000)
+            pruefe('Service Worker: neue Version gefunden, Seite läuft weiter mit der alten', page.evaluate('() => window.__marke === undefined'))
+            dritte = ctx.new_page()
+            dritte.goto(basis + '#/aufgaben')
+            dritte.wait_for_selector('.main .view', timeout=30000)
+            pruefe('Service Worker: weiteres Fenster noch mit der alten (keine gemischten Fassungen)', dritte.evaluate('() => window.__marke === undefined'))
+            dritte.close()
+            with page.expect_navigation(timeout=15000):
+                page.get_by_role('button', name='Neu laden').first.click()
+            page.wait_for_selector('.kpi', timeout=30000)
+            pruefe('Service Worker: „Neu laden“ wechselt auf die neue Version', page.evaluate("() => window.__marke === 'v2'"))
+            pruefe('Service Worker: alter Speicher aufgeräumt', page.evaluate('() => caches.keys()') == ['fbv-v2'])
+            ctx.set_offline(True)
+            offline = ctx.new_page()
+            offline.goto(basis + '#/termine')
+            offline.wait_for_selector('.main .view', timeout=30000)
+            pruefe('Service Worker: offline startet die App aus dem Speicher', offline.evaluate("() => window.__marke === 'v2'"))
+        finally:
+            ctx.close()
+            httpd.shutdown()
+    shutil.rmtree(ziel.parent, ignore_errors=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--bilder', default=str(ROOT / 'tests' / 'ausgabe'))
@@ -728,6 +806,7 @@ def main():
         fenster_pruefen(browser, basis, bilder)
         anmeldeseite(browser, basis, bilder)
         konfig_anmeldung(browser, basis, bilder)
+        versionswechsel(browser)
         browser.close()
     print(f'Klicktest: {ok} bestanden, {len(fehler)} fehlgeschlagen')
     sys.exit(1 if fehler else 0)

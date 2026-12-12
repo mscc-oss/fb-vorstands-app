@@ -522,7 +522,7 @@ export function protokollFenster(app, { sitzung: start, daten, personen = [], fo
     if (aus?.dokFehler) {
       await nachAenderung(app);
       dokFehlerMelden(app, aus.dokFehler, 'Protokoll gespeichert, das Protokoll-Dokument aber nicht');
-    } else await nachAenderung(app, app.cfg?.protokollDoc ? 'Protokoll gespeichert und ins Protokoll-Dokument übernommen' : 'Protokoll gespeichert');
+    } else await nachAenderung(app, app.cfg?.protokollDoc ? 'Protokoll gespeichert und ins Protokoll-Dokument übernommen' : 'Protokoll gespeichert', { daten: aus?.daten });
     return undefined;
   };
 

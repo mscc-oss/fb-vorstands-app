@@ -107,9 +107,13 @@ export function dateiartPruefen(meta) {
 }
 
 async function readDrive(id) {
+  // Angaben und Inhalt gleichzeitig anfragen – ein Weg übers Netz statt zwei bei jedem Start (V18). Verwendet wird der
+  // Inhalt erst nach der Prüfung der Angaben; deren Meldung geht einem Fehler beim Inhalt vor (etwa bei einem Google-Dokument).
+  const inhalt = drive.downloadText(id);
+  inhalt.catch(() => {});
   const meta = await drive.getFile(id, 'id,name,mimeType,size,modifiedTime,owners(emailAddress),driveId,trashed');
   dateiartPruefen(meta);
-  const text = await drive.downloadText(id);
+  const text = await inhalt;
   return { text, meta, owner: meta.driveId ? '' : String(meta.owners?.[0]?.emailAddress || '') };
 }
 

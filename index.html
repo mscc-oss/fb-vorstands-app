@@ -27,9 +27,26 @@
 <body>
   <div id="app">
     <div class="center-load" style="min-height:100vh;align-items:center">
-      <img src="assets/wappen-klein.webp" alt="" width="120" style="opacity:.9">
+      <img src="assets/wappen-klein.webp" alt="" width="120" fetchpriority="high" style="opacity:.9">
     </div>
   </div>
+  <!-- Startmodule vorab laden (tools/update_sw.py) -->
+  <link rel="modulepreload" href="js/app.js">
+  <link rel="modulepreload" href="js/config.js">
+  <link rel="modulepreload" href="js/auth.js">
+  <link rel="modulepreload" href="js/ui.js">
+  <link rel="modulepreload" href="js/router.js">
+  <link rel="modulepreload" href="js/lib/store.js">
+  <link rel="modulepreload" href="js/lib/text.js">
+  <link rel="modulepreload" href="js/lib/konfiguration.js">
+  <link rel="modulepreload" href="js/lib/darstellung.js">
+  <link rel="modulepreload" href="js/vorstand/waechter.js">
+  <link rel="modulepreload" href="js/html.js">
+  <link rel="modulepreload" href="js/icons.js">
+  <link rel="modulepreload" href="js/google/drive.js">
+  <link rel="modulepreload" href="js/vorstand/schema.js">
+  <link rel="modulepreload" href="js/google/client.js">
+  <!-- /Startmodule -->
   <noscript>
     <p style="padding:24px;font-family:sans-serif">Diese App benötigt JavaScript. Bitte aktiviere JavaScript in deinem Browser.</p>
   </noscript>

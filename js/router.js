@@ -76,7 +76,7 @@ export function startRouter(theApp) {
       history.back();
     }
   });
-  render();
+  return render(); // erste Anzeige (für den Service Worker in js/app.js)
 }
 
 async function render({ keepScroll = false } = {}) {

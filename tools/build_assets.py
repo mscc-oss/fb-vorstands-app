@@ -100,10 +100,10 @@ def skyline(a):
     rgba[..., 3] = (alpha * 255).astype(np.uint8)
     img = Image.fromarray(rgba, "RGBA")
     img = img.crop(img.getbbox())
-    img.save(OUT / "skyline.png", optimize=True)
+    img.save(OUT / "skyline.webp", "WEBP", lossless=True, method=6)  # verlustfrei, kleiner als PNG
     # kleinere Variante für Mobilgeräte
     small = img.resize((img.width // 2, img.height // 2), Image.LANCZOS)
-    small.save(OUT / "skyline-1000.png", optimize=True)
+    small.save(OUT / "skyline-1000.webp", "WEBP", lossless=True, method=6)
     print("skyline", img.size)
     return img
 

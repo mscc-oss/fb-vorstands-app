@@ -118,12 +118,14 @@ export class VorstandBackend {
   }
 
   liste(blatt, opts) { return this.tabelle.liste(blatt, opts); }
-  anlegen(blatt, daten) { return this.tabelle.anlegen(blatt, daten); }
+  /** `opts`: { id, verlauf } – vorab vergebene Kennung, Sammelliste für den Verlauf (V18) */
+  anlegen(blatt, daten, opts) { return this.tabelle.anlegen(blatt, daten, opts); }
+  /** `stand`: { stand, zeile, verlauf } */
   aendern(blatt, id, felder, stand) { return this.tabelle.aendern(blatt, id, felder, stand); }
   archivieren(blatt, id, stand) { return this.tabelle.archivieren(blatt, id, stand); }
   /** Mehreres auf einmal (V15): je Blatt eine Anfrage; ändern auch über Blätter hinweg, Konflikte vorab */
-  anlegenMehrere(blatt, liste) { return this.tabelle.anlegenMehrere(blatt, liste); }
-  aendernMehrere(liste) { return this.tabelle.aendernMehrere(liste); }
+  anlegenMehrere(blatt, liste, opts) { return this.tabelle.anlegenMehrere(blatt, liste, opts); }
+  aendernMehrere(liste, opts) { return this.tabelle.aendernMehrere(liste, opts); }
 
   /**
    * Bisherige Zimmerliste lesen – nur lesen, für die einmalige Übernahme (V12). Ohne Blattangabe sucht die App das
@@ -228,44 +230,80 @@ export class VorstandBackend {
 
   /* ---------------------------------------------------------------- Sitzungen (Tabelle + Kalender) */
 
-  /** Neue Sitzung: Termin im Vorstandskalender, dann die Zeile; scheitert die Zeile, verschwindet der Termin wieder */
-  async sitzungAnlegen(d) {
-    const t = await this.terminAnlegen({ titel: d.titel, beginn: d.beginn, ort: d.ort, beschreibung: 'Tagesordnung und Protokoll in der Vorstands-App' });
+  /**
+   * Neue Sitzung: Termin im Vorstandskalender, dann die Zeile; scheitert die Zeile, verschwindet der Termin wieder. Die
+   * Kennung steht vorab fest – so trägt der Termin von Anfang an den Weg zur Sitzung (V18). `verlauf`: Sammelliste der
+   * Tabellen-Schicht.
+   */
+  async sitzungAnlegen(d, { verlauf = null } = {}) {
+    const id = this.tabelle.id();
+    const t = await this.sitzungsTermin(d, id);
     try {
-      return await this.anlegen('Sitzungen', { ...d, kalenderId: t.id, status: d.status || 'geplant' });
+      return await this.anlegen('Sitzungen', this.sitzungsZeile(d, t), { id, verlauf });
     } catch (e) {
       await this.terminLoeschen(t.id).catch(() => {});
       throw e;
     }
   }
 
+  /** Termin einer neuen Sitzung, deren Kennung schon feststeht: mit Tagesordnung und dem Weg zur Sitzung (V18) */
+  sitzungsTermin(d, id, punkte = []) {
+    return this.terminAnlegen({ titel: d.titel, beginn: d.beginn, ort: d.ort, beschreibung: sitzungsBeschreibung({ id }, punkte, { appUrl: this.appUrl }) });
+  }
+
+  sitzungsZeile(d, termin) {
+    return { ...d, kalenderId: termin?.id || '', status: d.status || 'geplant' };
+  }
+
   /**
-   * Neue Sitzung samt Tagesordnung aus einem Fenster (V15): Termin und Zeile wie oben, dann alle Punkte mit einer
-   * Anfrage. Scheitern die Punkte, wird die Sitzung samt Termin wieder entfernt – ein zweiter Versuch legt nichts doppelt an.
+   * Neue Sitzung samt Tagesordnung aus einem Fenster (V15): erst alles prüfen, dann der Termin (gleich mit Tagesordnung),
+   * dann Zeile und Punkte gleichzeitig – verschiedene Blätter, die Kennung der Sitzung steht vorab fest (V18). Scheitert
+   * eins davon, verschwindet das andere samt Termin wieder – ein zweiter Versuch legt nichts doppelt an. Der Verlauf geht
+   * am Ende mit einer Anfrage hinaus, gleichzeitig mit dem Weg zum Abschnitt im Termin.
    */
   async sitzungMitTagesordnung(felder, tops = []) {
-    const sitzung = await this.sitzungAnlegen(felder);
-    let liste;
-    try {
-      liste = await this.anlegenMehrere('Tagesordnung',
-        tops.map((t, i) => ({ ...t, sitzungId: sitzung.id, nr: String(i + 1), eingereichtVon: t.eingereichtVon || this.user.email })));
-    } catch (e) {
-      await this.sitzungArchivieren(sitzung).catch(() => {});
-      throw e;
-    }
-    // Abschnitt im Protokoll-Dokument (V16): scheitert er, bleibt die Sitzung – die App bietet das Anlegen später an
-    let s = sitzung;
-    let dokFehler = null;
-    if (this.cfg.protokollDoc) {
-      try {
-        s = await this.dokReihe(() => this.abschnittAnlegen(sitzung, liste));
-      } catch (e) {
-        dokFehler = e;
-        console.warn('Abschnitt im Protokoll-Dokument nicht angelegt', e);
+    let termin = null;
+    const aus = await this.tabelle.mitVerlauf(async (verlauf) => {
+      const id = this.tabelle.id();
+      const punkte = tops.map((t, i) => ({ ...t, sitzungId: id, nr: String(i + 1), eingereichtVon: t.eingereichtVon || this.user.email }));
+      this.tabelle.pruefen('Sitzungen', [this.sitzungsZeile(felder, { id: 'pruefen' })]);
+      this.tabelle.pruefen('Tagesordnung', punkte);
+      const t = await this.sitzungsTermin(felder, id, punkte);
+      const [zeile, neu] = await Promise.allSettled([
+        this.anlegen('Sitzungen', this.sitzungsZeile(felder, t), { id, verlauf }),
+        punkte.length ? this.anlegenMehrere('Tagesordnung', punkte, { verlauf }) : Promise.resolve([]),
+      ]);
+      if (zeile.status === 'rejected' || neu.status === 'rejected') {
+        if (neu.status === 'fulfilled' && neu.value.length) {
+          await this.aendernMehrere(neu.value.map((x) => ({ blatt: 'Tagesordnung', id: x.id, stand: x.geaendert, zeile: x._zeile, archivieren: true })), { verlauf })
+            .catch((e) => console.warn('Punkte der gescheiterten Sitzung nicht archiviert', e));
+        }
+        if (zeile.status === 'fulfilled') {
+          await this.archivieren('Sitzungen', id, { stand: zeile.value.geaendert, zeile: zeile.value._zeile, verlauf })
+            .catch((e) => console.warn('Gescheiterte Sitzung nicht archiviert', e));
+        }
+        await this.terminLoeschen(t.id).catch(() => {});
+        throw zeile.status === 'rejected' ? zeile.reason : neu.reason;
       }
-    }
-    await this.terminBeschreibung(s, liste).catch((e) => console.warn('Tagesordnung nicht in den Termin übernommen', e));
-    return { sitzung: s, tops: liste, dokFehler };
+      const sitzung = zeile.value;
+      const liste = neu.value;
+      // Abschnitt im Protokoll-Dokument (V16): scheitert er, bleibt die Sitzung – die App bietet das Anlegen später an
+      let s = sitzung;
+      let dokFehler = null;
+      if (this.cfg.protokollDoc) {
+        try {
+          s = await this.dokReihe(() => this.abschnittAnlegen(sitzung, liste, { verlauf }));
+        } catch (e) {
+          dokFehler = e;
+          console.warn('Abschnitt im Protokoll-Dokument nicht angelegt', e);
+        }
+      }
+      // Die Tagesordnung steht schon im Termin; jetzt kommt der Weg zum Abschnitt dazu
+      if (s.protokollId) termin = this.terminBeschreibung(s, liste).catch((e) => console.warn('Weg zum Abschnitt nicht in den Termin übernommen', e));
+      return { sitzung: s, tops: liste, dokFehler };
+    });
+    await termin;
+    return aus;
   }
 
   /**
@@ -278,28 +316,47 @@ export class VorstandBackend {
    */
   async protokollSpeichern(sitzung, plan, { nachSchritt = () => {}, personen = [] } = {}) {
     const aus = { geaendert: [], tops: [], beschluesse: [], aufgaben: [] };
-    if (plan.aendern?.length) {
-      aus.geaendert = await this.aendernMehrere(plan.aendern);
-      nachSchritt('geaendert', aus.geaendert);
+    // Der Verlauf sammelt sich und geht am Ende mit einer Anfrage hinaus (V18) – scheitert unterwegs etwas, für alles
+    // bis dahin Geschriebene
+    await this.tabelle.kopfPruefen('Verlauf');
+    const verlauf = [];
+    try {
+      if (plan.aendern?.length) {
+        aus.geaendert = await this.aendernMehrere(plan.aendern, { verlauf });
+        nachSchritt('geaendert', aus.geaendert);
+      }
+      const neueIds = new Map();
+      if (plan.neueTops?.length) {
+        aus.tops = await this.anlegenMehrere('Tagesordnung', plan.neueTops.map(({ schluessel, ...t }) =>
+          ({ ...t, sitzungId: sitzung.id, eingereichtVon: t.eingereichtVon || this.user.email })), { verlauf });
+        plan.neueTops.forEach((t, i) => neueIds.set(t.schluessel, aus.tops[i].id));
+        nachSchritt('tops', aus.tops);
+      }
+      const topId = (top) => neueIds.get(top) || top || '';
+      // Beschlüsse und Aufgaben gleichzeitig – verschiedene Blätter, beide brauchen nur die Kennungen der Punkte
+      const schritte = [];
+      if (plan.neueBeschluesse?.length) {
+        schritte.push(['beschluesse', this.anlegenMehrere('Beschluesse', plan.neueBeschluesse.map(({ top, ...b }) =>
+          ({ ...b, sitzungId: sitzung.id, topId: topId(top) })), { verlauf })]);
+      }
+      if (plan.neueAufgaben?.length) {
+        schritte.push(['aufgaben', this.anlegenMehrere('Aufgaben', plan.neueAufgaben.map(({ top, ...a }) =>
+          ({ status: 'offen', prioritaet: 'normal', bereich: 'Allgemein', ...a, sitzungId: sitzung.id, topId: topId(top) })), { verlauf })]);
+      }
+      const fertig = await Promise.allSettled(schritte.map(([, p]) => p));
+      fertig.forEach((r, i) => {
+        if (r.status !== 'fulfilled') return;
+        aus[schritte[i][0]] = r.value;
+        nachSchritt(schritte[i][0], r.value);
+      });
+      const fehler = fertig.find((r) => r.status === 'rejected');
+      if (fehler) throw fehler.reason;
+    } catch (e) {
+      await this.tabelle.verlaufNachtragen(verlauf);
+      throw e;
     }
-    const neueIds = new Map();
-    if (plan.neueTops?.length) {
-      aus.tops = await this.anlegenMehrere('Tagesordnung', plan.neueTops.map(({ schluessel, ...t }) =>
-        ({ ...t, sitzungId: sitzung.id, eingereichtVon: t.eingereichtVon || this.user.email })));
-      plan.neueTops.forEach((t, i) => neueIds.set(t.schluessel, aus.tops[i].id));
-      nachSchritt('tops', aus.tops);
-    }
-    const topId = (top) => neueIds.get(top) || top || '';
-    if (plan.neueBeschluesse?.length) {
-      aus.beschluesse = await this.anlegenMehrere('Beschluesse', plan.neueBeschluesse.map(({ top, ...b }) =>
-        ({ ...b, sitzungId: sitzung.id, topId: topId(top) })));
-      nachSchritt('beschluesse', aus.beschluesse);
-    }
-    if (plan.neueAufgaben?.length) {
-      aus.aufgaben = await this.anlegenMehrere('Aufgaben', plan.neueAufgaben.map(({ top, ...a }) =>
-        ({ status: 'offen', prioritaet: 'normal', bereich: 'Allgemein', ...a, sitzungId: sitzung.id, topId: topId(top) })));
-      nachSchritt('aufgaben', aus.aufgaben);
-    }
+    // Verlauf schreiben, während die App den frischen Stand für Dokument und Termin liest
+    const verlaufFertig = this.tabelle.verlaufNachtragen(verlauf);
     // Protokoll-Dokument (V16): Anwesend, Ergebnisse, Beschlüsse und Aufgaben in den Abschnitt der Sitzung –
     // mit dem frischen Stand aller Blätter; scheitert das, ist in der App trotzdem alles gespeichert
     // Kamen Punkte dazu oder wurden welche umbenannt, zeigt auch der Kalendertermin die neue Tagesordnung
@@ -307,11 +364,21 @@ export class VorstandBackend {
     if (this.cfg.protokollDoc || tagesordnungNeu) {
       try {
         await this.dokReihe(async () => {
+          const dok = this.dokumentVorab(); // gleichzeitig mit dem frischen Stand der Blätter
           const d = await this.daten();
           const s = d.Sitzungen.find((x) => x.id === sitzung.id) || sitzung;
-          if (tagesordnungNeu) await this.terminBeschreibung(s, d.Tagesordnung).catch((e) => console.warn('Tagesordnung nicht in den Termin übernommen', e));
-          if (this.cfg.protokollDoc) {
-            await this.protokollAbschnittAktualisieren(s, { tagesordnung: d.Tagesordnung, beschluesse: d.Beschluesse, aufgaben: d.Aufgaben, personen });
+          // Termin und Dokument gleichzeitig – verschiedene Dienste
+          const termin = tagesordnungNeu
+            ? this.terminBeschreibung(s, d.Tagesordnung).catch((e) => console.warn('Tagesordnung nicht in den Termin übernommen', e)) : null;
+          try {
+            let s2 = s;
+            if (this.cfg.protokollDoc) {
+              s2 = await this.protokollAbschnittAktualisieren(s, { tagesordnung: d.Tagesordnung, beschluesse: d.Beschluesse, aufgaben: d.Aufgaben, personen }, { dok });
+            }
+            // Den frischen Stand bekommt die Seite gleich mit (V18) – mit der Sitzung, falls das Dokument sie geändert hat
+            aus.daten = { ...d, Sitzungen: d.Sitzungen.map((x) => (x.id === s2?.id ? { ...x, ...s2 } : x)) };
+          } finally {
+            await termin;
           }
         });
       } catch (e) {
@@ -319,6 +386,7 @@ export class VorstandBackend {
         console.warn('Protokoll-Dokument oder Termin nicht nachgezogen', e);
       }
     }
+    await verlaufFertig;
     return aus;
   }
 
@@ -336,6 +404,14 @@ export class VorstandBackend {
       this.dokOhneAuswahl = true;
       return this.anfrage('GET', url);
     }
+  }
+
+  /** Das Dokument schon anfragen, während anderes läuft (V18); null ohne Protokoll-Dokument. Fehler zählen erst beim Warten. */
+  dokumentVorab() {
+    if (!this.cfg.protokollDoc) return null;
+    const p = this.dokument();
+    p.catch(() => {});
+    return p;
   }
 
   /** Liegt der Abschnitt der Sitzung in einem früheren Protokoll-Dokument? Dann bleibt er dort, wie er ist. */
@@ -365,12 +441,18 @@ export class VorstandBackend {
   tagesordnungNachziehen(sitzungId) {
     if (!sitzungId) return Promise.resolve(null);
     return this.dokReihe(async () => {
+      const dok = this.dokumentVorab(); // gleichzeitig mit dem frischen Stand der Blätter
       const d = await this.daten();
       const s = d.Sitzungen.find((x) => x.id === sitzungId);
       if (!s) return null;
-      await this.terminBeschreibung(s, d.Tagesordnung).catch((e) => console.warn('Tagesordnung nicht in den Termin übernommen', e));
-      if (!this.cfg.protokollDoc || !s.protokollId) return s;
-      return this.protokollAbschnittAktualisieren(s, { tagesordnung: d.Tagesordnung }, { teile: ['tagesordnung'], anlegen: false });
+      // Termin und Dokument gleichzeitig – verschiedene Dienste
+      const termin = this.terminBeschreibung(s, d.Tagesordnung).catch((e) => console.warn('Tagesordnung nicht in den Termin übernommen', e));
+      try {
+        if (!this.cfg.protokollDoc || !s.protokollId) return s;
+        return await this.protokollAbschnittAktualisieren(s, { tagesordnung: d.Tagesordnung }, { teile: ['tagesordnung'], anlegen: false, dok });
+      } finally {
+        await termin;
+      }
     });
   }
 
@@ -412,7 +494,7 @@ export class VorstandBackend {
     });
   }
 
-  async abschnittAnlegen(sitzung, tops = []) {
+  async abschnittAnlegen(sitzung, tops = [], { verlauf = null } = {}) {
     if (!this.cfg.protokollDoc || this.anderesDokument(sitzung)) return sitzung;
     let vorher = null;
     let rev = '';
@@ -441,7 +523,7 @@ export class VorstandBackend {
     const hid = kopfStart === null ? '' : ueberschriftBei(dok, kopfStart);
     const protokollId = `${this.cfg.protokollDoc}${hid ? `#heading=${hid}` : ''}`;
     if (sitzung.protokollId === protokollId) return sitzung;
-    return this.aendern('Sitzungen', sitzung.id, { protokollId }, { stand: sitzung.geaendert, zeile: sitzung._zeile });
+    return this.aendern('Sitzungen', sitzung.id, { protokollId }, { stand: sitzung.geaendert, zeile: sitzung._zeile, verlauf });
   }
 
   /**
@@ -449,10 +531,10 @@ export class VorstandBackend {
    * Die Notizen dazwischen schreiben Menschen; die bleiben unberührt. Fehlt der Abschnitt, legt die App ihn an (`anlegen`).
    */
   async protokollAbschnittAktualisieren(sitzung, { tagesordnung = [], beschluesse = [], aufgaben = [], personen = [] } = {},
-    { teile = TEILE, anlegen = true } = {}) {
+    { teile = TEILE, anlegen = true, dok: vorab = null } = {}) {
     if (!this.cfg.protokollDoc || this.anderesDokument(sitzung)) return sitzung;
     let s = sitzung;
-    let dok = await this.dokument();
+    let dok = await (vorab || this.dokument()); // `dok`: schon angefragt (dokumentVorab)
     if (!Object.keys(bereicheVon(dok, s.id)).length) {
       if (!anlegen) return s;
       s = await this.abschnittAnlegen(s, topsVon(tagesordnung, s.id));
@@ -519,8 +601,8 @@ export class VorstandBackend {
     return neu;
   }
 
-  async sitzungArchivieren(s) {
-    await this.archivieren('Sitzungen', s.id, { stand: s.geaendert, zeile: s._zeile });
+  async sitzungArchivieren(s, { verlauf = null } = {}) {
+    await this.archivieren('Sitzungen', s.id, { stand: s.geaendert, zeile: s._zeile, verlauf });
     if (s.kalenderId) await this.terminLoeschen(s.kalenderId).catch((e) => console.warn('Termin der Sitzung nicht gelöscht', e));
   }
 
@@ -567,11 +649,19 @@ export class VorstandBackend {
   async mitglieder() {
     const id = this.cfg.adressverzeichnis;
     if (!id) return null;
-    const meta = await this.anfrage('GET', `${SHEETS}/${enc(id)}${query({ fields: 'sheets.properties.title' })}`);
-    const blatt = adressBlatt(meta, this.cfg.adressenBlatt);
-    const r = await this.anfrage('GET', `${SHEETS}/${enc(id)}/values/${enc(`'${blatt.replace(/'/g, "''")}'!A1:AZ`)}${query({
+    const lesen = (blatt) => this.anfrage('GET', `${SHEETS}/${enc(id)}/values/${enc(`'${blatt.replace(/'/g, "''")}'!A1:AZ`)}${query({
       valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'FORMATTED_STRING',
     })}`);
+    // Das Blatt heißt meist wie eingetragen oder „Adressen“: gleich lesen. Nur wenn es das nicht gibt, die Blätter
+    // nachschlagen – dann mit der genauen Meldung, welche es gibt (V18).
+    let r;
+    try {
+      r = await lesen(String(this.cfg.adressenBlatt || '').trim() || 'Adressen');
+    } catch (e) {
+      if (e?.status !== 400 || !/parse range/i.test(String(e.message))) throw e;
+      const meta = await this.anfrage('GET', `${SHEETS}/${enc(id)}${query({ fields: 'sheets.properties.title' })}`);
+      r = await lesen(adressBlatt(meta, this.cfg.adressenBlatt));
+    }
     return adressenAusZeilen(r.values || []);
   }
 

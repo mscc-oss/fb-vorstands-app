@@ -794,7 +794,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .login .lead { margin: 0; color: var(--ink-2); max-width: 23.75rem; }
 .login .secondary { display: flex; flex-direction: column; gap: .375rem; align-items: center; font-size: .875rem; }
 .login-skyline { width: 100%; }
-.login-skyline .sky { height: clamp(4.375rem, 16vw, 8.75rem); background: url(../assets/skyline.png) center bottom / auto 100% no-repeat; }
+.login-skyline .sky { height: clamp(4.375rem, 16vw, 8.75rem); background: url(../assets/skyline.webp) center bottom / auto 100% no-repeat; }
 .login-skyline .ground { background: #000; color: #8a8a8a; font-size: .75rem; padding: .75rem calc(1rem + var(--safe-r)) calc(.75rem + var(--safe-b)) calc(1rem + var(--safe-l)); }
 .login .notice { text-align: left; }
 body.login-open .topbar, body.login-open .footer, body.login-open .tabbar, body.login-open .demo-bar { display: none; }
@@ -804,11 +804,11 @@ body.login-open .view { animation: none; }
 /* ---------- Fußbereich mit Skyline ---------- */
 .footer { margin-top: 3.5rem; padding-bottom: calc(var(--tabbar-h) + var(--safe-b)); }
 .footer-motto { text-align: center; font-family: var(--fraktur); font-size: 1.375rem; color: var(--ink-2); margin: 0 0 .375rem; }
-.footer-skyline { height: 4.125rem; background: url(../assets/skyline-1000.png) center bottom / auto 100% no-repeat; }
+.footer-skyline { height: 4.125rem; background: url(../assets/skyline-1000.webp) center bottom / auto 100% no-repeat; }
 .footer-ground { background: #000; color: #8d8d8d; font-size: .75rem; padding: .75rem var(--pad-r) .875rem var(--pad-l); text-align: center; }
 .footer-ground a { color: #bdbdbd; }
 @media (min-width: 900px) {
-  .footer-skyline { height: 5.75rem; background-image: url(../assets/skyline.png); }
+  .footer-skyline { height: 5.75rem; background-image: url(../assets/skyline.webp); }
   .footer-ground { padding: 1.125rem var(--pad-r) 1.375rem var(--pad-l); }
 }
 

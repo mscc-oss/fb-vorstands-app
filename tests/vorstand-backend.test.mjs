@@ -2,11 +2,12 @@
 // Datenzugriff (js/backend/backend.js) mit den Demo-Daten im Nachbau der Google-Schnittstellen – derselbe Code wie
 // mit Google, jede Anfrage durch den Wächter. Dazu die Prüfung der privaten Konfiguration.
 import { erzeugeDemo } from '../js/backend/demo.js';
-import { terminNachGoogle } from '../js/backend/backend.js';
+import { terminNachGoogle, VorstandBackend } from '../js/backend/backend.js';
 import { validatePrivateConfig, privateConfigTesten, dateiartPruefen } from '../js/lib/konfiguration.js';
 import { isoDate } from '../js/lib/dates.js';
 import { merge } from '../js/config.js';
 import { zimmerAusTabelle } from '../js/vorstand/zimmer.js';
+import { spaltenVon } from '../js/vorstand/schema.js';
 
 let ok = 0;
 let fehler = 0;
@@ -292,6 +293,119 @@ const ausAltemBlatt = await backend.zimmerQuelle(cfg.vorstandDaten);
 gleich('altes eigenes Blatt in „Vorstand-Daten“ mit Spalte „Zimmer“ geht', [ausAltemBlatt.blatt, ausAltemBlatt.werte.length], ['Vermietungen', 2]);
 delete nachbau.daten.tabellen[cfg.vorstandDaten].Vermietungen;
 gleich('Wächter: bei der Übernahme nichts blockiert', nachbau.blockiert.length, blockiertVorUebernahme);
+
+// ---- Weniger Wege übers Netz (V18): gebündelter Verlauf, Gleichzeitiges, Termin gleich vollständig
+{
+  // Eigenes Backend auf denselben Nachbau: jede Anfrage dauert kurz, damit sich Gleichzeitiges zeigt; `stoerung` lässt
+  // ausgewählte Anfragen scheitern
+  let laufend = 0;
+  let hoechstens = 0;
+  let stoerung = null;
+  const log = [];
+  const anfrage = async (method, url, body) => {
+    log.push({ method, url: decodeURIComponent(url) });
+    laufend++;
+    hoechstens = Math.max(hoechstens, laufend);
+    try {
+      await new Promise((r) => { setTimeout(r, 5); });
+      if (stoerung?.(method, decodeURIComponent(url))) throw Object.assign(new Error('Keine Verbindung zum Server'), { status: 0 });
+      return await nachbau.anfrage(method, url, body);
+    } finally { laufend--; }
+  };
+  const mit = (extra = {}) => new VorstandBackend({ anfrage, cfg: { ...cfg, ...extra }, user: backend.user, modus: 'demo', appUrl: 'https://app.beispiel.de/' });
+  const zaehle = async (fn) => {
+    log.length = 0; hoechstens = 0;
+    const r = await fn();
+    return { r, n: log.length, verlauf: log.filter((a) => a.method === 'POST' && a.url.includes("'Verlauf'!A1:append")).length, hoechstens, log: [...log] };
+  };
+  const leise = async (fn) => { const w = console.warn; console.warn = () => {}; try { return await fn(); } finally { console.warn = w; } };
+  const verlaufZeilen = () => nachbau.daten.tabellen[cfg.vorstandDaten].Verlauf.length;
+
+  // Neue Sitzung ohne Protokoll-Dokument: Termin gleich mit Tagesordnung und Weg zur Sitzung, kein Nachtragen
+  const ohneDok = mit({ protokollDoc: '' });
+  await ohneDok.daten(); // wie in der App: Laden prüft die Kopfzeilen, auch die des Verlaufs
+  const z1 = await zaehle(() => ohneDok.sitzungMitTagesordnung({ titel: 'Schnellsitzung', art: 'Vorstand', beginn: '2027-04-01T19:30', ort: 'Haus' },
+    [{ titel: 'Begrüßung' }, { titel: 'Kasse', dauerMin: '15' }]));
+  const ev1 = kalender().find((e) => e.id === z1.r.sitzung.kalenderId);
+  pruefe('neue Sitzung: Termin trägt gleich die Tagesordnung', /Tagesordnung:\n1\. Begrüßung\n2\. Kasse \(15 Min\.\)/.test(ev1?.description || ''), ev1?.description);
+  pruefe('… und den Weg zur Sitzung', (ev1?.description || '').includes(`https://app.beispiel.de/#/sitzung/${z1.r.sitzung.id}`));
+  pruefe('… ohne den Termin nachträglich zu ändern', !z1.log.some((a) => a.method === 'PATCH'));
+  gleich('… Verlauf mit einer Anfrage (Sitzung und zwei Punkte)', z1.verlauf, 1);
+  pruefe('… Sitzung und Punkte gleichzeitig', z1.hoechstens >= 2);
+  gleich('… vier Anfragen statt sechs', z1.n, 4);
+
+  // Mit Protokoll-Dokument: der Weg zum Abschnitt kommt dazu, Verlauf trotzdem nur einmal
+  const mitDok = mit();
+  await mitDok.daten();
+  const z2 = await zaehle(() => mitDok.sitzungMitTagesordnung({ titel: 'Doksitzung', art: 'Vorstand', beginn: '2027-04-02T19:30', ort: 'Haus' }, [{ titel: 'Punkt' }]));
+  gleich('mit Protokoll-Dokument: Verlauf mit einer Anfrage (auch für den Link zum Abschnitt)', z2.verlauf, 1);
+  pruefe('… Termin bekommt den Weg zum Abschnitt', (kalender().find((e) => e.id === z2.r.sitzung.kalenderId)?.description || '').includes('Notizen im Protokoll-Dokument'));
+  const vz = nachbau.daten.tabellen[cfg.vorstandDaten].Verlauf;
+  const [BLATT, AKTION] = ['blatt', 'aktion'].map((k) => spaltenVon('Verlauf').indexOf(k));
+  const eintraege = vz.slice(-3).map((z) => [z[BLATT], z[AKTION]]);
+  gleich('… Verlauf vollständig: Sitzung angelegt, Punkt angelegt, Link eingetragen', eintraege.map((e) => e.join(' ')).sort(),
+    ['Sitzungen angelegt', 'Sitzungen geändert', 'Tagesordnung angelegt']);
+
+  // Protokoll: ein Verlauf für alles, Beschlüsse und Aufgaben gleichzeitig
+  const frisch = await mitDok.daten();
+  const sd = frisch.Sitzungen.find((x) => x.id === z2.r.sitzung.id);
+  const tp = frisch.Tagesordnung.find((t) => t.sitzungId === sd.id);
+  const schritte2 = [];
+  const z3 = await zaehle(() => mitDok.protokollSpeichern(sd, {
+    aendern: [{ blatt: 'Tagesordnung', id: tp.id, felder: { ergebnis: 'erledigt' }, stand: tp.geaendert, zeile: tp._zeile }],
+    neueBeschluesse: [{ top: tp.id, text: 'Gleichzeitig beschlossen', angenommen: 'ja' }],
+    neueAufgaben: [{ top: tp.id, titel: 'Gleichzeitig erledigen', verantwortlich: 'carl.beispiel@beispiel.de' }],
+  }, { nachSchritt: (x) => schritte2.push(x) }));
+  gleich('Protokoll: Verlauf mit einer Anfrage', z3.verlauf, 1);
+  pruefe('… Beschlüsse und Aufgaben gleichzeitig', z3.hoechstens >= 2);
+  gleich('… jeder Schritt gemeldet', schritte2.sort(), ['aufgaben', 'beschluesse', 'geaendert']);
+  pruefe('… ins Dokument übernommen', !z3.r.dokFehler);
+
+  // Scheitern die Punkte unterwegs, verschwinden Sitzung und Termin wieder – im Verlauf steht beides
+  const termineVorher = kalender().length;
+  const verlaufVorher = verlaufZeilen();
+  stoerung = (m, u) => m === 'POST' && u.includes("'Tagesordnung'!A1:append");
+  let fehl = null;
+  await leise(() => ohneDok.sitzungMitTagesordnung({ titel: 'Funklochsitzung', art: 'Vorstand', beginn: '2027-04-03T19:30' }, [{ titel: 'x' }]).catch((e) => { fehl = e; }));
+  stoerung = null;
+  const nachFunkloch = await ohneDok.daten();
+  pruefe('Punkte gescheitert: Fehler gemeldet', fehl?.status === 0);
+  pruefe('… Sitzung wieder weg, Termin auch', !nachFunkloch.Sitzungen.some((x) => x.titel === 'Funklochsitzung') && kalender().length === termineVorher);
+  gleich('… Verlauf: angelegt und archiviert, mit einer Anfrage', verlaufZeilen() - verlaufVorher, 2);
+
+  // Scheitert die Sitzung, die Punkte aber nicht: Punkte archiviert, Termin weg
+  stoerung = (m, u) => m === 'POST' && u.includes("'Sitzungen'!A1:append");
+  fehl = null;
+  await leise(() => ohneDok.sitzungMitTagesordnung({ titel: 'Halbsitzung', art: 'Vorstand', beginn: '2027-04-04T19:30' }, [{ titel: 'Waise' }]).catch((e) => { fehl = e; }));
+  stoerung = null;
+  const nachHalb = await ohneDok.daten();
+  pruefe('Sitzung gescheitert: Fehler gemeldet, Termin weg', fehl?.status === 0 && kalender().length === termineVorher);
+  pruefe('… ihre Punkte archiviert', !nachHalb.Tagesordnung.some((t) => t.titel === 'Waise'));
+
+  // Ungültiges fällt vor dem ersten Schreiben auf: kein Termin, nichts zurückzunehmen
+  const z4 = await zaehle(() => ohneDok.sitzungMitTagesordnung({ titel: 'Ungültig', art: 'Vorstand', beginn: '2027-04-05T19:30' }, [{ titel: '' }]).catch((e) => e));
+  pruefe('ungültiger Punkt: abgelehnt, ohne eine einzige Anfrage', /titel/.test(z4.r?.message) && z4.n === 0);
+
+  // Scheitert nur der Verlauf am Ende, gilt das Speichern (sonst legte ein zweiter Versuch alles doppelt an)
+  stoerung = (m, u) => m === 'POST' && u.includes("'Verlauf'!A1:append");
+  const z5 = await leise(() => zaehle(() => ohneDok.sitzungMitTagesordnung({ titel: 'Ohne Verlauf', art: 'Vorstand', beginn: '2027-04-06T19:30' }, [])));
+  stoerung = null;
+  pruefe('nur der Verlauf scheitert: Sitzung trotzdem angelegt', !!z5.r?.sitzung?.id && (await ohneDok.daten()).Sitzungen.some((x) => x.id === z5.r.sitzung.id));
+
+  // Mitglieder: das Blatt gleich lesen; nur wenn es fehlt, die Blätter nachschlagen
+  const zm = await zaehle(() => mitDok.mitglieder());
+  pruefe('Mitglieder mit einer Anfrage', zm.n === 1 && zm.r.length > 40);
+  const tabellen = nachbau.daten.tabellen[cfg.adressverzeichnis];
+  tabellen.Liste = tabellen.Adressen;
+  delete tabellen.Adressen;
+  const zm2 = await zaehle(() => mitDok.mitglieder());
+  pruefe('ohne Blatt „Adressen“: nachschlagen, erstes Blatt', zm2.n === 3 && zm2.r.length > 40);
+  const falsch = await mit({ adressenBlatt: 'Mitglieder' }).mitglieder().catch((e) => e);
+  pruefe('eingetragenes Blatt fehlt: Meldung nennt die vorhandenen', /„Mitglieder“ gibt es im Adressverzeichnis nicht \(vorhanden: Liste\)/.test(falsch?.message), falsch?.message);
+  tabellen.Adressen = tabellen.Liste;
+  delete tabellen.Liste;
+  gleich('Wächter: nichts blockiert', nachbau.blockiert.length, blockiertVorUebernahme);
+}
 
 console.log(`Backend: ${ok} bestanden, ${fehler} fehlgeschlagen`);
 process.exit(fehler ? 1 : 0);
