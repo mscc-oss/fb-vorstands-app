@@ -7,7 +7,7 @@ Klicktest der Vorstands-App im Demo-Modus (Chrome über Playwright).
 Prüft auf Handy, Tablet und Computer: jede Seite lädt ohne Fehlermeldung und ohne Konsolenfehler, nichts steht
 seitlich über (auch bei Schriftgröße „Sehr groß“), und die wichtigsten Abläufe funktionieren – Aufgabe anlegen
 und abhaken, Sitzung anlegen (Tagesordnung auch im Kalendertermin), Ergebnis und Beschluss, Protokoll und Protokoll-Dokument,
-Beschlussbuch, Frist und Termin, Zimmer und Übernahme, Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein einziger darf blockiert werden).
+Beschlussbuch, Frist und Termin, Zimmer und Übernahme, alle Angaben zu einem Mitglied, Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein einziger darf blockiert werden).
 Dazu der Service Worker wie veröffentlicht (V18): erneutes Öffnen ohne Anfrage an den Server, offline, Wechsel auf eine neue Version.
 
 Benötigt: pip install playwright; Chrome oder `playwright install chromium`.
@@ -494,6 +494,42 @@ def ablaeufe(browser, basis, bilder):
     ctx.close()
 
 
+def mitglieder_pruefen(browser, basis, bilder):
+    """Mitglieder (V19): Suche über alle Felder, Antippen zeigt alle Angaben, Anschrift kopieren"""
+    ctx, page, meldungen = neue_seite(browser, basis, 'handy')
+    ctx.grant_permissions(['clipboard-read', 'clipboard-write'], origin=basis.rstrip('/'))
+    oeffnen(page, '#/mitglieder')
+    page.fill('[data-suche]', '01532082220')  # Mobilnummer ohne Leerzeichen
+    page.wait_for_timeout(200)
+    treffer = page.locator('[data-treffer] .person-open')
+    pruefe('Mitglieder: Suche findet auch die Mobilnummer ohne Leerzeichen', treffer.count() == 1, str(treffer.count()))
+    zeile = page.locator('[data-treffer] .person-row').first.inner_text()
+    pruefe('Mitglieder: Zeile nennt Kneipname, Status und Ort', 'v/o' in zeile and 'Alter Herr' in zeile, zeile)
+    treffer.first.click()
+    page.wait_for_selector('.modal .angaben', timeout=5000)
+    text = page.locator('.modal').inner_text()
+    for teil in ['v/o', 'Kontakt', 'Mobil', 'Telefon', 'E-Mail', 'Anschrift', 'Persönliches', 'Geburtstag', 'Jahre', 'Rezeption',
+                 'im Bund', 'Beruf / Studium', 'Weitere Angaben', 'Philistrierung', 'Schriftwart']:
+        pruefe(f'Mitglied: Fenster zeigt „{teil}“', teil.lower() in text.lower())  # Überschriften in Großbuchstaben
+    links = page.evaluate("() => [...document.querySelectorAll('.modal a')].map((a) => a.getAttribute('href'))")
+    pruefe('Mitglied: Anrufen, E-Mail und Karte als Links', any(h.startswith('tel:') for h in links) and any(h.startswith('mailto:') for h in links)
+           and any('maps' in h for h in links), str(links))
+    page.click('.modal [data-action=anschrift-kopieren]')
+    page.wait_for_timeout(300)
+    kopiert = page.evaluate('() => navigator.clipboard.readText()')
+    pruefe('Mitglied: Anschrift kopiert (Name, Straße, PLZ Ort)', len(kopiert.splitlines()) == 3 and kopiert.splitlines()[2][:5].isdigit(), repr(kopiert))
+    if bilder:
+        page.screenshot(path=str(bilder / 'handy-mitglied.png'))
+    page.keyboard.press('Escape')
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=5000)
+    page.locator('.grid-2 .person-open').first.click()
+    page.wait_for_selector('.modal .angaben', timeout=5000)
+    pruefe('Mitglied: auch aus Geburtstagen und Jubiläen zu öffnen', 'Geburtstag' in page.locator('.modal').inner_text())
+    page.keyboard.press('Escape')
+    pruefe('Mitglieder: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
+
+
 def fenster_ueberstand(page):
     return page.evaluate("""() => {
       const vw = document.documentElement.clientWidth;
@@ -546,6 +582,18 @@ def fenster_pruefen(browser, basis, bilder):
         page.wait_for_timeout(300)
         page.screenshot(path=str(bilder / 'klein-sehr-gross-aufgaben.png'))
     verwerfen(page)
+    oeffnen(page, '#/mitglieder')
+    page.fill('[data-suche]', 'Bemerkung')
+    page.fill('[data-suche]', 'Post bitte')  # Person mit „Weitere Angaben“
+    page.wait_for_timeout(200)
+    page.locator('[data-treffer] .person-open').first.click()
+    page.wait_for_selector('.modal .angaben')
+    u = fenster_ueberstand(page)
+    pruefe('375 px „Sehr groß“: Angaben zu einem Mitglied ohne Überstand', ok_fenster(u), str(u))
+    if bilder:
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(bilder / 'klein-sehr-gross-mitglied.png'))
+    page.keyboard.press('Escape')
     pruefe('Fenster bei 375 px: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
     ctx.close()
 
@@ -803,6 +851,7 @@ def main():
         seiten_pruefen(browser, basis, 'handy', 'sehr-gross', bilder)
         seiten_pruefen(browser, basis, 'tablet', 'sehr-gross', bilder)
         ablaeufe(browser, basis, bilder)
+        mitglieder_pruefen(browser, basis, bilder)
         fenster_pruefen(browser, basis, bilder)
         anmeldeseite(browser, basis, bilder)
         konfig_anmeldung(browser, basis, bilder)

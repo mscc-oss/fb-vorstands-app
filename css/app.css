@@ -1244,3 +1244,20 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
 .bb-eintrag + .bb-eintrag { border-top: 1px solid var(--line); }
 .bb-text { margin: 0; overflow-wrap: anywhere; }
 .bb-info { margin: 0; overflow-wrap: anywhere; }
+
+/* Mitglieder: Zeile antippen, alle Angaben im Fenster (V19) */
+.person-open { display: block; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.person-open:focus-visible { outline: 2px solid var(--green); outline-offset: .125rem; border-radius: .25rem; }
+.mitglied-kopf { display: flex; align-items: center; gap: .875rem; min-width: 0; margin-bottom: .875rem; }
+.mitglied-kopf p { margin: 0; color: var(--ink-3); font-size: .875rem; overflow-wrap: anywhere; }
+.mitglied-kopf .mitglied-vulgo { color: var(--ink); font-weight: 650; font-size: 1rem; }
+.mitglied-aktionen { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1.125rem; }
+.mitglied-gruppe { margin: 0 0 1.125rem; }
+.mitglied-gruppe h3 { margin: 0 0 .5rem; font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); }
+.angaben { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: .75rem 1.25rem; margin: 0; }
+.angaben > div { min-width: 0; }
+.angaben dt { font-size: .75rem; color: var(--ink-3); }
+.angaben dd { margin: .0625rem 0 0; overflow-wrap: anywhere; white-space: pre-line; }
+.angabe-zusatz { display: block; font-size: .8125rem; color: var(--ink-3); white-space: normal; }
+.mitglied-quelle { margin: .25rem 0 0; }
+

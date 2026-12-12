@@ -1,6 +1,7 @@
 // Adressverzeichnis lesen (nur lesen – gepflegt wird es vom Schriftwart in Google Tabellen)
 // Übernommen aus der Mitglieder-App (js/backend/common.js): freie Spaltennamen werden auf bekannte
-// Felder abgebildet, die Kopfzeile darf in einer der ersten zehn Zeilen stehen.
+// Felder abgebildet, die Kopfzeile darf in einer der ersten zehn Zeilen stehen. Alle übrigen Spalten kommen mit ihrer
+// Überschrift unter `weitere` mit (V19) – außer Bank- und Beitragsdaten, die die App nie übernimmt (V6).
 import { norm } from '../lib/text.js';
 import { parseFlexibleDate, isoDate } from '../lib/dates.js';
 
@@ -25,6 +26,15 @@ const FELDER = [
 ];
 
 const schluessel = (s) => norm(s).replace(/[^a-z0-9]/g, '');
+
+// Bank- und Beitragsdaten einzelner Personen gehören nicht in die App (V6) – solche Spalten fallen ganz weg
+const GESPERRT = /iban|bic|swift|bank|konto|blz|lastschrift|sepa|mandat|einzugserm|beitrag|zahlung|saldo|schulden|rueckstand|mahnung|kreditkarte/;
+
+/** Spalte mit Bank- oder Beitragsdaten? Die App liest sie nicht mit (V6, V19) */
+export const gesperrteSpalte = (kopf) => GESPERRT.test(schluessel(kopf));
+
+/** Zellwert als Text: Häkchen als „ja“/„nein“, Zahlen wie sie sind */
+const alsText = (v) => (v === true ? 'ja' : v === false ? 'nein' : String(v ?? '').trim());
 
 function kopfZuordnen(kopf) {
   const map = {};
@@ -63,11 +73,16 @@ function akadTitel(v) {
   return String(v || '').replace(/(^|\s)(herrn?|frau|hr\.|fr\.)(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim();
 }
 
-/** Zeilen des Adressverzeichnisses → Personen { id, name, vorname, nachname, status, ort, email, geburtstag, rezeption, … } */
+/**
+ * Zeilen des Adressverzeichnisses → Personen { id, name, vorname, nachname, status, ort, email, geburtstag, rezeption, …,
+ * weitere: [{ feld, wert }] } – `weitere` sind alle übrigen Spalten mit ihrer Überschrift, ohne Bank- und Beitragsdaten.
+ */
 export function adressenAusZeilen(zeilen) {
   const kz = kopfZeileFinden(zeilen);
   const kopf = (zeilen[kz] || []).map((h) => String(h ?? '').trim());
   const map = kopfZuordnen(kopf);
+  const bekannt = new Set(Object.values(map));
+  const uebrige = kopf.map((h, i) => i).filter((i) => kopf[i] && !bekannt.has(i) && !gesperrteSpalte(kopf[i]));
   const out = [];
   zeilen.slice(kz + 1).forEach((r, i) => {
     const get = (k) => (map[k] >= 0 ? String(r[map[k]] ?? '').trim() : '');
@@ -120,6 +135,7 @@ export function adressenAusZeilen(zeilen) {
       geburtstag: geb ? isoDate(geb) : '',
       rezeption: get('rezeption'),
       beruf: get('beruf'),
+      weitere: uebrige.map((j) => ({ feld: kopf[j], wert: alsText(r[j]) })).filter((x) => x.wert),
     });
   });
   return out;
