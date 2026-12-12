@@ -27,6 +27,7 @@ function umgebung(adresse = 'https://mscc-oss.github.io/fb-vorstands-app/sw.js')
     netz: (url) => `Inhalt von ${new URL(url).pathname}`,
     skipWaiting: 0,
     claim: 0,
+    fenster: 1, // offene Fenster der App (für „skipWaitingWennAllein“)
     speicher,
   };
   class Request {
@@ -64,7 +65,10 @@ function umgebung(adresse = 'https://mscc-oss.github.io/fb-vorstands-app/sw.js')
       location: basis,
       addEventListener: (typ, fn) => { handler[typ] = fn; },
       skipWaiting: () => { u.skipWaiting++; return Promise.resolve(); },
-      clients: { claim: async () => { u.claim++; } },
+      clients: {
+        claim: async () => { u.claim++; },
+        matchAll: async (opts) => { u.suche = opts; return Array.from({ length: u.fenster }, () => ({ type: 'window' })); },
+      },
     },
     caches: {
       open: async (name) => cacheVon(name),
@@ -124,6 +128,13 @@ function umgebung(adresse = 'https://mscc-oss.github.io/fb-vorstands-app/sw.js')
   pruefe('fremde Nachricht: nichts', u.skipWaiting === 0);
   await u.ereignis('message', { data: 'skipWaiting' });
   pruefe('„Neu laden“: übernimmt', u.skipWaiting === 1);
+  u.fenster = 2;
+  await u.ereignis('message', { data: 'skipWaitingWennAllein' });
+  pruefe('Start der App, aber noch ein Fenster mit der alten Version offen: übernimmt nicht', u.skipWaiting === 1);
+  pruefe('… zählt dabei auch Fenster, die er nicht steuert', u.suche?.type === 'window' && u.suche?.includeUncontrolled === true);
+  u.fenster = 1;
+  await u.ereignis('message', { data: 'skipWaitingWennAllein' });
+  pruefe('Start der App, einziges Fenster: übernimmt', u.skipWaiting === 2);
 }
 {
   const u = umgebung();

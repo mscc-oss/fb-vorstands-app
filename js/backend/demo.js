@@ -227,12 +227,16 @@ export function demoDaten(jetzt = new Date()) {
     const email = `${vor}.${nach}`.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
     // ohne zusätzliche Zufallszahlen, damit die übrigen Demo-Daten gleich bleiben
     const titel = !aktiv && rnd() < 0.25 ? 'Dr.' : '';
+    // Status, wie sie in echten Verzeichnissen stehen: eine Abkürzung („AH“), einer ohne Gruppe in der Konfiguration, ein
+    // Verstorbener (mit Geburtstag in einer Woche – die App gratuliert ihm nicht)
+    const geschrieben = { 29: 'AH', 33: 'Konkneipant', 38: 'verstorben' }[i] || status;
+    const geburtAngabe = i === 38 ? geb(77, 7) : geburt;
     // einige ohne E-Mail oder Anschrift – wie in jedem echten Verzeichnis (Filter „Ohne E-Mail“, „Ohne Anschrift“)
     const ohneMail = i % 13 === 5;
     const ohneAnschrift = i % 17 === 9;
-    adressen.push([nach, vor, titel, status === 'Fux' || status === 'Verkehrsgast' ? '' : KNEIPNAMEN[i % KNEIPNAMEN.length], status,
+    adressen.push([nach, vor, titel, status === 'Fux' || status === 'Verkehrsgast' ? '' : KNEIPNAMEN[i % KNEIPNAMEN.length], geschrieben,
       ohneAnschrift ? '' : `${['Am Markt', 'Lindenweg', 'Bergstraße', 'Gartenstraße', 'Schulstraße'][i % 5]} ${1 + (i * 3) % 40}`,
-      ohneAnschrift ? '' : plz, ohneAnschrift ? '' : ort, ohneMail ? '' : `${email}@example.org`, `0${150 + (i % 30)} ${1000000 + i * 7919}`, i % 3 ? `01${51 + (i % 9)} ${2000000 + i * 4111}` : '', geburt, rez,
+      ohneAnschrift ? '' : plz, ohneAnschrift ? '' : ort, ohneMail ? '' : `${email}@example.org`, `0${150 + (i % 30)} ${1000000 + i * 7919}`, i % 3 ? `01${51 + (i % 9)} ${2000000 + i * 4111}` : '', geburtAngabe, rez,
       aktiv ? `Student ${STUDIUM[i % STUDIUM.length]}` : BERUFE[i % BERUFE.length],
       ['Alter Herr', 'Ehrenmitglied'].includes(status) ? String(Number(rez) + 5) : '',
       i % 11 === 3 ? 'Post bitte nur per E-Mail' : '']);

@@ -367,7 +367,19 @@ function registerServiceWorker() {
     const melden = () => {
       if (neueVersionWartet()) toast('Neue Version der App verfügbar', { type: 'info', action: 'Neu laden', onAction: versionWechseln, timeout: 15000 });
     };
-    melden(); // schon bei einem früheren Besuch geladen
+    // Schon bei einem früheren Besuch geladen: beim Start gleich übernehmen, wenn sonst kein Fenster der App offen ist (noch
+    // ist nichts eingegeben); sonst – oder wenn die neue Version das nicht kennt – der Hinweis. Höchstens einmal je Minute,
+    // damit ein Fehler nie zu ständigem Neuladen führt.
+    if (neueVersionWartet()) {
+      let zuletzt = 0;
+      try { zuletzt = Number(sessionStorage.getItem('fbv.versionswechsel') || 0); } catch { /* ohne Speicher: einmal versuchen */ }
+      if (Date.now() - zuletzt > 60_000) {
+        try { sessionStorage.setItem('fbv.versionswechsel', String(Date.now())); } catch { /* egal */ }
+        wechselGewuenscht = true;
+        reg.waiting.postMessage('skipWaitingWennAllein');
+        setTimeout(() => { if (!neuGeladen) { wechselGewuenscht = false; melden(); } }, 2000);
+      } else melden();
+    }
     reg.addEventListener('updatefound', () => {
       const nw = reg.installing;
       nw?.addEventListener('statechange', () => { if (nw.state === 'installed') melden(); });

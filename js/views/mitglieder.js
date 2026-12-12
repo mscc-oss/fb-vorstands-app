@@ -121,10 +121,25 @@ export default async function mitglieder(ctx) {
     const r = mitgliederFiltern(personen, { ...filter, suche }, { statusGruppen });
     filter = r.filter;
     adresseSetzen();
-    setHtml(el.querySelector('[data-filter]'), html`
+    // Die Chip-Reihen behalten beim Neuzeichnen ihre Scrollposition, der gewählte Chip bleibt sichtbar
+    const filterBox = el.querySelector('[data-filter]');
+    const vorher = Object.fromEntries([...filterBox.querySelectorAll('.chips')].map((c) => [c.getAttribute('aria-label'), c.scrollLeft]));
+    setHtml(filterBox, html`
       <div class="chips chips-sm" role="group" aria-label="Gruppe">${r.gruppen.map((g) => chip('gruppe', g.id, g.id === filter.gruppe, g.label, g.anzahl))}</div>
       ${r.status.length ? html`<div class="chips chips-sm" role="group" aria-label="Status">${r.status.map((x) => chip('status', x.id, x.id === filter.status, x.label, x.anzahl))}</div>` : ''}
-      <div class="chips chips-sm" role="group" aria-label="Auswahl">${r.auswahl.map((a) => chip('auswahl', a.id, a.id === filter.auswahl, a.label, a.anzahl))}</div>`);
+      <div class="chips chips-sm" role="group" aria-label="Auswahl">${r.auswahl.map((a) => chip('auswahl', a.id, a.id === filter.auswahl, a.label, a.anzahl))}</div>
+      ${app.isAdmin() && r.unbekannt.length ? html`<p class="small muted mitglieder-hinweis">Diese Status gehören zu keiner Gruppe und stehen unter „Sonstige“:
+        ${r.unbekannt.map((w) => `„${w.label}“ (${w.anzahl})`).join(', ')}. Wer zu einer Gruppe gehört, kommt in <code>config_vorstand.json</code> unter
+        <code>statusGruppen</code> dazu – dann zählt er auch in den Kacheln oben.</p>` : ''}`);
+    for (const reihe of filterBox.querySelectorAll('.chips')) {
+      reihe.scrollLeft = vorher[reihe.getAttribute('aria-label')] || 0;
+      const gewaehlt = reihe.querySelector('[aria-pressed="true"]');
+      if (!gewaehlt) continue;
+      const a = reihe.getBoundingClientRect();
+      const b = gewaehlt.getBoundingClientRect();
+      if (b.left < a.left) reihe.scrollLeft -= a.left - b.left + 16;
+      else if (b.right > a.right) reihe.scrollLeft += b.right - a.right + 16;
+    }
     for (const k of el.querySelectorAll('[data-kpi-gruppe]')) k.setAttribute('aria-pressed', String(k.dataset.kpiGruppe === filter.gruppe && !filter.status));
     const gefiltert = !!(filter.gruppe || filter.status || filter.auswahl || suche.trim());
     const zuruecksetzen = gefiltert ? html` · <button type="button" class="link" data-action="zuruecksetzen">Filter zurücksetzen</button>` : '';
@@ -152,7 +167,8 @@ export default async function mitglieder(ctx) {
         <button type="button" class="card kpi kpi-knopf" data-kpi-gruppe="" aria-label="Alle ${z.gesamt} im Verzeichnis zeigen"><span class="kpi-label">Im Verzeichnis</span><span class="kpi-wert">${z.gesamt}</span></button>
         ${z.gruppen.filter((g) => g.anzahl).map((g) => html`<button type="button" class="card kpi kpi-knopf" data-kpi-gruppe="${g.name}" aria-label="${g.name} zeigen"><span class="kpi-label">${g.name}</span><span class="kpi-wert">${g.anzahl}</span>
           <span class="kpi-sub">${g.status.filter((s) => s.anzahl).map((s) => `${s.anzahl} ${s.name}`).join(' · ')}</span></button>`)}
-        ${z.ohne.length ? html`<button type="button" class="card kpi kpi-knopf" data-kpi-gruppe="_ohne" aria-label="Ohne bekannten Status zeigen"><span class="kpi-label">Ohne bekannten Status</span><span class="kpi-wert">${z.ohne.length}</span></button>` : ''}
+        ${z.ohne.length ? html`<button type="button" class="card kpi kpi-knopf" data-kpi-gruppe="_ohne" aria-label="Sonstige zeigen"><span class="kpi-label">Sonstige</span><span class="kpi-wert">${z.ohne.length}</span>
+          <span class="kpi-sub">${z.ohneStatus.slice(0, 3).map((w) => `${w.anzahl} ${w.label}`).join(' · ')}${z.ohneStatus.length > 3 ? ' …' : ''}</span></button>` : ''}
       </div>
       <div class="grid-2">
         <section>

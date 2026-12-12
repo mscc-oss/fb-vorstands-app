@@ -97,7 +97,14 @@ export function openModal({ title, body, actions = [], onOpen, dismissable = tru
   });
   document.body.appendChild(backdrop);
   onOpen?.(bodyEl, close);
-  if (autofokus) setTimeout(() => (backdrop.querySelector('input, textarea, select') || backdrop.querySelector('.modal-foot .btn-primary, .modal-foot .btn-green'))?.focus(), 30);
+  // Erstes Feld fokussieren – aber nie einem Feld im Fenster den Fokus wegnehmen, in dem schon getippt wird (sonst landete
+  // schnell Getipptes im ersten Feld)
+  if (autofokus) {
+    setTimeout(() => {
+      if (backdrop.contains(document.activeElement)) return;
+      (backdrop.querySelector('input, textarea, select') || backdrop.querySelector('.modal-foot .btn-primary, .modal-foot .btn-green'))?.focus();
+    }, 30);
+  }
   return { el: bodyEl, close, result };
 }
 
