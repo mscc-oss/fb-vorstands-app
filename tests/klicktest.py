@@ -683,13 +683,13 @@ def konfig_anmeldung(browser, basis, bilder):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--bilder', default=str(ROOT / 'tests' / 'ausgabe'))
-    ap.add_argument('--chrome', default='/usr/bin/google-chrome')
+    ap.add_argument('--chrome', default='/usr/bin/google-chrome', help='Pfad zu Chrome; ohne gültigen Pfad (z. B. „eigenes“) Playwrights Chromium')
     args = ap.parse_args()
     bilder = Path(args.bilder) if args.bilder else None
     if bilder:
         bilder.mkdir(parents=True, exist_ok=True)
     with server() as basis, sync_playwright() as p:
-        start = {'executable_path': args.chrome} if Path(args.chrome).exists() else {}
+        start = {'executable_path': args.chrome} if args.chrome and Path(args.chrome).is_file() else {}
         browser = p.chromium.launch(args=['--no-sandbox'], **start)
         for geraet in GERAETE:
             seiten_pruefen(browser, basis, geraet, 'normal', bilder)

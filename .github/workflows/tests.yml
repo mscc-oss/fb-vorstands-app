@@ -1,0 +1,52 @@
+# Prüft die App bei jedem Pull Request – und vor jeder Veröffentlichung (pages.yml ruft diesen Ablauf auf):
+# alle Node-Tests (Wächter, Tabellen-Schicht, Fachlogik, Protokoll-Dokument, Backend, Finanzübersicht) und den
+# Klicktest im Browser. Schlägt etwas fehl, geht nichts live; die Bildschirmfotos des Klicktests hängen dann am Lauf.
+name: Tests
+
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    name: Node-Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Alle Tests (jeder Test meldet seine Zahl, am Ende zählt jeder Fehler)
+        run: |
+          fehler=0
+          for t in tests/*.test.mjs; do node "$t" || fehler=1; done
+          exit $fehler
+
+  klicktest:
+    name: Klicktest
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Playwright mit eigenem Chromium
+        run: |
+          pip install playwright==1.63.0
+          python -m playwright install --with-deps chromium
+      # Ein zweiter Lauf fängt seltene Zeitprobleme im Browser ab; ein echter Fehler schlägt beide Male fehl
+      - name: Klicktest
+        run: python tests/klicktest.py --chrome eigenes || python tests/klicktest.py --chrome eigenes
+      - name: Bildschirmfotos bei Fehlern
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: klicktest-bildschirmfotos
+          path: tests/ausgabe/
+          retention-days: 7
