@@ -511,12 +511,12 @@ def mitglieder_pruefen(browser, basis, bilder):
     treffer = page.locator('[data-treffer] .person-open')
     pruefe('Mitglieder: Suche findet auch die Mobilnummer ohne Leerzeichen', treffer.count() == 1, str(treffer.count()))
     zeile = page.locator('[data-treffer] .person-row').first.inner_text()
-    pruefe('Mitglieder: Zeile nennt Kneipname, Status und Ort', 'v/o' in zeile and 'Alter Herr' in zeile, zeile)
+    pruefe('Mitglieder: Zeile nennt Kneipname, Status und Ort, aktiv und AH seit', 'v/o' in zeile and 'Alter Herr' in zeile and 'aktiv 19' in zeile and 'AH seit 19' in zeile, zeile)
     treffer.first.click()
     page.wait_for_selector('.modal .angaben', timeout=5000)
     text = page.locator('.modal').inner_text()
     for teil in ['v/o', 'Kontakt', 'Mobil', 'Telefon', 'E-Mail', 'Anschrift', 'Persönliches', 'Geburtstag', 'Jahre', 'Rezeption',
-                 'im Bund', 'Beruf / Studium', 'Weitere Angaben', 'Philistrierung', 'Schriftwart']:
+                 'im Bund', 'Aktiv', 'AH seit', 'Jahren Alter Herr', 'Beruf / Studium', 'Schriftwart']:
         pruefe(f'Mitglied: Fenster zeigt „{teil}“', teil.lower() in text.lower())  # Überschriften in Großbuchstaben
     links = page.evaluate("() => [...document.querySelectorAll('.modal a')].map((a) => a.getAttribute('href'))")
     pruefe('Mitglied: Anrufen, E-Mail und Karte als Links', any(h.startswith('tel:') for h in links) and any(h.startswith('mailto:') for h in links)
@@ -545,7 +545,8 @@ def mitglieder_pruefen(browser, basis, bilder):
     ah = zahl_am_chip('gruppe', 'Altherrenschaft')
     chip('gruppe', 'Altherrenschaft').click()
     page.wait_for_timeout(150)
-    subs = page.locator('[data-treffer] .person-open .sub').all_inner_texts()
+    erste_zeile = lambda: page.locator('[data-treffer] .person-open').evaluate_all("els => els.map((e) => e.querySelector('.sub')?.textContent || '')")
+    subs = erste_zeile()
     pruefe('Filter: Gruppe Altherrenschaft – Zahl am Chip stimmt, nur Alte Herren', anzahl() == ah and 0 < ah < alle
            and len(subs) == ah and all('Alter Herr' in t or 'AH' in t for t in subs), f'{anzahl()} / {ah}')
     pruefe('Filter: Abkürzung „AH“ zählt zur Altherrenschaft', any('AH' in t for t in subs))
@@ -556,7 +557,7 @@ def mitglieder_pruefen(browser, basis, bilder):
     fuxe = zahl_am_chip('status', 'Fux')
     chip('status', 'Fux').click()
     page.wait_for_timeout(150)
-    pruefe('Filter: nur Füxe', anzahl() == fuxe > 0 and all('Fux' in t for t in page.locator('[data-treffer] .person-open .sub').all_inner_texts()))
+    pruefe('Filter: nur Füxe', anzahl() == fuxe > 0 and all('Fux' in t for t in erste_zeile()))
     chip('gruppe', 'Alle').click()
     chip('auswahl', 'Geburtstag in 30 Tagen').click()
     page.wait_for_timeout(150)
@@ -595,6 +596,32 @@ def mitglieder_pruefen(browser, basis, bilder):
     page.wait_for_timeout(150)
     pruefe('Filter: „Filter zurücksetzen“ zeigt wieder alle', anzahl() == alle and page.input_value('[data-suche]') == ''
            and 'auswahl=' not in page.evaluate('() => location.hash'))
+    # Dekaden: Alter, aktiv, AH seit – aufklappen, wählen, kombinieren
+    page.click('[data-dekaden=alter]')
+    page.wait_for_timeout(150)
+    pruefe('Dekaden: „Alter“ klappt die Dekaden auf', page.locator('[aria-label="Alter nach Dekaden"] [data-chip=alter]').count() >= 3)
+    zwanziger = zahl_am_chip('alter', '20–29')
+    chip('alter', '20–29').click()
+    page.wait_for_timeout(150)
+    pruefe('Dekaden: Alter 20–29 – Zahl am Chip stimmt', anzahl() == zwanziger > 0 and 'alter=20' in page.evaluate('() => location.hash'), str(anzahl()))
+    page.click('[data-dekaden=ahseit]')
+    page.wait_for_timeout(150)
+    pruefe('Dekaden: immer nur eine Reihe offen, gewählte Dekade steht am Knopf',
+           page.locator('[aria-label="Alter nach Dekaden"]').count() == 0 and page.locator('[aria-label="AH seit nach Dekaden"]').count() == 1
+           and 'Alter: 20–29' in page.locator('[data-dekaden=alter]').inner_text())
+    page.click('[data-treffer] [data-action=zuruecksetzen]')
+    page.wait_for_timeout(150)
+    page.click('[data-dekaden=ahseit]')
+    page.wait_for_timeout(150)
+    erste = page.locator('[aria-label="AH seit nach Dekaden"] [data-chip=ahseit]').first
+    dekade, n_ah = erste.get_attribute('data-wert'), int(erste.locator('.count').inner_text())
+    erste.click()
+    page.wait_for_timeout(150)
+    zeilen = page.locator('[data-treffer] .person-open').all_inner_texts()
+    pruefe('Dekaden: AH seit – nur Alte Herren aus der Dekade', len(zeilen) == n_ah > 0 and all(f'AH seit {dekade[:3]}' in z for z in zeilen), str(zeilen[:2]))
+    page.click('[data-treffer] [data-action=zuruecksetzen]')
+    page.wait_for_timeout(150)
+    pruefe('Dekaden: „Filter zurücksetzen“ klappt zu und hebt auf', anzahl() == alle and page.locator('[aria-label$="nach Dekaden"]').count() == 0)
     page.locator('[data-kpi-gruppe=Altherrenschaft]').click()
     page.wait_for_timeout(600)
     pruefe('Kachel „Altherrenschaft“ wählt die Gruppe und springt zur Liste', anzahl() == ah
@@ -677,6 +704,10 @@ def fenster_pruefen(browser, basis, bilder):
     page.wait_for_timeout(200)
     u = ueberstand(page)
     pruefe('375 px „Sehr groß“: Mitglieder mit Filtern ohne Überstand', u['breite'] <= u['fenster'] + 1 and not u['beispiele'], str(u))
+    page.click('[data-dekaden=aktiv]')
+    page.wait_for_timeout(200)
+    u = ueberstand(page)
+    pruefe('375 px „Sehr groß“: Dekaden aufgeklappt ohne Überstand', u['breite'] <= u['fenster'] + 1 and not u['beispiele'], str(u))
     page.locator('[data-chip=auswahl]', has_text='Ohne Anschrift').first.click()
     page.wait_for_timeout(200)
     sichtbar = page.evaluate("""() => { const r = document.querySelector('[aria-label=Auswahl]'), c = r.querySelector('[aria-pressed=true]');

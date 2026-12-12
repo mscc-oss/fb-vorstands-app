@@ -29,7 +29,7 @@ pruefe('Mitglieder aus dem Adressverzeichnis', m.length > 40 && m.every((p) => p
 pruefe('Mitglieder mit allen Angaben: Anschrift, Geburtstag, Rezeption, Kneipname, Mobil, Beruf', m.every((p) => p.geburtstag && p.rezeption && p.beruf)
   && m.filter((p) => p.strasse && p.plz && p.ort && p.email).length >= 35 && m.some((p) => p.kneipname) && m.some((p) => p.mobil));
 pruefe('… einige ohne E-Mail oder Anschrift (für die Filter)', m.some((p) => !p.email) && m.some((p) => !p.strasse));
-pruefe('… und weitere Spalten mit ihrer Überschrift', m.some((p) => p.weitere.some((w) => w.feld === 'Philistrierung')) && m.some((p) => p.weitere.some((w) => w.feld === 'Bemerkung')));
+pruefe('… „aktiv“ und „AH seit“ und weitere Spalten mit ihrer Überschrift', m.every((p) => p.aktiv) && m.some((p) => p.ahSeit) && m.some((p) => p.weitere.some((w) => w.feld === 'Bemerkung')));
 const f = await backend.finanzen();
 gleich('Finanzübersicht: AHV und HBV', f.verbaende.map((v) => v.verband), ['AHV', 'HBV']);
 gleich('Verträge aus dem Ordner', (await backend.dateien('vertraege')).length, 4);

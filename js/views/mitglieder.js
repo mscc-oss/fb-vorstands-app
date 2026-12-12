@@ -3,7 +3,7 @@
 // Beitragsdaten liest die App gar nicht erst (V6). Die Filter stehen in der Adresse (#/mitglieder?gruppe=…&auswahl=…).
 import { html, setHtml, icon, hero, sectionTitle, skeletonList, errorBox, emptyState, on, openModal, avatar, copyText } from '../ui.js';
 import { fehltHinweis } from './teile.js';
-import { mitgliederZaehlen, rundeGeburtstage, jubilaeen, alsDatum, geburtstagInfo, bundesjahre, mitgliederFiltern } from '../vorstand/logik.js';
+import { mitgliederZaehlen, rundeGeburtstage, jubilaeen, alsDatum, geburtstagInfo, bundesjahre, mitgliederFiltern, jahrAus, aktivJahr, ahJahr } from '../vorstand/logik.js';
 import { fDateNoYear, fDateShort, fDayMonth, relDay } from '../lib/dates.js';
 
 const name = (p) => html`${p.nachname || p.name}${p.vorname ? html`<span class="vorname">, ${p.titel ? `${p.titel} ` : ''}${p.vorname}</span>` : ''}`;
@@ -22,6 +22,13 @@ const personZeile = (p, sub, rechts = '') => html`<div class="person-row">
   <button type="button" class="grow person-open" data-person="${p.id}" aria-label="Alle Angaben zu ${vollerName(p)}">
     <span class="name">${name(p)}</span>${[sub].flat().filter(Boolean).map((z) => html`<span class="sub">${z}</span>`)}</button>
   ${rechts}</div>`;
+
+/** „aktiv 1976 · AH seit 1982“ – Jahre, wie sie im Verzeichnis stehen (aktiv sonst aus der Rezeption) */
+function jahreZeile(p) {
+  const a = aktivJahr(p);
+  const h = jahrAus(p.ahSeit);
+  return [a ? `aktiv ${a}` : '', h ? `AH seit ${h}` : ''].filter(Boolean).join(' · ');
+}
 
 const chip = (art, wert, aktiv, label, zahl) => html`<button type="button" class="chip" data-chip="${art}" data-wert="${wert}" aria-pressed="${aktiv}">${label}<span class="count">${zahl}</span></button>`;
 
@@ -52,6 +59,8 @@ function gruppe(titel, inhalt) {
 export function mitgliedFenster(p) {
   const g = geburtstagInfo(p.geburtstag);
   const jahre = bundesjahre(p.rezeption);
+  const ah = ahJahr(p);
+  const ahJahre = ah && ah <= new Date().getFullYear() ? new Date().getFullYear() - ah : null;
   const adresse = anschrift(p);
   const nummer = p.mobil || p.telefon;
   const geburtstag = g && html`${g.mitJahr ? fDateShort(g.datum) : fDayMonth(g.datum)}${g.alter != null ? ` · ${g.alter} Jahre` : ''}<span class="angabe-zusatz">${
@@ -80,6 +89,8 @@ export function mitgliedFenster(p) {
     ${gruppe('Persönliches', [
       angabe('Geburtstag', geburtstag),
       angabe('Rezeption', p.rezeption && html`${p.rezeption}${jahre != null ? html`<span class="angabe-zusatz">${jahre === 1 ? 'seit einem Jahr' : `seit ${jahre} Jahren`} im Bund</span>` : ''}`),
+      angabe('Aktiv', p.aktiv),
+      angabe('AH seit', p.ahSeit && html`${p.ahSeit}${ahJahre != null ? html`<span class="angabe-zusatz">${ahJahre === 0 ? 'seit diesem Jahr' : ahJahre === 1 ? 'seit einem Jahr' : `seit ${ahJahre} Jahren`} Alter Herr</span>` : ''}`),
       angabe('Status', p.status),
       angabe('Kneipname', p.kneipname),
       angabe('Beruf / Studium', p.beruf),
@@ -104,7 +115,9 @@ export default async function mitglieder(ctx) {
   let personen = [];
   let suche = '';
   // vorgefertigte Filter aus der Adresse; Unbekanntes verwirft mitgliederFiltern
-  let filter = { gruppe: query.gruppe || '', status: query.status || '', auswahl: query.auswahl || '' };
+  const LEER = { gruppe: '', status: '', auswahl: '', alter: '', aktiv: '', ahseit: '' };
+  let filter = Object.fromEntries(Object.keys(LEER).map((k) => [k, query[k] || '']));
+  let offen = ''; // welche Dekaden-Reihe aufgeklappt ist (Alter, aktiv, AH seit) – nur auf dem Bildschirm
   const statusGruppen = app.cfg.statusGruppen || {};
 
   /** Filter in die Adresse schreiben, ohne die Seite neu aufzubauen (Neuladen und Zurück behalten ihn) */
@@ -128,6 +141,9 @@ export default async function mitglieder(ctx) {
       <div class="chips chips-sm" role="group" aria-label="Gruppe">${r.gruppen.map((g) => chip('gruppe', g.id, g.id === filter.gruppe, g.label, g.anzahl))}</div>
       ${r.status.length ? html`<div class="chips chips-sm" role="group" aria-label="Status">${r.status.map((x) => chip('status', x.id, x.id === filter.status, x.label, x.anzahl))}</div>` : ''}
       <div class="chips chips-sm" role="group" aria-label="Auswahl">${r.auswahl.map((a) => chip('auswahl', a.id, a.id === filter.auswahl, a.label, a.anzahl))}</div>
+      ${r.dekaden.length ? html`<div class="chips chips-sm" role="group" aria-label="Dekaden">${r.dekaden.map((d) => html`<button type="button" class="chip chip-dekade"
+        data-dekaden="${d.id}" aria-expanded="${offen === d.id}" aria-pressed="${!!d.gewaehlt}">${d.gewaehlt ? `${d.label}: ${d.gewaehlt}` : d.label}${icon('chevronDown', 'icon-sm')}</button>`)}</div>` : ''}
+      ${r.dekaden.filter((d) => d.id === offen).map((d) => html`<div class="chips chips-sm" role="group" aria-label="${d.label} nach Dekaden">${d.chips.map((c) => chip(d.id, c.id, c.id === filter[d.id], c.label, c.anzahl))}</div>`)}
       ${app.isAdmin() && r.unbekannt.length ? html`<p class="small muted mitglieder-hinweis">Diese Status gehören zu keiner Gruppe und stehen unter „Sonstige“:
         ${r.unbekannt.map((w) => `„${w.label}“ (${w.anzahl})`).join(', ')}. Wer zu einer Gruppe gehört, kommt in <code>config_vorstand.json</code> unter
         <code>statusGruppen</code> dazu – dann zählt er auch in den Kacheln oben.</p>` : ''}`);
@@ -141,12 +157,12 @@ export default async function mitglieder(ctx) {
       else if (b.right > a.right) reihe.scrollLeft += b.right - a.right + 16;
     }
     for (const k of el.querySelectorAll('[data-kpi-gruppe]')) k.setAttribute('aria-pressed', String(k.dataset.kpiGruppe === filter.gruppe && !filter.status));
-    const gefiltert = !!(filter.gruppe || filter.status || filter.auswahl || suche.trim());
+    const gefiltert = !!(Object.values(filter).some(Boolean) || suche.trim());
     const zuruecksetzen = gefiltert ? html` · <button type="button" class="link" data-action="zuruecksetzen">Filter zurücksetzen</button>` : '';
     const n = r.treffer.length;
     setHtml(box, n ? html`<p class="small muted mitglieder-anzahl">${gefiltert ? `${n} von ${personen.length}` : `${n} ${n === 1 ? 'Person' : 'Personen'}`}${zuruecksetzen}</p>
       <div class="card menu-list">${r.treffer.slice(0, MAX).map((p) => personZeile(p,
-      [[vulgo(p), p.status, p.ort].filter(Boolean).join(' · '), zusatz(p, filter.auswahl)],
+      [[vulgo(p), p.status, p.ort].filter(Boolean).join(' · '), jahreZeile(p), zusatz(p, filter.auswahl)],
       html`<div class="person-actions">
         ${p.email ? html`<a class="btn btn-ghost btn-icon btn-sm" href="mailto:${p.email}" aria-label="E-Mail an ${p.name}">${icon('mail')}</a>` : ''}
         ${p.mobil || p.telefon ? html`<a class="btn btn-ghost btn-icon btn-sm" href="tel:${ziffern(p.mobil || p.telefon)}" aria-label="${p.name} anrufen">${icon('phone')}</a>` : ''}
@@ -198,6 +214,11 @@ export default async function mitglieder(ctx) {
 
   on(el, 'input', '[data-suche]', (e, input) => { suche = input.value; trefferZeichnen(); });
   // Chips: antippen wählt, noch einmal antippen hebt auf; „Alle“ hebt die Gruppe auf
+  // Dekaden: Reihe auf- und zuklappen (immer nur eine)
+  on(el, 'click', '[data-dekaden]', (e, b) => {
+    offen = offen === b.dataset.dekaden ? '' : b.dataset.dekaden;
+    trefferZeichnen();
+  });
   on(el, 'click', '[data-chip]', (e, b) => {
     const { chip: art, wert } = b.dataset;
     if (art === 'gruppe') filter = { ...filter, gruppe: wert === filter.gruppe ? '' : wert, status: '' };
@@ -211,7 +232,8 @@ export default async function mitglieder(ctx) {
     el.querySelector('[data-liste]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   on(el, 'click', '[data-action=zuruecksetzen]', () => {
-    filter = { gruppe: '', status: '', auswahl: '' };
+    filter = { ...LEER };
+    offen = '';
     suche = '';
     const feld = el.querySelector('[data-suche]');
     if (feld) feld.value = '';

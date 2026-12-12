@@ -235,12 +235,34 @@ export function rundeGeburtstage(personen, { tage = 90, jetzt = heute() } = {}) 
 const JUBILAEEN = [25, 40, 50, 60, 65, 70, 75];
 
 /** Jahr der Rezeption aus „1976“, „12.05.1976“, „WS 1976/77“, „SS 1980“ */
-export function rezeptionsJahr(v) {
-  const d = typeof v === 'number' && v > 1000 && v < 80000 ? alsDatum(v) : null;
-  if (d) return d.getFullYear();
-  const m = String(v ?? '').match(/(19|20)\d{2}/);
-  return m ? Number(m[0]) : null;
+/**
+ * Jahr aus einer Angabe im Adressverzeichnis: Datum, Jahreszahl, Zeitraum (erstes Jahr), Semester mit zweistelligem Jahr
+ * („WS 76/77“, „SS 82“, „SoSe 01“) oder Datum mit zweistelligem Jahr („12.05.76“); null, wenn keins zu erkennen ist.
+ */
+export function jahrAus(v, jetzt = heute()) {
+  if (typeof v === 'number') {
+    if (v >= 1900 && v < 2100) return Math.floor(v);
+    const d = v > 2100 && v < 80000 ? alsDatum(v) : null; // Datum als Tageszahl der Tabelle
+    return d ? d.getFullYear() : null;
+  }
+  const s = String(v ?? '');
+  const voll = s.match(/(?:^|\D)((?:19|20)\d{2})(?!\d)/);
+  if (voll) return Number(voll[1]);
+  const kurz = s.match(/\b(?:WS|SS|WiSe|SoSe|SoS|WiS)\.?\s*(\d{2})(?:\/\d{2})?\b/i) || s.match(/\b\d{1,2}\.\d{1,2}\.(\d{2})\b/);
+  if (!kurz) return null;
+  const yy = Number(kurz[1]);
+  return yy <= (jetzt.getFullYear() % 100) + 1 ? 2000 + yy : 1900 + yy;
 }
+
+export function rezeptionsJahr(v) {
+  return jahrAus(v);
+}
+
+/** Jahr, in dem jemand aktiv wurde: Spalte „aktiv“, sonst die Rezeption */
+export const aktivJahr = (p) => jahrAus(p?.aktiv) ?? jahrAus(p?.rezeption);
+
+/** Jahr, seit dem jemand Alter Herr ist (Spalte „AH seit“ oder „Philistrierung“) */
+export const ahJahr = (p) => jahrAus(p?.ahSeit);
 
 /** Jahre im Bund seit der Rezeption (null, wenn das Jahr nicht zu erkennen ist) */
 export function bundesjahre(rezeption, jahr = heute().getFullYear()) {
@@ -267,7 +289,7 @@ export function geburtstagInfo(v, jetzt = heute()) {
 /** Bundesjubiläen (Jahre seit der Rezeption) in einem Jahr */
 export function jubilaeen(personen, jahr = heute().getFullYear()) {
   return personen
-    .map((p) => ({ person: p, rezeption: rezeptionsJahr(p.rezeption) }))
+    .map((p) => ({ person: p, rezeption: rezeptionsJahr(p.rezeption) ?? jahrAus(p.aktiv) }))
     .filter((x) => x.rezeption && JUBILAEEN.includes(jahr - x.rezeption) && !verstorben(x.person))
     .map((x) => ({ ...x, jahre: jahr - x.rezeption }))
     .sort((a, b) => b.jahre - a.jahre || String(a.person.nachname).localeCompare(String(b.person.nachname), 'de'));
@@ -304,6 +326,13 @@ export function mitgliedSuchtext(p) {
     p.beruf, p.rezeption, ...(p.weitere || []).map((w) => w.wert)].join(' ');
 }
 
+/** Dekaden-Filter: Alter (ohne Verstorbene), Jahr „aktiv“ (sonst Rezeption) und „AH seit“ */
+export const MITGLIEDER_DEKADEN = [
+  { id: 'alter', label: 'Alter', wert: (x) => (x.verstorben ? null : x.geburtstag?.alter ?? null), chip: (d) => `${d}–${d + 9}` },
+  { id: 'aktiv', label: 'aktiv', wert: (x) => x.aktivJahr, chip: (d) => `${d}er` },
+  { id: 'ahseit', label: 'AH seit', wert: (x) => x.ahJahr, chip: (d) => `${d}er` },
+];
+
 /** Vorgefertigte Auswahlen der Mitgliederliste; `x` trägt die Person und schon Berechnetes */
 export const MITGLIEDER_AUSWAHL = [
   { id: 'geburtstag', label: () => 'Geburtstag in 30 Tagen', test: (x) => !!x.geburtstag && x.geburtstag.inTagen <= 30 && !x.verstorben },
@@ -326,8 +355,19 @@ export function mitgliederFiltern(personen, filter = {}, { statusGruppen = {}, j
   const auswahlen = MITGLIEDER_AUSWAHL.filter((a) => !a.nurMit || a.nurMit(k));
   const liste = personen.map((p) => ({
     p, gruppe: gruppeVon(p, statusGruppen), status: statusSchluessel(p.status), text: norm(mitgliedSuchtext(p)),
-    geburtstag: geburtstagInfo(p.geburtstag, jetzt), rezeption: rezeptionsJahr(p.rezeption), verstorben: verstorben(p),
+    geburtstag: geburtstagInfo(p.geburtstag, jetzt), rezeption: rezeptionsJahr(p.rezeption) ?? jahrAus(p.aktiv), verstorben: verstorben(p),
+    aktivJahr: aktivJahr(p), ahJahr: ahJahr(p),
   }));
+  for (const x of liste) {
+    x.dekade = Object.fromEntries(MITGLIEDER_DEKADEN.map((d) => {
+      const w = d.wert(x);
+      return [d.id, w == null ? null : Math.floor(w / 10) * 10];
+    }));
+  }
+  // vorhandene Dekaden je Filter; nur die gelten (alles andere aus der Adresse gilt als „alle“)
+  const dekadenDa = Object.fromEntries(MITGLIEDER_DEKADEN.map((d) => [d.id,
+    [...new Set(liste.map((x) => x.dekade[d.id]).filter((w) => w != null))].sort((a, b) => a - b)]));
+  const dekade = (id) => (dekadenDa[id].includes(Number(filter[id])) && String(filter[id]).trim() !== '' ? String(Number(filter[id])) : '');
   const sonstige = liste.filter((x) => !x.gruppe);
   const hatGruppe = (g) => Object.prototype.hasOwnProperty.call(statusGruppen, g ?? '');
   const gruppe = filter.gruppe === '_ohne' ? (sonstige.length ? '_ohne' : '') : (hatGruppe(filter.gruppe) ? filter.gruppe : '');
@@ -337,8 +377,9 @@ export function mitgliederFiltern(personen, filter = {}, { statusGruppen = {}, j
   const schluesselVon = (id) => (id === '_leer' ? '' : statusSchluessel(id));
   const status = statusChips.find((c) => filter.status && schluesselVon(c.id) === schluesselVon(filter.status))?.id || '';
   const auswahl = auswahlen.some((a) => a.id === filter.auswahl) ? filter.auswahl : '';
-  const f = { gruppe, status, auswahl, suche: String(filter.suche || '') };
+  const f = { gruppe, status, auswahl, suche: String(filter.suche || ''), ...Object.fromEntries(MITGLIEDER_DEKADEN.map((d) => [d.id, dekade(d.id)])) };
   const passt = (x, g) => {
+    if (MITGLIEDER_DEKADEN.some((d) => g[d.id] && x.dekade[d.id] !== Number(g[d.id]))) return false;
     if (g.gruppe && (g.gruppe === '_ohne' ? x.gruppe : x.gruppe !== g.gruppe)) return false;
     if (g.status && x.status !== schluesselVon(g.status)) return false;
     if (g.auswahl && !auswahlen.find((a) => a.id === g.auswahl).test(x, k)) return false;
@@ -349,7 +390,7 @@ export function mitgliederFiltern(personen, filter = {}, { statusGruppen = {}, j
   const reihenfolge = auswahl === 'geburtstag' ? (a, b) => a.geburtstag.inTagen - b.geburtstag.inTagen || nachName(a, b)
     : auswahl === 'jubilaeum' ? (a, b) => a.rezeption - b.rezeption || nachName(a, b) : nachName;
   return {
-    filter: { gruppe, status, auswahl },
+    filter: { gruppe, status, auswahl, ...Object.fromEntries(MITGLIEDER_DEKADEN.map((d) => [d.id, f[d.id]])) },
     treffer: liste.filter((x) => passt(x, f)).sort(reihenfolge).map((x) => x.p),
     gruppen: [
       { id: '', label: 'Alle', anzahl: zahl({ gruppe: '', status: '' }) },
@@ -359,6 +400,10 @@ export function mitgliederFiltern(personen, filter = {}, { statusGruppen = {}, j
     ],
     status: statusChips.length > 1 ? statusChips.map((c) => ({ id: c.id, label: c.label, anzahl: zahl({ status: c.id }) })) : [],
     unbekannt: statusWerte(sonstige.map((x) => x.p)).filter((w) => w.id !== '_leer'),
+    dekaden: MITGLIEDER_DEKADEN.filter((d) => dekadenDa[d.id].length).map((d) => ({
+      id: d.id, label: d.label, gewaehlt: f[d.id] ? d.chip(Number(f[d.id])) : '',
+      chips: dekadenDa[d.id].map((w) => ({ id: String(w), label: d.chip(w), anzahl: zahl({ [d.id]: String(w) }) })),
+    })),
     auswahl: auswahlen.map((a) => ({ id: a.id, label: a.label(k), anzahl: zahl({ auswahl: a.id }) })),
   };
 }
