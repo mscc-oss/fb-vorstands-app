@@ -87,6 +87,13 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'skipWaiting') self.skipWaiting();
+  // Beim Start der App: übernehmen, wenn kein anderes Fenster mehr mit der alten Version läuft (sonst bekäme es Dateien beider)
+  if (event.data === 'skipWaitingWennAllein') {
+    event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((fenster) => {
+      if (fenster.length <= 1) return self.skipWaiting();
+      return undefined;
+    }));
+  }
 });
 
 const istSeiteDerApp = (req, url) => req.mode === 'navigate' && (url.pathname === SCOPE || url.pathname === `${SCOPE}index.html`);

@@ -176,15 +176,43 @@ const EURO_RUND = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 
 export const euro = (v, { rund = false } = {}) => (rund ? EURO_RUND : EURO).format(zahl(v));
 
 /** Statusgruppen zählen: { gesamt, gruppen: [{ name, anzahl, status: [{ name, anzahl }] }], ohne } */
+// Übliche Abkürzungen im Adressverzeichnis zählen wie der ausgeschriebene Status (AH = Alter Herr, aB/iaB = aktiver/inaktiver
+// Bursch, EM = Ehrenmitglied, VG = Verkehrsgast, Fuchs = Fux)
+const STATUS_KURZ = { ah: 'alter herr', ab: 'aktiver bursche', iab: 'inaktiver bursche', em: 'ehrenmitglied', vg: 'verkehrsgast', fuchs: 'fux' };
+
+/** Status zum Vergleichen: klein, ohne Punkte und doppelte Leerzeichen, „Bursch“ wie „Bursche“, Abkürzungen ausgeschrieben */
+export function statusSchluessel(s) {
+  const k = norm(s).replace(/\./g, ' ').replace(/\s+/g, ' ').trim().replace(/\bbursch\b/g, 'bursche');
+  return STATUS_KURZ[k.replace(/ /g, '')] || k;
+}
+
+/** Verstorben? Status („verstorben“, „†“ …) oder eine Spalte wie „Todestag“, „Sterbedatum“ mit Wert – keine Glückwünsche */
+export function verstorben(p) {
+  if (/verstorben|gestorben|verst\b|†/.test(norm(p?.status))) return true;
+  return (p?.weitere || []).some((w) => w.wert && /sterbe|todes|verstorben|gestorben/.test(norm(w.feld)));
+}
+
+/** Status, wie sie im Verzeichnis stehen, mit Anzahl (gleiche Schreibweisen zusammen; leer = „ohne Angabe“) */
+export function statusWerte(personen) {
+  const m = new Map();
+  for (const p of personen) {
+    const k = statusSchluessel(p.status);
+    const e = m.get(k) || { id: k ? String(p.status).trim() : '_leer', label: k ? String(p.status).trim() : 'ohne Angabe', anzahl: 0 };
+    e.anzahl++;
+    m.set(k, e);
+  }
+  return [...m.values()].sort((a, b) => b.anzahl - a.anzahl || a.label.localeCompare(b.label, 'de'));
+}
+
 export function mitgliederZaehlen(personen, statusGruppen = {}) {
-  const k = (s) => norm(s).replace(/\bbursch\b/g, 'bursche');
+  const k = statusSchluessel;
   const gruppen = Object.entries(statusGruppen).map(([name, liste]) => {
     const status = liste.map((s) => ({ name: s, anzahl: personen.filter((p) => k(p.status) === k(s)).length }));
     return { name, anzahl: status.reduce((n, s) => n + s.anzahl, 0), status };
   });
   const bekannt = new Set(Object.values(statusGruppen).flat().map(k));
   const ohne = personen.filter((p) => !bekannt.has(k(p.status)));
-  return { gesamt: personen.length, gruppen, ohne };
+  return { gesamt: personen.length, gruppen, ohne, ohneStatus: statusWerte(ohne) };
 }
 
 /** Runde Geburtstage in den nächsten `tage` Tagen: 20, 30, 40 und ab 50 alle fünf Jahre */
@@ -192,7 +220,7 @@ export function rundeGeburtstage(personen, { tage = 90, jetzt = heute() } = {}) 
   const out = [];
   for (const p of personen) {
     const g = alsDatum(p.geburtstag);
-    if (!g || g.getFullYear() < 1900) continue;
+    if (!g || g.getFullYear() < 1900 || verstorben(p)) continue;
     for (const jahr of [jetzt.getFullYear(), jetzt.getFullYear() + 1]) {
       const d = new Date(jahr, g.getMonth(), g.getDate());
       const t = tageBis(d, jetzt);
@@ -240,14 +268,12 @@ export function geburtstagInfo(v, jetzt = heute()) {
 export function jubilaeen(personen, jahr = heute().getFullYear()) {
   return personen
     .map((p) => ({ person: p, rezeption: rezeptionsJahr(p.rezeption) }))
-    .filter((x) => x.rezeption && JUBILAEEN.includes(jahr - x.rezeption))
+    .filter((x) => x.rezeption && JUBILAEEN.includes(jahr - x.rezeption) && !verstorben(x.person))
     .map((x) => ({ ...x, jahre: jahr - x.rezeption }))
     .sort((a, b) => b.jahre - a.jahre || String(a.person.nachname).localeCompare(String(b.person.nachname), 'de'));
 }
 
 /* ---------------------------------------------------------------- Mitglieder filtern */
-
-const statusSchluessel = (s) => norm(s).replace(/\bbursch\b/g, 'bursche');
 
 /** Gruppe einer Person nach `statusGruppen` (Name der Gruppe) oder '' ohne bekannten Status */
 export function gruppeVon(p, statusGruppen = {}) {
@@ -280,35 +306,41 @@ export function mitgliedSuchtext(p) {
 
 /** Vorgefertigte Auswahlen der Mitgliederliste; `x` trägt die Person und schon Berechnetes */
 export const MITGLIEDER_AUSWAHL = [
-  { id: 'geburtstag', label: () => 'Geburtstag in 30 Tagen', test: (x) => !!x.geburtstag && x.geburtstag.inTagen <= 30 },
-  { id: 'jubilaeum', label: (k) => `Jubiläum ${k.jahr}`, test: (x, k) => !!x.rezeption && JUBILAEEN.includes(k.jahr - x.rezeption) },
+  { id: 'geburtstag', label: () => 'Geburtstag in 30 Tagen', test: (x) => !!x.geburtstag && x.geburtstag.inTagen <= 30 && !x.verstorben },
+  { id: 'jubilaeum', label: (k) => `Jubiläum ${k.jahr}`, test: (x, k) => !!x.rezeption && JUBILAEEN.includes(k.jahr - x.rezeption) && !x.verstorben },
   { id: 'ort', label: (k) => `In ${k.ort}`, test: (x, k) => norm(x.p.ort) === norm(k.ort), nurMit: (k) => !!k.ort },
   { id: 'ohne-email', label: () => 'Ohne E-Mail', test: (x) => !x.p.email },
   { id: 'ohne-anschrift', label: () => 'Ohne Anschrift', test: (x) => !x.p.strasse || !(x.p.plz || x.p.ort) },
 ];
 
 /**
- * Mitgliederliste mit vorgefertigten Filtern: Gruppe (Name aus `statusGruppen`, '_ohne' = ohne bekannten Status),
- * Status innerhalb der Gruppe, eine Auswahl (MITGLIEDER_AUSWAHL) und Suchwörter. Unbekannte Werte gelten als „alle“.
- * Liefert die Treffer (nach Name; bei „Geburtstag“ nach dem nächsten Geburtstag, bei „Jubiläum“ nach den Jahren), den
- * wirksamen Filter und je Chip die Zahl der Treffer, wenn man ihn wählte – die übrigen Filter bleiben dabei.
+ * Mitgliederliste mit vorgefertigten Filtern: Gruppe (Name aus `statusGruppen`; '_ohne' = „Sonstige“, Status leer oder in
+ * keiner Gruppe), Status (in einer Gruppe deren Status, bei „Sonstige“ die Status wie im Verzeichnis, '_leer' = ohne
+ * Angabe), eine Auswahl (MITGLIEDER_AUSWAHL) und Suchwörter. Unbekannte Werte gelten als „alle“. Gruppen ohne Mitglieder
+ * erscheinen nicht. Liefert die Treffer (nach Name; bei „Geburtstag“ nach dem nächsten Geburtstag, bei „Jubiläum“ nach den
+ * Jahren), den wirksamen Filter, je Chip die Zahl der Treffer, wenn man ihn wählte (die übrigen Filter bleiben dabei), und
+ * `unbekannt`: Status, die zu keiner Gruppe gehören (für den Hinweis an Admins).
  */
 export function mitgliederFiltern(personen, filter = {}, { statusGruppen = {}, jetzt = heute() } = {}) {
   const k = { jetzt, jahr: jetzt.getFullYear(), ort: hauptort(personen) };
   const auswahlen = MITGLIEDER_AUSWAHL.filter((a) => !a.nurMit || a.nurMit(k));
   const liste = personen.map((p) => ({
     p, gruppe: gruppeVon(p, statusGruppen), status: statusSchluessel(p.status), text: norm(mitgliedSuchtext(p)),
-    geburtstag: geburtstagInfo(p.geburtstag, jetzt), rezeption: rezeptionsJahr(p.rezeption),
+    geburtstag: geburtstagInfo(p.geburtstag, jetzt), rezeption: rezeptionsJahr(p.rezeption), verstorben: verstorben(p),
   }));
-  const ohneStatus = liste.filter((x) => !x.gruppe).length;
-  const gruppe = filter.gruppe === '_ohne' ? (ohneStatus ? '_ohne' : '') : (Object.hasOwn(statusGruppen, filter.gruppe ?? '') ? filter.gruppe : '');
-  const statusListe = gruppe && gruppe !== '_ohne' ? (statusGruppen[gruppe] || []) : [];
-  const status = statusListe.find((s) => statusSchluessel(s) === statusSchluessel(filter.status)) || '';
+  const sonstige = liste.filter((x) => !x.gruppe);
+  const hatGruppe = (g) => Object.prototype.hasOwnProperty.call(statusGruppen, g ?? '');
+  const gruppe = filter.gruppe === '_ohne' ? (sonstige.length ? '_ohne' : '') : (hatGruppe(filter.gruppe) ? filter.gruppe : '');
+  // Status-Chips: in einer Gruppe deren Status, die vorkommen; bei „Sonstige“ die Status, wie sie im Verzeichnis stehen
+  const statusChips = gruppe === '_ohne' ? statusWerte(sonstige.map((x) => x.p))
+    : gruppe ? (statusGruppen[gruppe] || []).filter((s) => liste.some((x) => x.status === statusSchluessel(s))).map((s) => ({ id: s, label: s })) : [];
+  const schluesselVon = (id) => (id === '_leer' ? '' : statusSchluessel(id));
+  const status = statusChips.find((c) => filter.status && schluesselVon(c.id) === schluesselVon(filter.status))?.id || '';
   const auswahl = auswahlen.some((a) => a.id === filter.auswahl) ? filter.auswahl : '';
   const f = { gruppe, status, auswahl, suche: String(filter.suche || '') };
   const passt = (x, g) => {
     if (g.gruppe && (g.gruppe === '_ohne' ? x.gruppe : x.gruppe !== g.gruppe)) return false;
-    if (g.status && x.status !== statusSchluessel(g.status)) return false;
+    if (g.status && x.status !== schluesselVon(g.status)) return false;
     if (g.auswahl && !auswahlen.find((a) => a.id === g.auswahl).test(x, k)) return false;
     return norm(g.suche).split(/\s+/).filter(Boolean).every((t) => x.text.includes(t));
   };
@@ -321,11 +353,12 @@ export function mitgliederFiltern(personen, filter = {}, { statusGruppen = {}, j
     treffer: liste.filter((x) => passt(x, f)).sort(reihenfolge).map((x) => x.p),
     gruppen: [
       { id: '', label: 'Alle', anzahl: zahl({ gruppe: '', status: '' }) },
-      ...Object.keys(statusGruppen).map((g) => ({ id: g, label: g, anzahl: zahl({ gruppe: g, status: '' }) })),
-      ...(ohneStatus ? [{ id: '_ohne', label: 'Ohne Status', anzahl: zahl({ gruppe: '_ohne', status: '' }) }] : []),
+      ...Object.keys(statusGruppen).filter((g) => g === gruppe || liste.some((x) => x.gruppe === g))
+        .map((g) => ({ id: g, label: g, anzahl: zahl({ gruppe: g, status: '' }) })),
+      ...(sonstige.length ? [{ id: '_ohne', label: 'Sonstige', anzahl: zahl({ gruppe: '_ohne', status: '' }) }] : []),
     ],
-    status: statusListe.length > 1 ? statusListe.filter((s) => liste.some((x) => x.status === statusSchluessel(s)))
-      .map((s) => ({ id: s, label: s, anzahl: zahl({ status: s }) })) : [],
+    status: statusChips.length > 1 ? statusChips.map((c) => ({ id: c.id, label: c.label, anzahl: zahl({ status: c.id }) })) : [],
+    unbekannt: statusWerte(sonstige.map((x) => x.p)).filter((w) => w.id !== '_leer'),
     auswahl: auswahlen.map((a) => ({ id: a.id, label: a.label(k), anzahl: zahl({ auswahl: a.id }) })),
   };
 }

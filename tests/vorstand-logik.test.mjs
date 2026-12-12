@@ -5,7 +5,7 @@ import {
   mitgliederZaehlen, rundeGeburtstage, jubilaeen, rezeptionsJahr, sitzungenTeilen, topsVon,
   topsAusText, textAusTops, mitStandardpunkten, offenePunkte, sitzungVorschlag, beschlussAngenommen, STANDARDPUNKTE,
   beschlussbuch, sitzungsBeschreibung, tagesordnungZeilen, geburtstagInfo, bundesjahre,
-  mitgliederFiltern, gruppeVon, hauptort, mitgliedSuchtext,
+  mitgliederFiltern, gruppeVon, hauptort, mitgliedSuchtext, statusSchluessel, verstorben, statusWerte,
 } from '../js/vorstand/logik.js';
 import { finanzenAusZeilen, kategorienVon, jahreVon } from '../js/vorstand/finanzen.js';
 import { adressenAusZeilen, adressBlatt, gesperrteSpalte } from '../js/vorstand/adressen.js';
@@ -128,8 +128,8 @@ pruefe('Hauptort: häufigster Wohnort, Schreibweise egal', hauptort(leute) === '
 pruefe('Suchtext enthält Telefonnummer ohne Leerzeichen', mitgliedSuchtext(leute[1]).includes('01512345678'));
 let r = fl({});
 gleich('ohne Filter: alle, nach Nachname', ids(r), 'abcde');
-gleich('Chips der Gruppen mit Zahlen, „Ohne Status“ nur wenn nötig', r.gruppen.map((g) => `${g.label}:${g.anzahl}`),
-  ['Alle:5', 'Aktivitas:2', 'Altherrenschaft:2', 'Ehrenmitglieder:0', 'Ohne Status:1']);
+gleich('Chips der Gruppen mit Zahlen; leere Gruppen nicht, „Sonstige“ nur wenn nötig', r.gruppen.map((g) => `${g.label}:${g.anzahl}`),
+  ['Alle:5', 'Aktivitas:2', 'Altherrenschaft:2', 'Sonstige:1']);
 gleich('Auswahl-Chips mit Zahlen (Hauptort aus den Daten)', r.auswahl.map((a) => `${a.label}:${a.anzahl}`),
   ['Geburtstag in 30 Tagen:3', 'Jubiläum 2026:2', 'In Braunschweig:3', 'Ohne E-Mail:1', 'Ohne Anschrift:1']);
 pruefe('keine Status-Chips ohne gewählte Gruppe', r.status.length === 0);
@@ -137,7 +137,7 @@ r = fl({ gruppe: 'Aktivitas' });
 gleich('Gruppe Aktivitas', ids(r), 'ab');
 gleich('… Status-Chips nur für vorkommende Status', r.status.map((x) => `${x.label}:${x.anzahl}`), ['Fux:1', 'Aktiver Bursche:1']);
 gleich('… Gruppe und Status', ids(fl({ gruppe: 'Aktivitas', status: 'Aktiver Bursche' })), 'b');
-gleich('Ohne Status', ids(fl({ gruppe: '_ohne' })), 'e');
+gleich('Sonstige', ids(fl({ gruppe: '_ohne' })), 'e');
 r = fl({ auswahl: 'geburtstag' });
 gleich('Geburtstag in 30 Tagen: nach dem nächsten Geburtstag (heute zuerst)', ids(r), 'dab');
 gleich('Jubiläum: nach Jahren im Bund (50 vor 25)', ids(fl({ auswahl: 'jubilaeum' })), 'cd');
@@ -150,6 +150,39 @@ gleich('mit Suche: Kneipname, Telefonnummer ohne Leerzeichen, Beruf', [ids(fl({ 
 r = fl({ gruppe: 'Gibtsnicht', status: 'Fux', auswahl: 'unbekannt' });
 gleich('Unbekanntes aus der Adresse gilt als „alle“', [r.filter, ids(r)], [{ gruppe: '', status: '', auswahl: '' }, 'abcde']);
 gleich('… auch Status außerhalb der Gruppe und Eigenschaften von Objekten', [fl({ gruppe: 'Altherrenschaft', status: 'Fux' }).filter.status, fl({ gruppe: '__proto__' }).filter.gruppe, fl({ gruppe: 'toString' }).filter.gruppe], ['', '', '']);
+// Echte Verzeichnisse: Abkürzungen, Status ohne Gruppe, leere Status, Verstorbene
+pruefe('Abkürzungen zählen wie ausgeschrieben', ['AH', 'A.H.', 'a. h.', 'Alter Herr', 'alter  herr '].every((x) => statusSchluessel(x) === 'alter herr')
+  && statusSchluessel('aB') === 'aktiver bursche' && statusSchluessel('i.a.B.') === 'inaktiver bursche' && statusSchluessel('Fuchs') === 'fux'
+  && statusSchluessel('EM') === 'ehrenmitglied' && statusSchluessel('VG') === 'verkehrsgast' && statusSchluessel('Bursch') === 'bursche');
+const echt = [
+  { id: '1', nachname: 'Eins', status: 'AH', geburtstag: '1951-12-20', rezeption: '1976' },
+  { id: '2', nachname: 'Zwei', status: 'A.H.', geburtstag: '', rezeption: '' },
+  { id: '3', nachname: 'Drei', status: 'Konkneipant' },
+  { id: '4', nachname: 'Vier', status: 'konkneipant' },
+  { id: '5', nachname: 'Fünf', status: '' },
+  { id: '6', nachname: 'Sechs', status: 'verstorben', geburtstag: '1940-12-15', rezeption: '1976' },
+  { id: '7', nachname: 'Sieben', status: 'AH', geburtstag: '1945-12-18', rezeption: '2001', weitere: [{ feld: 'Todestag', wert: '03.05.2024' }] },
+  { id: '8', nachname: 'Acht', status: 'aB', geburtstag: '2004-12-30', rezeption: '2024' },
+];
+const fe = (f) => mitgliederFiltern(echt, f, { statusGruppen: GRUPPEN, jetzt: new Date(2026, 11, 12) });
+const ze = mitgliederZaehlen(echt, GRUPPEN);
+gleich('Kacheln: Abkürzungen in ihrer Gruppe, „Sonstige“ mit den Status wie geschrieben', [ze.gruppen.map((g) => `${g.name}:${g.anzahl}`), ze.ohneStatus.map((w) => `${w.label}:${w.anzahl}`)],
+  [['Aktivitas:1', 'Altherrenschaft:3', 'Ehrenmitglieder:0'], ['Konkneipant:2', 'ohne Angabe:1', 'verstorben:1']]);
+r = fe({});
+gleich('Chips: Gruppen mit Mitgliedern und „Sonstige“', r.gruppen.map((g) => `${g.label}:${g.anzahl}`), ['Alle:8', 'Aktivitas:1', 'Altherrenschaft:3', 'Sonstige:4']);
+gleich('… Status ohne Gruppe für den Hinweis an Admins', r.unbekannt.map((w) => `${w.label}:${w.anzahl}`), ['Konkneipant:2', 'verstorben:1']);
+r = fe({ gruppe: '_ohne' });
+gleich('„Sonstige“: Status wie im Verzeichnis als Unterauswahl', r.status.map((x) => `${x.label}:${x.anzahl}`), ['Konkneipant:2', 'ohne Angabe:1', 'verstorben:1']);
+gleich('… danach filtern (Schreibweise egal, leer = ohne Angabe)', [ids(fe({ gruppe: '_ohne', status: 'KONKNEIPANT' })), ids(fe({ gruppe: '_ohne', status: '_leer' }))], ['34', '5']);
+gleich('… und es steht im Filter wie im Verzeichnis', fe({ gruppe: '_ohne', status: 'konkneipant' }).filter.status, 'Konkneipant');
+gleich('Altherrenschaft mit „AH“ und „A.H.“ (nach Nachname)', ids(fe({ gruppe: 'Altherrenschaft' })), '172');
+pruefe('Verstorben: Status oder Todestag', verstorben(echt[5]) && verstorben(echt[6]) && !verstorben(echt[0]) && verstorben({ status: '† 2019' }));
+gleich('Geburtstag in 30 Tagen ohne Verstorbene', ids(fe({ auswahl: 'geburtstag' })), '18');
+gleich('Jubiläum ohne Verstorbene', ids(fe({ auswahl: 'jubilaeum' })), '1');
+gleich('runde Geburtstage und Jubiläen ohne Verstorbene', [rundeGeburtstage(echt, { jetzt: new Date(2026, 11, 12), tage: 30 }).map((g) => g.person.id),
+  jubilaeen(echt, 2026).map((j) => j.person.id)], [['1'], ['1']]);
+gleich('Status-Werte zusammengefasst', statusWerte(echt).map((w) => `${w.label}:${w.anzahl}`), ['AH:3', 'Konkneipant:2', 'aB:1', 'ohne Angabe:1', 'verstorben:1']);
+
 pruefe('ohne Hauptort keine Auswahl „In …“', !mitgliederFiltern(leute.slice(2, 4), {}, { statusGruppen: GRUPPEN }).auswahl.some((a) => a.id === 'ort'));
 
 gleich('Blatt „Adressen“ bevorzugt', adressBlatt({ sheets: [{ properties: { title: 'Tabelle1' } }, { properties: { title: 'Adressen' } }] }), 'Adressen');

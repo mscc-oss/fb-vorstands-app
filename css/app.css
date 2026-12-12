@@ -1267,4 +1267,5 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
 .mitglieder-liste { scroll-margin-top: 5rem; }
 .mitglieder-filter .chips { margin-bottom: .125rem; }
 .mitglieder-anzahl { margin: .25rem 0 .5rem; }
-
+.mitglieder-hinweis { margin: .125rem 0 .625rem; }
+.mitglieder-hinweis code { font-size: .8125rem; overflow-wrap: anywhere; }
