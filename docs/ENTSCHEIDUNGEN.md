@@ -67,11 +67,11 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 
 **Folgen:** Keine Namen und keine Einzelbuchungen in der Ablage. Geprüft mit nachgebauten Tabellen in `tests/finanzuebersicht.test.mjs`.
 
-## V7 · Online schreiben, offline lesen
+## V7 · Online schreiben, offline lesen (Laden der App-Dateien: ersetzt durch V18)
 
 **Kontext:** Spät nachgereichte Offline-Änderungen mehrerer Personen erzeugen Konflikte, die niemand auflösen will.
 
-**Entscheidung:** Gelesenes wird zwischengespeichert, Änderungen gehen nur online hinaus. Der Service Worker (`sw.js`) lädt die App-Dateien zuerst aus dem Netz und nur ohne Netz aus dem Zwischenspeicher.
+**Entscheidung:** Gelesenes wird zwischengespeichert, Änderungen gehen nur online hinaus. Der Service Worker (`sw.js`) lädt die App-Dateien zuerst aus dem Netz und nur ohne Netz aus dem Zwischenspeicher. *(Seit V18 kommen die App-Dateien aus dem Speicher der jeweiligen Version; online schreiben, offline lesen gilt weiter.)*
 
 **Folgen:** Ohne Netz ist die App zum Nachsehen da; Speichern meldet einen Fehler statt etwas zurückzuhalten.
 
@@ -187,3 +187,16 @@ Bei der Übernahme gilt: Ohne Blattangabe sucht die App das erste Blatt mit eine
 **Entscheidung:** GitHub Actions führt `.github/workflows/tests.yml` bei jedem Pull Request aus: alle Node-Tests und den Klicktest mit Playwrights eigenem Chromium (wie lokal). Schlägt der Klicktest fehl, hängen seine Bildschirmfotos am Lauf. `pages.yml` ruft denselben Ablauf vor dem Veröffentlichen auf und veröffentlicht nur, wenn er grün ist. Der Klicktest bekommt bei einem Fehler einen zweiten Lauf, damit ein seltenes Zeitproblem im Browser die Veröffentlichung nicht blockiert; ein echter Fehler scheitert zweimal.
 
 **Folgen:** Nach einem Merge dauert es einige Minuten, bis die App online ist. Neue Tests müssen auch auf den Rechnern von GitHub laufen (keine festen Pfade, keine lokalen Dienste, Schriften aus `assets/fonts`). Wer verhindern will, dass ein Pull Request mit roten Tests überhaupt zusammengeführt wird, macht die Prüfungen „Node-Tests“ und „Klicktest“ in den Einstellungen des Repositorys zur Pflicht ([EINRICHTUNG.md](EINRICHTUNG.md), Abschnitt 5).
+
+## V18 · Leistung: App aus dem Speicher, weniger Wege übers Netz
+
+**Kontext:** Die App fragte bei jedem Start alle gut 30 Code-Dateien beim Server nach (V7: zuerst das Netz) – im Mobilnetz über zwei Sekunden, bevor überhaupt etwas zu sehen war. Beim Speichern liefen die Anfragen an Google alle nacheinander, und nach jedem Schritt kam eine eigene für den Verlauf: eine neue Sitzung mit Tagesordnung brauchte 12 Wege übers Netz hintereinander, ein Protokoll 14. Jeder kostet im Mobilnetz eine Viertel- bis eine halbe Sekunde.
+
+**Entscheidung:**
+- **App-Dateien aus dem Speicher der Version.** Der Service Worker legt alle Dateien einer Version auf einmal in einen eigenen Speicher (`fbv-<Version>`, alles oder nichts, beim Server nachgefragt statt aus dem Browser-Speicher) und liefert sie von dort – ohne Netz, auch im Funkloch. Große Dateien, die nicht jede Seite braucht (App-Symbole, großes Wappen der Anmeldung), kommen erst bei Bedarf dazu. Eine neue Version lädt er im Hintergrund; sie übernimmt erst, wenn man „Neu laden“ tippt, nach einer Pause von über fünf Minuten ohne offenen Dialog oder beim nächsten Start. So bekommt eine laufende Seite nie Dateien zweier Versionen. Auf dem eigenen Rechner (`localhost`) bleibt es beim Netz zuerst.
+- **Schneller erster Besuch.** Die Startmodule stehen als `<link rel="modulepreload">` in `index.html` (erzeugt von `tools/update_sw.py`, beim Veröffentlichen neu); den Service Worker meldet die App erst nach der ersten Anzeige an. Das Cockpit lädt Sitzungen und das Protokoll-Fenster erst, wenn man sie öffnet.
+- **Ein Verlauf je Aktion.** Die Tabellen-Schicht sammelt die Einträge (`mitVerlauf`, Option `verlauf`) und hängt sie am Ende mit einer Anfrage an – scheitert unterwegs etwas, für alles bis dahin Geschriebene. Scheitert nur dieses letzte Anhängen, gilt das Speichern trotzdem (Warnung in der Konsole): Die Daten stehen schon, und ein zweiter Versuch legte sonst alles doppelt an.
+- **Gleichzeitig, was nicht aufeinander wartet:** Zeile und Punkte einer neuen Sitzung (die Kennung steht vorab fest, vorher wird alles geprüft), Beschlüsse und Aufgaben, Kalendertermin und Protokoll-Dokument, Verlauf und frischer Stand, Angaben und Inhalt der privaten Konfiguration. Der Termin einer neuen Sitzung trägt gleich die Tagesordnung und den Weg zur Sitzung. Das Adressverzeichnis wird direkt gelesen; die Blätter schlägt die App nur nach, wenn es das erwartete nicht gibt.
+- **Kein zweites Laden nach dem Protokoll:** Den frischen Stand, den das Speichern ohnehin liest, übernimmt die Seite. Nach einer eigenen Änderung teilt der Zwischenspeicher keinen älteren, noch laufenden Abruf mehr.
+
+**Folgen:** Erneutes Öffnen ohne eine einzige Anfrage an den Server (gemessen mit simuliertem Mobilnetz: 2,4 s → 0,2 s bis zum fertigen Cockpit; erster Besuch 4,0 s → 3,3 s). Neue Sitzung 12 → 8 Wege nacheinander, Protokoll 14 → 7, Tagesordnung nachziehen 7 → 5, Start mit Google 2 → 1 für die Einstellungen. Eine neue Version erreicht die Geräte einen Start später oder mit „Neu laden“. Wer Dateien hinzufügt oder entfernt, führt weiter `tools/update_sw.py` aus. Abgesichert durch `tests/service-worker.test.mjs`, `tests/zwischenspeicher.test.mjs`, Prüfungen in Tabellen-Schicht und Backend sowie den Klicktest mit dem Service Worker wie veröffentlicht (Versionswechsel, offline).

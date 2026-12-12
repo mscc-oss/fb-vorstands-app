@@ -74,6 +74,7 @@ In die Übersicht kommen nur Summen: Kontostand, Einnahmen und Ausgaben des Jahr
 - Anmelden mit dem Verbindungskonto; beim ersten Mal die Berechtigungen bestätigen.
 - Im Kalendertermin einer Sitzung steht die Tagesordnung samt Links zur Sitzung und zum Protokoll-Dokument; die App hält sie aktuell. Alle Beschlüsse stehen im **Beschlussbuch** (Sitzungen → „Beschlussbuch“ oder Mehr), durchsuchbar und druckbar.
 - Tipp für die erste Sitzung: Sitzung anlegen, jeder reicht seine TOPs ein. In der Sitzung schreiben alle gemeinsam im Protokoll-Dokument unter „Notizen“ mit (Link auf der Sitzungsseite und im Protokoll-Fenster); Anwesende sowie je TOP Ergebnis, Beschlüsse und Aufgaben kommen ins Protokoll-Fenster der App – beim Speichern trägt sie die App in den Abschnitt der Sitzung ein. Überschrift, Tagesordnung, „Anwesend“ und „Ergebnisse, Beschlüsse und Aufgaben“ im Dokument ändert man in der App; was man dort direkt ändert, überschreibt sie beim nächsten Speichern.
+- Die App startet aus dem Speicher des Geräts und lädt neue Versionen im Hintergrund. Nach einer Veröffentlichung erscheint „Neue Version der App verfügbar“ – „Neu laden“ tippen; sonst läuft die neue Version nach einer längeren Pause oder beim nächsten Start (V18).
 - Beim ersten Anmelden nach dem Update auf das Protokoll-Dokument fragt Google einmal nach dem Zugriff auf Google Docs – zustimmen. Wer noch angemeldet ist, sieht in der App den Hinweis „Zugriff auf Google Docs fehlt“ mit „Neu anmelden“.
 
 ## 8. Amtswechsel
