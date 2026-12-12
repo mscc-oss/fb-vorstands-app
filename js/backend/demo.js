@@ -4,7 +4,7 @@
 import { googleNachbau, dokumentAus, dokumentAlsGoogle, dokumentAendern } from '../vorstand/nachbau.js';
 import { assertWriteAllowed, zieleSetzen } from '../vorstand/waechter.js';
 import { BLAETTER, spaltenVon, datensatzZuZeile } from '../vorstand/schema.js';
-import { topsVon } from '../vorstand/logik.js';
+import { topsVon, sitzungsBeschreibung } from '../vorstand/logik.js';
 import {
   abschnittAnfragen, ersetzenAnfragen, bereicheVon, dokEnde, letzterAbsatzLeer, ueberschriftBei, anwesendText, ergebnisseText,
 } from '../vorstand/protokolldok.js';
@@ -166,7 +166,7 @@ export function demoDaten(jetzt = new Date()) {
   };
   const ganz = (n, tage = 1) => ({ start: { date: tag(n) }, end: { date: tag(n + tage) } });
   const vorstandskalender = [
-    ...sitzungen.map((s) => ({ id: s.kalenderId, summary: s.titel, location: s.ort, ...dt(s.beginn) })),
+    ...sitzungen.map((s) => ({ id: s.kalenderId, summary: s.titel, location: s.ort, description: sitzungsBeschreibung(s, topDaten), ...dt(s.beginn) })),
     { id: 'ev-f1', summary: 'Frist: Gebäudeversicherung: Beitrag zahlen', ...ganz(18) },
     { id: 'ev-f3', summary: 'Frist: Mitgliedermeldung an die Deutsche Sängerschaft', ...ganz(26) },
     { id: 'ev-x1', summary: 'Treffen mit dem Architekten (Dachsanierung)', location: 'Haus', ...dt(um(15, 17, 0), 1.5) },

@@ -15,7 +15,7 @@
 // Hier ist alles rein (ohne Google): Texte und Anfragen für documents.batchUpdate bauen, Antworten von documents.get
 // auswerten. Indizes zählen wie bei Google in UTF-16-Einheiten – genau wie String.length in JavaScript.
 // Geprüft in tests/vorstand-protokolldok.test.mjs; den Wächter dafür regelt js/vorstand/waechter.js.
-import { alsDatum, topsVon } from './logik.js';
+import { alsDatum, topsVon, tagesordnungZeilen } from './logik.js';
 import { fDateLong, fTime, fDate } from '../lib/dates.js';
 
 export const TEILE = ['kopf', 'tagesordnung', 'anwesend', 'ergebnisse'];
@@ -39,7 +39,7 @@ export function kopfText(s) {
 
 /** Tagesordnung als nummerierte Zeilen (einfacher Text, damit das Ersetzen keine Listenformate mitnehmen muss) */
 export function tagesordnungText(tops = []) {
-  return tops.length ? tops.map((t, i) => `${i + 1}. ${t.titel}${t.dauerMin ? ` (${t.dauerMin} Min.)` : ''}`).join('\n') : LEER;
+  return tops.length ? tagesordnungZeilen(tops).join('\n') : LEER;
 }
 
 const name = (email, personen) => personen.find((p) => p.email === String(email || '').toLowerCase())?.name || email;

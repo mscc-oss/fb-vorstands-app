@@ -27,6 +27,7 @@ const CORE = [
   './js/lib/store.js',
   './js/lib/text.js',
   './js/views/aufgaben.js',
+  './js/views/beschluesse.js',
   './js/views/cockpit.js',
   './js/views/einrichtung.js',
   './js/views/finanzen.js',

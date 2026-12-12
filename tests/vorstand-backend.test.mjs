@@ -136,6 +136,25 @@ await backend.tagesordnungNachziehen(fenster.sitzung.id);
 pruefe('Protokoll-Dokument: nachgereichter Punkt in der Tagesordnung, Notiz bleibt', dokText().includes(`\n${vorNach + 1}. Nachgereicht\n`)
   && dokText().includes('Gemeinsame Notiz aus dem Test'));
 gleich('Protokoll-Dokument: ohne Abschnitt zieht nichts nach', await backend.tagesordnungNachziehen('gibt-es-nicht'), null);
+
+// ---- Kalendertermin der Sitzung: Tagesordnung und Wege zur Sitzung und zum Protokoll-Dokument
+const terminText = (id) => kalender().find((e) => e.id === id)?.description || '';
+const fensterJetzt = (await backend.daten()).Sitzungen.find((x) => x.id === fenster.sitzung.id);
+pruefe('Termin: Tagesordnung nach dem Nachziehen, mit nachgereichtem Punkt und Weg ins Dokument', terminText(fensterJetzt.kalenderId).startsWith('Tagesordnung:\n1. Begrüßung\n')
+  && terminText(fensterJetzt.kalenderId).includes(`${vorNach + 1}. Nachgereicht`)
+  && terminText(fensterJetzt.kalenderId).includes('Notizen im Protokoll-Dokument: https://docs.google.com/document/d/demo-protokoll/edit#heading=h.'), terminText(fensterJetzt.kalenderId));
+backend.appUrl = 'https://app.beispiel.de/vorstand/';
+const mitLink = await backend.sitzungMitTagesordnung({ titel: 'Terminsitzung', art: 'Vorstand', beginn: '2027-05-10T19:30', ort: 'Haus' },
+  [{ titel: 'Kasse', dauerMin: '15' }, { titel: 'Verschiedenes' }]);
+gleich('Termin einer neuen Sitzung: Tagesordnung, Sitzung, Dokument', terminText(mitLink.sitzung.kalenderId).split('\n'), [
+  'Tagesordnung:', '1. Kasse (15 Min.)', '2. Verschiedenes', '',
+  `Sitzung und Punkte einreichen: https://app.beispiel.de/vorstand/#/sitzung/${mitLink.sitzung.id}`,
+  `Notizen im Protokoll-Dokument: https://docs.google.com/document/d/demo-protokoll/edit#${mitLink.sitzung.protokollId.split('#')[1]}`,
+]);
+const vorTermin = (await backend.daten()).Sitzungen.find((x) => x.id === mitLink.sitzung.id);
+await backend.protokollSpeichern(vorTermin, { neueTops: [{ schluessel: 'n1', nr: '3', titel: 'Spontan im Protokoll' }] });
+pruefe('Termin: Punkt aus dem Protokoll-Fenster kommt dazu', terminText(mitLink.sitzung.kalenderId).includes('3. Spontan im Protokoll'), terminText(mitLink.sitzung.kalenderId));
+backend.appUrl = '';
 // Ist das Dokument nicht erreichbar, bleibt die Sitzung trotzdem – mit Hinweis
 const ohneDok = erzeugeDemo({});
 ohneDok.backend.cfg.protokollDoc = 'gibt-es-nicht';

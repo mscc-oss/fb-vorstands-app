@@ -10,6 +10,7 @@ export const ROUTES = [
   { path: 'sitzungen', load: v('sitzungen'), tab: 'sitzungen', nav: 'sitzungen', title: 'Sitzungen' },
   { path: 'sitzung/:id', load: v('sitzungen', 'detail'), tab: 'sitzungen', nav: 'sitzungen', title: 'Sitzung' },
   { path: 'sitzung/:id/protokoll', load: v('sitzungen', 'protokoll'), tab: 'sitzungen', nav: 'sitzungen', title: 'Protokoll' },
+  { path: 'beschluesse', load: v('beschluesse'), tab: 'sitzungen', nav: 'sitzungen', title: 'Beschlussbuch' },
   { path: 'termine', load: v('termine'), tab: 'termine', nav: 'termine', title: 'Termine und Fristen' },
   { path: 'mitglieder', load: v('mitglieder'), tab: 'mehr', nav: 'mitglieder', title: 'Mitglieder' },
   { path: 'finanzen', load: v('finanzen'), tab: 'mehr', nav: 'finanzen', title: 'Finanzen' },

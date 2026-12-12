@@ -1157,7 +1157,9 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
 
 /* ---------- Druck (Protokoll) ---------- */
 @media print {
-  .topbar, .tabbar, .footer, .hero-actions, .btn, .back-link, .demo-bar, .offline-bar, .protokoll-aktionen, .toasts { display: none !important; }
+  .topbar, .tabbar, .footer, .hero-actions, .btn, .back-link, .demo-bar, .offline-bar, .protokoll-aktionen, .toasts, .bb-filter, .bb-anzahl, .bb-kopf .chev { display: none !important; }
+  .bb-druckkopf { display: block !important; }
+  .bb-sitzung { break-inside: avoid; box-shadow: none; }
   body { background: #fff; }
   .main { padding: 0; max-width: none; }
   .protokoll { border: 0; box-shadow: none; padding: 0; max-width: none; }
@@ -1225,3 +1227,20 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
 .dok-vorschau h3 { font-size: 1rem; margin: .75rem 0 .25rem; }
 .dok-vorschau p { margin: 0; }
 .dok-vorschau p.dok-liste { padding-left: 1rem; }
+
+/* ---- Beschlussbuch */
+.bb-filter { display: grid; grid-template-columns: minmax(0, 1fr); gap: .625rem; margin-bottom: .75rem; }
+.bb-filter > * { min-width: 0; }
+.bb-filter .input { width: 100%; max-width: 32rem; }
+.bb-filter .chips { margin-bottom: 0; }
+.bb-druckkopf { display: none; margin: 0 0 .75rem; font-weight: 650; }
+.bb-anzahl { margin: 0 0 .5rem; }
+.bb-kopf { display: flex; align-items: center; gap: .75rem; padding: .875rem 1rem; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; min-width: 0; }
+.bb-kopf .grow { display: grid; gap: .125rem; min-width: 0; overflow-wrap: anywhere; }
+.bb-kopf .chev { color: var(--ink-3); flex: none; }
+.bb-kopf:hover strong { text-decoration: underline; text-underline-offset: .2em; }
+.bb-liste { list-style: none; margin: 0; padding: 0; }
+.bb-eintrag { display: grid; gap: .25rem; justify-items: start; padding: .75rem 1rem; min-width: 0; }
+.bb-eintrag + .bb-eintrag { border-top: 1px solid var(--line); }
+.bb-text { margin: 0; overflow-wrap: anywhere; }
+.bb-info { margin: 0; overflow-wrap: anywhere; }
