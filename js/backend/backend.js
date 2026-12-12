@@ -12,14 +12,14 @@
 import { Tabelle } from '../vorstand/tabelle.js';
 import { adressenAusZeilen, adressBlatt } from '../vorstand/adressen.js';
 import { finanzenAusZeilen } from '../vorstand/finanzen.js';
-import { naechsteFaelligkeit, alsDatum, alsIso, heute, topsVon } from '../vorstand/logik.js';
+import { naechsteFaelligkeit, alsDatum, alsIso, heute, topsVon, sitzungsBeschreibung } from '../vorstand/logik.js';
 import { ohneHilfsfelder, zimmerKopf } from '../vorstand/zimmer.js';
 import { istBlatt } from '../vorstand/schema.js';
 import { norm } from '../lib/text.js';
 import { isoDate, addDays } from '../lib/dates.js';
 import {
   TEILE, TEIL_NAMEN, abschnittAnfragen, ersetzenAnfragen, bereicheReparieren, bereicheVon, bereichePruefen, grenzenReparieren,
-  dokEnde, dokLeer, letzterAbsatzLeer, ueberschriftBei, kopfText, tagesordnungText, anwesendText, ergebnisseText,
+  dokEnde, dokLeer, letzterAbsatzLeer, ueberschriftBei, kopfText, tagesordnungText, anwesendText, ergebnisseText, abschnittLink,
 } from '../vorstand/protokolldok.js';
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -99,11 +99,13 @@ export class VorstandBackend {
    * @param {object} o.user  { email, name, photo }
    * @param {'google'|'demo'} [o.modus]
    */
-  constructor({ anfrage, cfg, user, modus = 'google' }) {
+  /** appUrl: öffentliche Adresse der App – für den Link im Kalendertermin einer Sitzung (leer: ohne Link) */
+  constructor({ anfrage, cfg, user, modus = 'google', appUrl = '' }) {
     this.anfrage = anfrage;
     this.cfg = cfg;
     this.user = user;
     this.modus = modus;
+    this.appUrl = String(appUrl || cfg.appUrl || '').trim();
     this.tabelle = new Tabelle({ anfrage, tabellenId: cfg.vorstandDaten, wer: user.email });
   }
 
@@ -256,12 +258,13 @@ export class VorstandBackend {
     let dokFehler = null;
     if (this.cfg.protokollDoc) {
       try {
-        s = await this.protokollAbschnittAnlegen(sitzung, liste);
+        s = await this.dokReihe(() => this.abschnittAnlegen(sitzung, liste));
       } catch (e) {
         dokFehler = e;
         console.warn('Abschnitt im Protokoll-Dokument nicht angelegt', e);
       }
     }
+    await this.terminBeschreibung(s, liste).catch((e) => console.warn('Tagesordnung nicht in den Termin übernommen', e));
     return { sitzung: s, tops: liste, dokFehler };
   }
 
@@ -299,16 +302,21 @@ export class VorstandBackend {
     }
     // Protokoll-Dokument (V16): Anwesend, Ergebnisse, Beschlüsse und Aufgaben in den Abschnitt der Sitzung –
     // mit dem frischen Stand aller Blätter; scheitert das, ist in der App trotzdem alles gespeichert
-    if (this.cfg.protokollDoc) {
+    // Kamen Punkte dazu oder wurden welche umbenannt, zeigt auch der Kalendertermin die neue Tagesordnung
+    const tagesordnungNeu = !!plan.neueTops?.length || !!plan.aendern?.some((x) => x.blatt === 'Tagesordnung');
+    if (this.cfg.protokollDoc || tagesordnungNeu) {
       try {
         await this.dokReihe(async () => {
           const d = await this.daten();
           const s = d.Sitzungen.find((x) => x.id === sitzung.id) || sitzung;
-          await this.protokollAbschnittAktualisieren(s, { tagesordnung: d.Tagesordnung, beschluesse: d.Beschluesse, aufgaben: d.Aufgaben, personen });
+          if (tagesordnungNeu) await this.terminBeschreibung(s, d.Tagesordnung).catch((e) => console.warn('Tagesordnung nicht in den Termin übernommen', e));
+          if (this.cfg.protokollDoc) {
+            await this.protokollAbschnittAktualisieren(s, { tagesordnung: d.Tagesordnung, beschluesse: d.Beschluesse, aufgaben: d.Aufgaben, personen });
+          }
         });
       } catch (e) {
-        aus.dokFehler = e;
-        console.warn('Protokoll-Dokument nicht aktualisiert', e);
+        if (this.cfg.protokollDoc) aus.dokFehler = e;
+        console.warn('Protokoll-Dokument oder Termin nicht nachgezogen', e);
       }
     }
     return aus;
@@ -352,16 +360,25 @@ export class VorstandBackend {
 
   /**
    * Nach Änderungen an der Tagesordnung (Punkt eingereicht, geändert, verschoben, entfernt): die Tagesordnung im
-   * Abschnitt der Sitzung nachziehen – nur, wenn es den Abschnitt schon gibt. Liest die Daten frisch.
+   * Kalendertermin nachziehen und – wenn es den Abschnitt schon gibt – im Protokoll-Dokument. Liest die Daten frisch.
    */
   tagesordnungNachziehen(sitzungId) {
-    if (!this.cfg.protokollDoc || !sitzungId) return Promise.resolve(null);
+    if (!sitzungId) return Promise.resolve(null);
     return this.dokReihe(async () => {
       const d = await this.daten();
       const s = d.Sitzungen.find((x) => x.id === sitzungId);
-      if (!s?.protokollId) return null;
+      if (!s) return null;
+      await this.terminBeschreibung(s, d.Tagesordnung).catch((e) => console.warn('Tagesordnung nicht in den Termin übernommen', e));
+      if (!this.cfg.protokollDoc || !s.protokollId) return s;
       return this.protokollAbschnittAktualisieren(s, { tagesordnung: d.Tagesordnung }, { teile: ['tagesordnung'], anlegen: false });
     });
+  }
+
+  /** Kalendertermin der Sitzung: Tagesordnung und Wege zur Sitzung und zum Protokoll-Dokument in die Beschreibung */
+  async terminBeschreibung(s, tagesordnung = []) {
+    if (!s?.kalenderId) return null;
+    const beschreibung = sitzungsBeschreibung(s, tagesordnung, { appUrl: this.appUrl, dokLink: s.protokollId ? abschnittLink(s.protokollId) : '' });
+    return this.terminAendern(s.kalenderId, { beschreibung });
   }
 
   /**
@@ -387,7 +404,12 @@ export class VorstandBackend {
    * Abschnitt in der Sitzung (`protokollId` = „<Dokument>#heading=h.…“). Gibt die Sitzung mit neuem Stand zurück.
    */
   protokollAbschnittAnlegen(sitzung, tops = []) {
-    return this.dokReihe(() => this.abschnittAnlegen(sitzung, tops));
+    return this.dokReihe(async () => {
+      const neu = await this.abschnittAnlegen(sitzung, tops);
+      // Der Termin bekommt den Weg zum neuen Abschnitt
+      if (neu.protokollId !== sitzung.protokollId) await this.terminBeschreibung(neu, tops).catch((e) => console.warn('Termin nicht ergänzt', e));
+      return neu;
+    });
   }
 
   async abschnittAnlegen(sitzung, tops = []) {

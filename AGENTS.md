@@ -1,6 +1,6 @@
 # Leitfaden für KI-Assistenten und Entwickler
 
-Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt gegen Google Workspace läuft. Sie ist aus der Mitglieder-App entstanden, schreibt aber – eng begrenzt – in eine Tabelle, einen Kalender und ihre Abschnitte im Protokoll-Dokument. Ausführlich: [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) (Aufbau, Datenmodell, Wächter, Tests) und [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) (warum es so ist, V1–V16). Diese Datei ist die verbindliche Kurzfassung.
+Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt gegen Google Workspace läuft. Sie ist aus der Mitglieder-App entstanden, schreibt aber – eng begrenzt – in eine Tabelle, einen Kalender und ihre Abschnitte im Protokoll-Dokument. Ausführlich: [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) (Aufbau, Datenmodell, Wächter, Tests) und [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) (warum es so ist, V1–V17). Diese Datei ist die verbindliche Kurzfassung.
 
 ## Unverhandelbare Regeln
 
@@ -23,6 +23,7 @@ Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt ge
 3. Prüfen (alles muss grün sein):
    - `for t in tests/*.test.mjs; do node "$t"; done` – Wächter, Tabellen-Schicht, Fachlogik, Zimmer, Backend gegen den Nachbau, `Finanzuebersicht.gs`
    - `python3 tests/klicktest.py` – Klicktest im Browser (Handy, Tablet, Computer, Schriftstufe „Sehr groß“), 0 blockierte Anfragen; Bildschirmfotos landen in `tests/ausgabe/`
+   - Beides läuft auch bei jedem Pull Request (`.github/workflows/tests.yml`); veröffentlicht wird nur bei Grün (V17)
 4. **Dokumentation mitpflegen** (Pflicht bei jeder Änderung):
    - `docs/ENTWICKLUNG.md` – Aufbau, Schnittstellen, Datenmodell, Tests, offene Punkte
    - `docs/ENTSCHEIDUNGEN.md` – jede grundlegende Entscheidung als neuer Eintrag (Kontext, Entscheidung, Folgen); geänderte als „ersetzt durch“ markieren
@@ -34,7 +35,7 @@ Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt ge
 - Konfiguration: `config.js` (öffentlich), `js/config.js` (Standardwerte, Zusammenführen, Admins und Ämter), private Konfiguration laden und prüfen: `js/lib/konfiguration.js`, Vorlage `config_vorstand.beispiel.json`
 - Fachlicher Kern ohne Oberfläche: `js/vorstand/` – `schema.js` (Datenmodell), `waechter.js` (Schreibregeln), `tabelle.js` (Tabellen-Schicht), `logik.js` (Fälligkeiten, Zählungen, Jubiläen), `zimmer.js` (Zimmer, Kennzahlen, Übernahme der bisherigen Zimmerliste), `finanzen.js`, `adressen.js` (Adressverzeichnis lesen), `protokolldok.js` (Abschnitte und Bereiche im Protokoll-Dokument, V16), `nachbau.js` (Google-Nachbau für Demo und Tests)
 - Backend: `js/backend/backend.js`; Demo-Daten: `js/backend/demo.js`
-- Seiten: `js/views/<bereich>.js` – `cockpit`, `aufgaben`, `sitzungen` (Liste, Sitzung, Druckansicht des Protokolls), `protokollfenster` (Protokoll schreiben), `termine` (Fristen und Termine), `mitglieder`, `finanzen`, `vermietungen`, `mehr` (Mehr, Einstellungen, Über), `einrichtung`, `login`; gemeinsame Bausteine: `js/views/teile.js` (Laden, Formular-Fenster, Aufgaben-Fenster, Schnelleingabe „Punkt einreichen“, Weg ins Protokoll-Dokument)
+- Seiten: `js/views/<bereich>.js` – `cockpit`, `aufgaben`, `sitzungen` (Liste, Sitzung, Druckansicht des Protokolls), `protokollfenster` (Protokoll schreiben), `beschluesse` (Beschlussbuch), `termine` (Fristen und Termine), `mitglieder`, `finanzen`, `vermietungen`, `mehr` (Mehr, Einstellungen, Über), `einrichtung`, `login`; gemeinsame Bausteine: `js/views/teile.js` (Laden, Formular-Fenster, Aufgaben-Fenster, Schnelleingabe „Punkt einreichen“, Weg ins Protokoll-Dokument)
 - Skript für die Kassenwarte: `apps-script/Finanzuebersicht.gs`
 - Gestaltung: `css/app.css` (Tokens in `:root`, dunkle Darstellung unter `html[data-theme="dunkel"]` – neue Farbliterale brauchen dort einen Gegenpart; eigene Bausteine im Block „Vorstands-App“ am Ende)
 - Tests: `tests/`; Werkzeuge: `tools/`

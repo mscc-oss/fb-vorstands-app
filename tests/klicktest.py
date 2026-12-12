@@ -6,8 +6,8 @@ Klicktest der Vorstands-App im Demo-Modus (Chrome über Playwright).
 
 Prüft auf Handy, Tablet und Computer: jede Seite lädt ohne Fehlermeldung und ohne Konsolenfehler, nichts steht
 seitlich über (auch bei Schriftgröße „Sehr groß“), und die wichtigsten Abläufe funktionieren – Aufgabe anlegen
-und abhaken, Sitzung anlegen, Tagesordnung, Ergebnis und Beschluss, Protokoll und Protokoll-Dokument, Frist und Termin,
-Zimmer und Übernahme, Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein einziger darf blockiert werden).
+und abhaken, Sitzung anlegen (Tagesordnung auch im Kalendertermin), Ergebnis und Beschluss, Protokoll und Protokoll-Dokument,
+Beschlussbuch, Frist und Termin, Zimmer und Übernahme, Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein einziger darf blockiert werden).
 
 Benötigt: pip install playwright; Chrome oder `playwright install chromium`.
 """
@@ -27,7 +27,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
-ROUTES = ['#/', '#/aufgaben', '#/aufgaben?filter=offen', '#/sitzungen', '#/sitzung/s3', '#/sitzung/s1/protokoll', '#/termine',
+ROUTES = ['#/', '#/aufgaben', '#/aufgaben?filter=offen', '#/sitzungen', '#/sitzung/s3', '#/sitzung/s1/protokoll', '#/beschluesse', '#/termine',
           '#/mitglieder', '#/finanzen', '#/vermietungen', '#/mehr', '#/einstellungen', '#/ueber', '#/einrichtung']
 GERAETE = {
     'handy': dict(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=2),
@@ -237,6 +237,13 @@ def ablaeufe(browser, basis, bilder):
     abschnitt = dok_vorschau(page)
     pruefe('Protokoll-Dokument: neuer Abschnitt mit Tagesordnung und Platz für Notizen', 'Klicktest: Kassenbericht (15 Min.)' in abschnitt
            and 'Notizen' in abschnitt and 'Anwesend: –' in abschnitt, abschnitt[:400])
+    termin_text = page.evaluate("""(id) => {
+      const s = window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten'].Sitzungen.find((z) => z[0] === id);
+      const kal = window.fbApp.nachbau.daten.kalender['vorstand@demo'].items;
+      return kal.find((e) => s && s.includes(e.id))?.description || '';
+    }""", page.url.split('#/sitzung/')[1])
+    pruefe('Kalendertermin: Tagesordnung, Weg zur Sitzung und ins Protokoll-Dokument', 'Klicktest: Kassenbericht (15 Min.)' in termin_text
+           and 'Sitzung und Punkte einreichen: ' in termin_text and 'Notizen im Protokoll-Dokument: ' in termin_text, termin_text)
 
     # Punkt einreichen ohne Dialog (V15): tippen, Enter – und gleich den nächsten
     oeffnen(page, '#/sitzung/s3')
@@ -247,6 +254,9 @@ def ablaeufe(browser, basis, bilder):
     page.wait_for_timeout(300)
     pruefe('Punkt eingereicht, Feld bleibt bereit', page.evaluate("() => document.activeElement?.name") == 'punkt'
            and '10 Min.' in page.locator('.top', has_text='Klicktest: Getränkelager').inner_text())
+    page.wait_for_function("""() => (window.fbApp.nachbau.daten.kalender['vorstand@demo'].items.find((e) => e.id === 'ev-s3')?.description || '')
+      .includes('Klicktest: Getränkelager (10 Min.)')""", timeout=8000)
+    pruefe('Eingereichter Punkt steht auch im Kalendertermin', True)
 
     # Protokoll in einem Fenster (V15): Anwesenheit, Ergebnis, Beschluss, Aufgabe, weiterer Punkt – Notizen im Dokument (V16)
     page.locator('.top').first.locator('[data-fokus=ergebnis]').click()
@@ -315,6 +325,25 @@ def ablaeufe(browser, basis, bilder):
            and 'Klicktest-Beschluss' in text and 'Klicktest-Aufgabe aus dem Protokoll' in text and 'spontaner Punkt' in text and 'im Protokoll-Dokument' in text)
     if bilder:
         page.screenshot(path=str(bilder / 'handy-protokoll-nach-klicktest.png'), full_page=True)
+
+    # Beschlussbuch: alle Beschlüsse, Suche, Ergebnis-Filter, zurücksetzen, Weg zur Sitzung
+    oeffnen(page, '#/sitzungen')
+    page.click('.view a[href="#/beschluesse"]')
+    page.wait_for_selector('.bb-eintrag', timeout=8000)
+    pruefe('Beschlussbuch: alle Beschlüsse, auch der neue', page.inner_text('.bb-anzahl') == '4 Beschlüsse'
+           and page.locator('.bb-eintrag', has_text='Klicktest-Beschluss').count() == 1, page.inner_text('.bb-anzahl'))
+    page.fill('.bb-filter [name=suche]', 'klicktest')
+    page.wait_for_timeout(150)
+    pruefe('Beschlussbuch: Suche findet genau den Beschluss, mit Punkt und Weg zur Sitzung', page.locator('.bb-eintrag').count() == 1
+           and page.locator('.bb-kopf').first.get_attribute('href') == '#/sitzung/s3' and 'TOP 1:' in page.inner_text('.bb-eintrag'))
+    page.fill('.bb-filter [name=suche]', '')
+    page.click('[data-ergebnis="abgelehnt"]')
+    pruefe('Beschlussbuch: keine abgelehnten – Hinweis mit „Filter zurücksetzen“', page.locator('.bb-eintrag').count() == 0
+           and page.locator('[data-action=zuruecksetzen]').count() == 1)
+    page.click('[data-action=zuruecksetzen]')
+    pruefe('Beschlussbuch: zurückgesetzt', page.locator('.bb-eintrag').count() == 4 and page.locator('[data-ergebnis=""][aria-pressed="true"]').count() == 1)
+    if bilder:
+        page.screenshot(path=str(bilder / 'handy-beschlussbuch.png'), full_page=True)
 
     # Sitzung aus der Zeit vor dem Protokoll-Dokument: Abschnitt mit einem Klick (V16)
     oeffnen(page, '#/sitzung/s4')

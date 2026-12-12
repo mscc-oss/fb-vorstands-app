@@ -1,5 +1,5 @@
 // Start der Vorstands-App: Anmeldung prüfen, Modus wählen (Google oder Demo), Oberfläche aufbauen
-import { config, isGoogleConfigured, istEingerichtet, isAdminEmail, amtVon } from './config.js';
+import { config, isGoogleConfigured, istEingerichtet, isAdminEmail, amtVon, appBaseUrl } from './config.js';
 import * as auth from './auth.js';
 import { html, setHtml, icon, avatar, toast, openModal, $$ } from './ui.js';
 import { startRouter, navigate, refresh, lastRenderTime } from './router.js';
@@ -166,7 +166,7 @@ async function enterGoogle(fresh) {
     }
   }
   const [{ VorstandBackend }, { api }] = await Promise.all([import('./backend/backend.js'), import('./google/client.js')]);
-  app.backend = new VorstandBackend({ anfrage: (method, url, body) => api(url, { method, body }), cfg: config, user, modus: 'google' });
+  app.backend = new VorstandBackend({ anfrage: (method, url, body) => api(url, { method, body }), cfg: config, user, modus: 'google', appUrl: appBaseUrl() });
   app.user = user;
   app.cfg = config;
   app.mode = 'google';
@@ -191,6 +191,7 @@ function privateConfigError(e) {
 async function enterDemo() {
   const { erzeugeDemo } = await import('./backend/demo.js');
   const d = erzeugeDemo(config);
+  d.backend.appUrl = appBaseUrl(); // Link zur Sitzung im Kalendertermin
   app.backend = d.backend;
   app.nachbau = d.nachbau; // zur Fehlersuche und für den Klicktest: blockierte Anfragen
   app.user = d.user;

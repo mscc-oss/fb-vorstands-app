@@ -4,6 +4,7 @@ import {
   alsIso, datumMitZeit, tageBis, naechsteFaelligkeit, aufgabenSortieren, fristOffen, zahl, euro,
   mitgliederZaehlen, rundeGeburtstage, jubilaeen, rezeptionsJahr, sitzungenTeilen, topsVon,
   topsAusText, textAusTops, mitStandardpunkten, offenePunkte, sitzungVorschlag, beschlussAngenommen, STANDARDPUNKTE,
+  beschlussbuch, sitzungsBeschreibung, tagesordnungZeilen,
 } from '../js/vorstand/logik.js';
 import { finanzenAusZeilen, kategorienVon, jahreVon } from '../js/vorstand/finanzen.js';
 import { adressenAusZeilen, adressBlatt } from '../js/vorstand/adressen.js';
@@ -120,6 +121,55 @@ gleich('Vorschlag: lange her → nächster passender Termin ab morgen', sitzungV
 gleich('Vorschlag: ohne Sitzungen in einer Woche', sitzungVorschlag([], H), { datum: '2026-12-17', zeit: '19:30', ort: 'Haus' });
 gleich('Vorschlag: nur Datum ohne Uhrzeit → 19:30', sitzungVorschlag([{ beginn: '2026-12-01' }], H).zeit, '19:30');
 gleich('Beschluss: angenommen bei mehr Ja als Nein', [beschlussAngenommen('5', '2'), beschlussAngenommen('3', '3'), beschlussAngenommen('', '')], ['ja', 'nein', 'nein']);
+
+// ---- Tagesordnung im Kalendertermin
+const terminTops = [{ id: 'k2', sitzungId: 'k', nr: '2', titel: 'Kasse', dauerMin: '15' }, { id: 'k1', sitzungId: 'k', nr: '1', titel: 'Begrüßung' },
+  { id: 'x', sitzungId: 'andere', nr: '1', titel: 'Fremd' }];
+gleich('Kalendertermin: Tagesordnung und Wege', sitzungsBeschreibung({ id: 'k' }, terminTops, { appUrl: 'https://app.beispiel.de/vorstand', dokLink: 'https://docs.google.com/document/d/D/edit#heading=h.1' }).split('\n'), [
+  'Tagesordnung:', '1. Begrüßung', '2. Kasse (15 Min.)', '',
+  'Sitzung und Punkte einreichen: https://app.beispiel.de/vorstand/#/sitzung/k', 'Notizen im Protokoll-Dokument: https://docs.google.com/document/d/D/edit#heading=h.1',
+]);
+gleich('Kalendertermin: ohne Punkte und ohne Adressen', sitzungsBeschreibung({ id: 'leer' }, terminTops).split('\n'),
+  ['Die Tagesordnung folgt.', '', 'Tagesordnung und Protokoll in der Vorstands-App']);
+gleich('Tagesordnung als Zeilen', tagesordnungZeilen([{ titel: 'A' }, { titel: 'B', dauerMin: '5' }]), ['1. A', '2. B (5 Min.)']);
+
+// ---- Beschlussbuch
+const bbDaten = {
+  Sitzungen: [
+    { id: 'a', titel: 'Vorstandssitzung', art: 'Vorstand', beginn: '2025-11-03T19:30' },
+    { id: 'b', titel: 'Vorstandssitzung', art: 'Vorstand', beginn: '2026-02-02T19:30' },
+    { id: 'c', titel: 'Mitgliederversammlung', art: 'HBV', beginn: '2026-03-10T18:00' },
+  ],
+  Tagesordnung: [
+    { id: 'ta1', sitzungId: 'a', nr: '1', titel: 'Haus' },
+    { id: 'tb1', sitzungId: 'b', nr: '1', titel: 'Kasse' }, { id: 'tb2', sitzungId: 'b', nr: '2', titel: 'Heizung' },
+    { id: 'tc1', sitzungId: 'c', nr: '1', titel: 'Entlastung' },
+  ],
+  Beschluesse: [
+    { id: 'b2', sitzungId: 'b', topId: 'tb2', text: 'Wartungsvertrag für die Heizung abschließen', ja: '5', nein: '1', enthaltung: '0', angenommen: 'ja' },
+    { id: 'b1', sitzungId: 'b', topId: 'tb1', text: 'Kassenprüfer bestätigt', ja: '6', nein: '0', enthaltung: '0', angenommen: 'ja' },
+    { id: 'a1', sitzungId: 'a', topId: 'ta1', text: 'Dachrinne erneuern', ja: '2', nein: '4', enthaltung: '1', angenommen: 'nein' },
+    { id: 'c1', sitzungId: 'c', topId: 'tc1', text: 'Der Vorstand wird entlastet', ja: '20', nein: '0', enthaltung: '2', angenommen: 'ja' },
+    { id: 'weg', sitzungId: 'geloescht', topId: '', text: 'Aus einer gelöschten Sitzung', angenommen: 'ja' },
+  ],
+};
+const bb = beschlussbuch(bbDaten);
+gleich('Beschlussbuch: neueste Sitzung zuerst, je Sitzung nach Tagesordnung', bb.gruppen.map((g) => [g.sitzung.id, g.beschluesse.map((x) => x.id)]),
+  [['c', ['c1']], ['b', ['b1', 'b2']], ['a', ['a1']]]);
+gleich('Beschlussbuch: gelöschte Sitzungen zählen nicht', [bb.anzahl, bb.gesamt], [4, 4]);
+gleich('Beschlussbuch: Jahre mit Zahlen, Ergebnisse', [bb.jahre, bb.ergebnisse], [[{ jahr: 2026, anzahl: 3 }, { jahr: 2025, anzahl: 1 }], { angenommen: 3, abgelehnt: 1 }]);
+gleich('Beschlussbuch: Punkt am Beschluss, Nummer wie auf der Sitzungsseite', [bb.gruppen[1].beschluesse[1].top.titel, bb.gruppen[1].beschluesse[1].topNr], ['Heizung', 2]);
+const heiz = beschlussbuch(bbDaten, { suche: 'HEIZUNG wartung' });
+gleich('Beschlussbuch: Suche – alle Wörter, Groß/klein egal', heiz.gruppen.flatMap((g) => g.beschluesse.map((x) => x.id)), ['b2']);
+gleich('Beschlussbuch: Suche im Punkt und in der Sitzung, Umlaute egal', [beschlussbuch(bbDaten, { suche: 'kasse' }).anzahl,
+  beschlussbuch(bbDaten, { suche: 'Mitgliederversammlung' }).anzahl, beschlussbuch(bbDaten, { suche: 'prufer' }).anzahl,
+  beschlussbuch(bbDaten, { suche: 'pruefer' }).anzahl], [1, 1, 0, 1]);
+const j2026 = beschlussbuch(bbDaten, { jahr: '2026' });
+gleich('Beschlussbuch: Jahr', [j2026.anzahl, j2026.ergebnisse, j2026.jahre.find((j) => j.jahr === 2025).anzahl], [3, { angenommen: 3, abgelehnt: 0 }, 1]);
+const abgelehnt = beschlussbuch(bbDaten, { ergebnis: 'abgelehnt' });
+gleich('Beschlussbuch: nur abgelehnte, Jahreszahlen passen dazu', [abgelehnt.anzahl, abgelehnt.jahre.map((j) => j.anzahl)], [1, [0, 1]]);
+gleich('Beschlussbuch: nichts gefunden', [beschlussbuch(bbDaten, { suche: 'Fahrrad' }).anzahl, beschlussbuch(bbDaten, { suche: 'Fahrrad' }).gruppen.length], [0, 0]);
+gleich('Beschlussbuch: leer', beschlussbuch({}).gesamt, 0);
 
 console.log(`Logik: ${ok} bestanden, ${fehler} fehlgeschlagen`);
 process.exit(fehler ? 1 : 0);

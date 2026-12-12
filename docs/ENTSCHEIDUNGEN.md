@@ -101,13 +101,15 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 
 **Folgen:** Die Prüfung in der Einrichtung liest nur. Alles Übrige (Ablage, Gruppe, Kalender, Freigaben) richtet der Admin bei Google ein – Schritt für Schritt in [EINRICHTUNG.md](EINRICHTUNG.md).
 
-## V11 · Sitzungen und Fristen leben in Tabelle und Kalender zugleich
+## V11 · Sitzungen und Fristen leben in Tabelle und Kalender zugleich (ergänzt: Tagesordnung im Termin)
 
 **Kontext:** Sitzungen und wichtige Fristen sollen im Kalender aller Vorstandsmitglieder auftauchen, ihre Inhalte (Tagesordnung, Zuständigkeit, Wiederholung) aber in der Tabelle stehen.
 
 **Entscheidung:** Eine neue Sitzung legt zuerst den Termin im Vorstandskalender an, dann die Zeile (mit `kalenderId`); scheitert die Zeile, wird der Termin wieder gelöscht. Ändern von Titel, Beginn oder Ort verschiebt den Termin mit, Archivieren löscht ihn. Fristen kommen auf Wunsch als ganztägiger Termin „Frist: …“ in den Kalender. „Erledigt“ setzt bei einmaligen Fristen `erledigtAm`; wiederkehrende (monatlich, vierteljährlich, halbjährlich, jährlich) rücken auf die nächste Fälligkeit, der Termin wandert mit. Der Kalender der Verbindung wird nur gelesen und unter „Termine“ zusammen mit den Vorstandsterminen gezeigt.
 
 **Folgen:** Wer einen Sitzungstermin direkt in Google verschiebt, ändert die Tabelle nicht mit; maßgeblich für die App ist die Tabelle.
+
+*Ergänzt:* Die Beschreibung des Sitzungstermins pflegt die App: die Tagesordnung, der Link zur Sitzung in der App (`appUrl` oder die aktuelle Adresse) und der Link zum Abschnitt im Protokoll-Dokument (V16). Sie zieht sie nach, wenn Punkte eingereicht, geändert, verschoben oder entfernt werden, wenn ein Abschnitt im Protokoll-Dokument entsteht und wenn das Protokoll neue Punkte bringt. Was jemand direkt in Google in die Beschreibung schreibt, überschreibt sie dabei; der Wächter bleibt unverändert (Termine im Vorstandskalender ändern durfte die App schon).
 
 ## V12 · Zimmerliste statt einzelner Mietverhältnisse – einmal übernommen, dann in der App
 
@@ -177,3 +179,11 @@ Bei der Übernahme gilt: Ohne Blattangabe sucht die App das erste Blatt mit eine
 - Die App lädt vom Dokument nur die nötigen Felder (Text mit Positionen, Absatzformat, benannte Bereiche). Wird es trotzdem sehr lang, legt man ein neues an und trägt es ein; Abschnitte älterer Sitzungen bleiben im alten Dokument und werden nicht mehr geändert.
 - Wird eine Sitzung gelöscht, bleibt ihr Abschnitt im Dokument; man löscht ihn dort von Hand.
 - Der Nachbau bildet die genutzte Docs-Schnittstelle nach (`js/vorstand/nachbau.js`) – mit beiden denkbaren Verhalten an Bereichsrändern und beim Ersetzen –, damit Demo und Tests denselben Weg nehmen. Geprüft in `tests/vorstand-waechter.test.mjs` (jede Regel erlaubt und gesperrt), `tests/vorstand-protokolldok.test.mjs` (Abschnitt, Bereiche, Notizen bleiben, Menschen am Rand und mittendrin, zerteilte Bereiche, frühere Dokumente, in allen vier Spielarten), `tests/vorstand-backend.test.mjs` und im Klicktest (Vorschau in der Demo, Abschnitt nachträglich anlegen, Einrichtung).
+
+## V17 · Automatische Tests vor jeder Veröffentlichung
+
+**Kontext:** Node-Tests und Klicktest liefen nur, wenn jemand sie von Hand startete. Jeder Push auf `main` veröffentlicht die App sofort für alle (`pages.yml`) – ein Fehler wäre ungeprüft live gegangen.
+
+**Entscheidung:** GitHub Actions führt `.github/workflows/tests.yml` bei jedem Pull Request aus: alle Node-Tests und den Klicktest mit Playwrights eigenem Chromium (wie lokal). Schlägt der Klicktest fehl, hängen seine Bildschirmfotos am Lauf. `pages.yml` ruft denselben Ablauf vor dem Veröffentlichen auf und veröffentlicht nur, wenn er grün ist. Der Klicktest bekommt bei einem Fehler einen zweiten Lauf, damit ein seltenes Zeitproblem im Browser die Veröffentlichung nicht blockiert; ein echter Fehler scheitert zweimal.
+
+**Folgen:** Nach einem Merge dauert es einige Minuten, bis die App online ist. Neue Tests müssen auch auf den Rechnern von GitHub laufen (keine festen Pfade, keine lokalen Dienste, Schriften aus `assets/fonts`). Wer verhindern will, dass ein Pull Request mit roten Tests überhaupt zusammengeführt wird, macht die Prüfungen „Node-Tests“ und „Klicktest“ in den Einstellungen des Repositorys zur Pflicht ([EINRICHTUNG.md](EINRICHTUNG.md), Abschnitt 5).

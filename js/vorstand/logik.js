@@ -222,3 +222,74 @@ export function jubilaeen(personen, jahr = heute().getFullYear()) {
     .map((x) => ({ ...x, jahre: jahr - x.rezeption }))
     .sort((a, b) => b.jahre - a.jahre || String(a.person.nachname).localeCompare(String(b.person.nachname), 'de'));
 }
+
+/* ---------------------------------------------------------------- Tagesordnung im Kalendertermin */
+
+/** Punkte der Tagesordnung als nummerierte Zeilen: „1. Kassenbericht (15 Min.)“ */
+export const tagesordnungZeilen = (tops = []) => tops.map((t, i) => `${i + 1}. ${t.titel}${t.dauerMin ? ` (${t.dauerMin} Min.)` : ''}`);
+
+/**
+ * Beschreibung des Sitzungstermins im Vorstandskalender: Tagesordnung, dazu der Weg zur Sitzung in der App und zum
+ * Abschnitt im Protokoll-Dokument. Die App pflegt sie – wer sie in Google ändert, verliert das beim nächsten Nachziehen.
+ */
+export function sitzungsBeschreibung(sitzung, tops = [], { appUrl = '', dokLink = '' } = {}) {
+  const liste = topsVon(tops, sitzung.id);
+  const zeilen = liste.length ? ['Tagesordnung:', ...tagesordnungZeilen(liste)] : ['Die Tagesordnung folgt.'];
+  const links = [];
+  if (appUrl) links.push(`Sitzung und Punkte einreichen: ${appUrl.replace(/\/?$/, '/')}#/sitzung/${sitzung.id}`);
+  if (dokLink) links.push(`Notizen im Protokoll-Dokument: ${dokLink}`);
+  if (!links.length) links.push('Tagesordnung und Protokoll in der Vorstands-App');
+  return [...zeilen, '', ...links].join('\n');
+}
+
+/* ---------------------------------------------------------------- Beschlussbuch */
+
+/**
+ * Alle Beschlüsse aus den Sitzungen (gelöschte Sitzungen zählen nicht), neueste Sitzung zuerst, je Sitzung in der
+ * Reihenfolge der Tagesordnung. Filter: Jahr der Sitzung, Ergebnis („angenommen“ | „abgelehnt“) und Suchwörter – jedes
+ * Wort muss im Wortlaut, im Punkt oder in der Sitzung vorkommen (Groß-/Kleinschreibung und Umlaute egal).
+ * Die Zahlen an den Filtern berücksichtigen die jeweils anderen Filter.
+ * @returns {{ gruppen: { sitzung: object, beschluesse: object[] }[], anzahl: number, gesamt: number,
+ *   jahre: { jahr: number, anzahl: number }[], ergebnisse: { angenommen: number, abgelehnt: number } }}
+ */
+export function beschlussbuch({ Sitzungen = [], Tagesordnung = [], Beschluesse = [] } = {}, { suche = '', jahr = '', ergebnis = '' } = {}) {
+  const sitzungen = new Map(Sitzungen.map((s) => [s.id, s]));
+  const tops = new Map(Tagesordnung.map((t) => [t.id, t]));
+  // TOP-Nummer wie auf der Sitzungsseite: Platz in der Tagesordnung (nicht die gespeicherte Nummer)
+  const nummer = new Map();
+  for (const s of Sitzungen) topsVon(Tagesordnung, s.id).forEach((t, i) => nummer.set(t.id, i + 1));
+  const woerter = norm(suche).split(/\s+/).filter(Boolean);
+  const alle = Beschluesse.filter((b) => sitzungen.has(b.sitzungId)).map((b, reihe) => {
+    const sitzung = sitzungen.get(b.sitzungId);
+    const top = tops.get(b.topId) || null;
+    const datum = alsDatum(sitzung.beginn);
+    return {
+      ...b, sitzung, top, topNr: nummer.get(b.topId) || null, reihe, datum,
+      jahr: datum ? datum.getFullYear() : null,
+      abgelehnt: b.angenommen === 'nein',
+      text: String(b.text || ''),
+      such: norm([b.text, top?.titel, sitzung.titel, sitzung.art].filter(Boolean).join(' ')),
+    };
+  });
+  const passtSuche = (x) => woerter.every((w) => x.such.includes(w));
+  const passtJahr = (x) => !jahr || String(x.jahr) === String(jahr);
+  const passtErgebnis = (x) => !ergebnis || (ergebnis === 'abgelehnt' ? x.abgelehnt : !x.abgelehnt);
+
+  const jahre = [...new Set(alle.map((x) => x.jahr).filter((j) => j !== null))].sort((a, b) => b - a)
+    .map((j) => ({ jahr: j, anzahl: alle.filter((x) => x.jahr === j && passtSuche(x) && passtErgebnis(x)).length }));
+  const imJahr = alle.filter((x) => passtSuche(x) && passtJahr(x));
+  const treffer = imJahr.filter(passtErgebnis);
+  const nrVon = (x) => x.topNr || 999;
+  treffer.sort((a, b) => ((b.datum || 0) - (a.datum || 0)) || String(b.sitzung.id).localeCompare(String(a.sitzung.id))
+    || nrVon(a) - nrVon(b) || a.reihe - b.reihe);
+  const gruppen = [];
+  for (const x of treffer) {
+    const letzte = gruppen[gruppen.length - 1];
+    if (letzte?.sitzung.id === x.sitzung.id) letzte.beschluesse.push(x);
+    else gruppen.push({ sitzung: x.sitzung, beschluesse: [x] });
+  }
+  return {
+    gruppen, anzahl: treffer.length, gesamt: alle.length, jahre,
+    ergebnisse: { angenommen: imJahr.filter((x) => !x.abgelehnt).length, abgelehnt: imJahr.filter((x) => x.abgelehnt).length },
+  };
+}

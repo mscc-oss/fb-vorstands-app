@@ -140,6 +140,7 @@ function einladungsLink(app, s, tops, personen) {
     ...tops.map((t, i) => `${i + 1}. ${t.titel}`),
     '',
     `Weitere Punkte bitte in der Vorstands-App einreichen: ${appBaseUrl()}#/sitzung/${s.id}`,
+    ...(s.protokollId ? [`Gemeinsame Notizen im Protokoll-Dokument: ${abschnittLink(s.protokollId)}`] : []),
     '',
     'Viele Grüße',
     app.user.name,
@@ -154,7 +155,8 @@ const stimmen = (b) => `${b.ja || 0} ja · ${b.nein || 0} nein · ${b.enthaltung
 export default async function sitzungen(ctx) {
   const { el, app } = ctx;
   setHtml(el, html`
-    ${hero('Sitzungen', 'Tagesordnung, Notizen, Beschlüsse und Protokoll', html`<button class="btn btn-primary" data-action="neu">${icon('plus', 'icon-sm')}Neue Sitzung</button>`)}
+    ${hero('Sitzungen', 'Tagesordnung, Notizen, Beschlüsse und Protokoll', html`<button class="btn btn-primary" data-action="neu">${icon('plus', 'icon-sm')}Neue Sitzung</button>
+      <a class="btn" href="#/beschluesse">${icon('gavel', 'icon-sm')}Beschlussbuch</a>`)}
     <div data-liste>${skeletonList(3)}</div>`);
   let daten = null;
   on(el, 'click', '[data-action=neu]', () => sitzungDialog(app, { daten }));
