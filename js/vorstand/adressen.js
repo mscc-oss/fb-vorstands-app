@@ -22,6 +22,8 @@ const FELDER = [
   { key: 'email', names: ['E-Mail', 'Email', 'Mail', 'E-Mail-Adresse'] },
   { key: 'geburtstag', names: ['Geburtstag', 'Geburtsdatum', 'Geb.', 'Geboren'] },
   { key: 'rezeption', names: ['Rezeption', 'Aufnahme', 'Eintritt', 'Rezipiert'] },
+  { key: 'aktiv', names: ['aktiv', 'aktiv seit', 'aktiv ab', 'aktiv von', 'Aktivzeit', 'Aktivenzeit', 'aktiviert', 'Aktivierung'] },
+  { key: 'ahSeit', names: ['AH seit', 'AH ab', 'Alter Herr seit', 'AH-Datum', 'Philistrierung', 'philistriert', 'philistriert am', 'Philistrierungsdatum', 'Philister seit'] },
   { key: 'beruf', names: ['Beruf', 'Studium', 'Studium/Beruf', 'Tätigkeit'] },
 ];
 
@@ -134,6 +136,8 @@ export function adressenAusZeilen(zeilen) {
       email: get('email').toLowerCase(),
       geburtstag: geb ? isoDate(geb) : '',
       rezeption: get('rezeption'),
+      aktiv: get('aktiv'),
+      ahSeit: get('ahSeit'),
       beruf: get('beruf'),
       weitere: uebrige.map((j) => ({ feld: kopf[j], wert: alsText(r[j]) })).filter((x) => x.wert),
     });

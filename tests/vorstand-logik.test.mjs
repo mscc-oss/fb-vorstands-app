@@ -5,7 +5,7 @@ import {
   mitgliederZaehlen, rundeGeburtstage, jubilaeen, rezeptionsJahr, sitzungenTeilen, topsVon,
   topsAusText, textAusTops, mitStandardpunkten, offenePunkte, sitzungVorschlag, beschlussAngenommen, STANDARDPUNKTE,
   beschlussbuch, sitzungsBeschreibung, tagesordnungZeilen, geburtstagInfo, bundesjahre,
-  mitgliederFiltern, gruppeVon, hauptort, mitgliedSuchtext, statusSchluessel, verstorben, statusWerte,
+  mitgliederFiltern, gruppeVon, hauptort, mitgliedSuchtext, statusSchluessel, verstorben, statusWerte, jahrAus, aktivJahr, ahJahr,
 } from '../js/vorstand/logik.js';
 import { finanzenAusZeilen, kategorienVon, jahreVon } from '../js/vorstand/finanzen.js';
 import { adressenAusZeilen, adressBlatt, gesperrteSpalte } from '../js/vorstand/adressen.js';
@@ -95,7 +95,8 @@ const voll = adressenAusZeilen([
     'Erik Beispiel', 120, 'bezahlt', 'ja', 'M-1', 'jährlich', '', 'nur dabei', true],
 ]);
 gleich('weitere Angaben: unbekannte Spalten mit Überschrift, leere weg, Häkchen als ja', voll[0].weitere,
-  [{ feld: 'Philistrierung', wert: '12.05.1995' }, { feld: 'Leibbursch', wert: 'Max Muster' }, { feld: 'Briefe', wert: 'ja' }]);
+  [{ feld: 'Leibbursch', wert: 'Max Muster' }, { feld: 'Briefe', wert: 'ja' }]);
+gleich('„Philistrierung“ ist „AH seit“', voll[0].ahSeit, '12.05.1995');
 gleich('bekannte Felder', [voll[0].kneipname, voll[0].mobil, voll[0].beruf], ['Lotse', '0151 2345678', 'Bauingenieur']);
 pruefe('Bank- und Beitragsdaten nirgends in der Person', !/DE00|XXXX|Testbank|bezahlt|M-1|jährlich|120/.test(JSON.stringify(voll)));
 pruefe('gesperrte Spalten erkannt', ['IBAN', 'BIC', 'Bankverbindung', 'Kontonummer', 'Kontoinhaber', 'Beitrag', 'Mitgliedsbeitrag', 'Beitragsstand', 'BLZ',
@@ -148,7 +149,7 @@ gleich('Filter kombiniert', ids(r), 'd');
 gleich('… Zahlen an den Chips berücksichtigen die übrigen Filter', [r.gruppen.find((g) => g.id === 'Aktivitas').anzahl, r.auswahl.find((a) => a.id === 'ohne-email').anzahl], [2, 0]);
 gleich('mit Suche: Kneipname, Telefonnummer ohne Leerzeichen, Beruf', [ids(fl({ suche: 'kranich' })), ids(fl({ suche: '01512345678' })), ids(fl({ gruppe: 'Altherrenschaft', suche: 'architekt' }))], ['c', 'b', 'd']);
 r = fl({ gruppe: 'Gibtsnicht', status: 'Fux', auswahl: 'unbekannt' });
-gleich('Unbekanntes aus der Adresse gilt als „alle“', [r.filter, ids(r)], [{ gruppe: '', status: '', auswahl: '' }, 'abcde']);
+gleich('Unbekanntes aus der Adresse gilt als „alle“', [r.filter, ids(r)], [{ gruppe: '', status: '', auswahl: '', alter: '', aktiv: '', ahseit: '' }, 'abcde']);
 gleich('… auch Status außerhalb der Gruppe und Eigenschaften von Objekten', [fl({ gruppe: 'Altherrenschaft', status: 'Fux' }).filter.status, fl({ gruppe: '__proto__' }).filter.gruppe, fl({ gruppe: 'toString' }).filter.gruppe], ['', '', '']);
 // Echte Verzeichnisse: Abkürzungen, Status ohne Gruppe, leere Status, Verstorbene
 pruefe('Abkürzungen zählen wie ausgeschrieben', ['AH', 'A.H.', 'a. h.', 'Alter Herr', 'alter  herr '].every((x) => statusSchluessel(x) === 'alter herr')
@@ -182,6 +183,29 @@ gleich('Jubiläum ohne Verstorbene', ids(fe({ auswahl: 'jubilaeum' })), '1');
 gleich('runde Geburtstage und Jubiläen ohne Verstorbene', [rundeGeburtstage(echt, { jetzt: new Date(2026, 11, 12), tage: 30 }).map((g) => g.person.id),
   jubilaeen(echt, 2026).map((j) => j.person.id)], [['1'], ['1']]);
 gleich('Status-Werte zusammengefasst', statusWerte(echt).map((w) => `${w.label}:${w.anzahl}`), ['AH:3', 'Konkneipant:2', 'aB:1', 'ohne Angabe:1', 'verstorben:1']);
+
+// „aktiv“ und „AH seit“: Jahre aus allem, was in Verzeichnissen steht; Dekaden-Filter für Alter, aktiv und AH seit
+gleich('Jahr aus Jahreszahl, Datum, Zeitraum, Semester, Datum mit zweistelligem Jahr, Zahl und Tageszahl',
+  ['1976', '12.05.1976', '1976–1981', 'WS 76/77', 'SS 82', 'SoSe 01', 'WS 99/00', '12.05.76', 1976, 28000, '', 'unbekannt', 'WS 1976/77'].map((v) => jahrAus(v, new Date(2026, 11, 12))),
+  [1976, 1976, 1976, 1976, 1982, 2001, 1999, 1976, 1976, 1976, null, null, 1976]);
+const mitAH = adressenAusZeilen([
+  ['Name', 'Status', 'aktiv', 'AH seit', 'Rezeption', 'Geburtsdatum'],
+  ['A', 'AH', 'WS 76/77', '1982', '', '12.03.1956'],
+  ['B', 'Aktiver Bursche', '', '', '2024', '01.06.2004'],
+  ['C', 'verstorben', 'SS 61', 'Philister seit 1967', '', '01.01.1940'],
+]);
+gleich('Spalten „aktiv“ und „AH seit“ erkannt', mitAH.map((p) => [p.aktiv, p.ahSeit]), [['WS 76/77', '1982'], ['', ''], ['SS 61', 'Philister seit 1967']]);
+gleich('aktiv: Spalte, sonst Rezeption; AH seit', mitAH.map((p) => [aktivJahr(p), ahJahr(p)]), [[1976, 1982], [2024, null], [1961, 1967]]);
+const fd = (f) => mitgliederFiltern(mitAH, f, { statusGruppen: GRUPPEN, jetzt: new Date(2026, 11, 12) });
+r = fd({});
+gleich('Dekaden mit Zahlen (Alter ohne Verstorbene)', r.dekaden.map((d) => `${d.label}: ${d.chips.map((c) => `${c.label}:${c.anzahl}`).join(' ')}`),
+  ['Alter: 20–29:1 70–79:1', 'aktiv: 1960er:1 1970er:1 2020er:1', 'AH seit: 1960er:1 1980er:1']);
+gleich('Dekade wählen: Alter 70–79', [ids(fd({ alter: '70' })), fd({ alter: '70' }).dekaden[0].gewaehlt], ['r2', '70–79']);
+gleich('Dekade aktiv und AH seit kombiniert', [ids(fd({ aktiv: '1970', ahseit: '1980' })), ids(fd({ aktiv: '1960', ahseit: '1980' }))], ['r2', '']);
+gleich('… Zahlen an den Dekaden berücksichtigen die übrigen Filter', fd({ aktiv: '1970' }).dekaden.find((d) => d.id === 'ahseit').chips.map((c) => c.anzahl), [0, 1]);
+gleich('Dekade aus der Adresse, die es nicht gibt, gilt als „alle“', [fd({ alter: '35' }).filter.alter, fd({ alter: 'x' }).filter.alter, fd({ ahseit: '1990' }).filter.ahseit], ['', '', '']);
+pruefe('Jubiläum aus „aktiv“, wenn die Rezeption fehlt', jubilaeen([{ id: 'j', aktiv: 'WS 76/77' }], 2026).length === 1);
+pruefe('ohne Angaben keine Dekaden-Filter', mitgliederFiltern([{ id: 'n', name: 'N' }], {}, { statusGruppen: GRUPPEN }).dekaden.length === 0);
 
 pruefe('ohne Hauptort keine Auswahl „In …“', !mitgliederFiltern(leute.slice(2, 4), {}, { statusGruppen: GRUPPEN }).auswahl.some((a) => a.id === 'ort'));
 

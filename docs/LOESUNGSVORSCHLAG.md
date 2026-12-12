@@ -11,7 +11,7 @@ Eine App, mit der der Vorstand seine Aufgaben managt und den Überblick über de
 | Bereich | Was die App leistet |
 |---|---|
 | **Cockpit** | Startseite: meine offenen Aufgaben, nächste Vorstandssitzung mit Tagesordnung, Fristen der nächsten 30 Tage, Kassenstände AHV/HBV, belegte und freie Zimmer, nächste Termine |
-| **Mitglieder** | Zahlen nach Status (Aktivitas, Altherrenschaft …), runde Geburtstage und Bundesjubiläen, Suche im Adressverzeichnis mit vorgefertigten Filtern (Gruppe, Geburtstag bald, Jubiläum, am Ort, ohne E-Mail oder Anschrift); je Person alle Angaben – Kontakt, Anschrift, Geburtstag, Rezeption, Kneipname, Beruf und weitere Spalten, ohne Bank- und Beitragsdaten – nur lesend |
+| **Mitglieder** | Zahlen nach Status (Aktivitas, Altherrenschaft …), runde Geburtstage und Bundesjubiläen, Suche im Adressverzeichnis mit vorgefertigten Filtern (Gruppe, Geburtstag bald, Jubiläum, am Ort, ohne E-Mail oder Anschrift, Dekaden für Alter, aktiv und AH seit); je Person alle Angaben – Kontakt, Anschrift, Geburtstag, Rezeption, aktiv, AH seit, Kneipname, Beruf und weitere Spalten, ohne Bank- und Beitragsdaten – nur lesend |
 | **Finanzen AHV/HBV** | Kontostand, Einnahmen und Ausgaben nach Kategorie und Jahr, Zahl und Summe der offenen Beiträge – aus einer Finanzübersicht, die ein kleines Skript täglich aus den Kassenbüchern erzeugt; nur lesend |
 | **Aufgaben** | Wer macht was bis wann; Liste nach Fälligkeit, Filter nach Bereich, „meine“ und „erledigt“; mehrere Aufgaben in einem Fenster, direkt aus dem Protokoll anlegen |
 | **Termine & Fristen** | Vorstandskalender (Sitzungen, Fristen wie Vereinsregister, Steuer, Versicherungen, DS-Meldungen) plus die Termine der Verbindung zum Mitlesen; wiederkehrende Fristen rücken nach „Erledigt“ weiter |
@@ -135,7 +135,7 @@ Erlaubt ist nur, was hier steht – alles andere wird vor dem Absenden blockiert
 4. **Google Drive:** nichts – weder anlegen noch ändern, kopieren oder freigeben.
 5. **Konfiguration:** Ist eine Nur-lesen-Ressource (Adressverzeichnis, Kassenbücher, Finanzübersicht, Verbindungskalender) als Ziel eingetragen, startet die App nicht.
 
-Getestet ohne Browser mit Node (`tests/*.test.mjs`, 611 Prüfungen, darunter jede Wächter-Regel erlaubt und gesperrt) und im Browser mit einem Klicktest über alle Seiten und Abläufe auf Handy, Tablet und Computer (328 Prüfungen, keine einzige blockierte Anfrage, dazu der Service Worker wie veröffentlicht). Beides läuft bei jedem Pull Request automatisch; veröffentlicht wird nur, wenn alles grün ist (V17).
+Getestet ohne Browser mit Node (`tests/*.test.mjs`, 622 Prüfungen, darunter jede Wächter-Regel erlaubt und gesperrt) und im Browser mit einem Klicktest über alle Seiten und Abläufe auf Handy, Tablet und Computer (335 Prüfungen, keine einzige blockierte Anfrage, dazu der Service Worker wie veröffentlicht). Beides läuft bei jedem Pull Request automatisch; veröffentlicht wird nur, wenn alles grün ist (V17).
 
 ## 6. Datenschutz
 

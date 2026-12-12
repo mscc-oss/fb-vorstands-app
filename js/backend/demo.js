@@ -197,7 +197,7 @@ export function demoDaten(jetzt = new Date()) {
   };
   // Spalten wie in einem echten Verzeichnis, dazu zwei, die die App nicht kennt (erscheinen unter „Weitere Angaben“)
   const adressen = [['Nachname', 'Vorname', 'Titel', 'Kneipname', 'Status', 'Straße', 'PLZ', 'Ort', 'E-Mail', 'Telefon', 'Mobil', 'Geburtsdatum', 'Rezeption',
-    'Beruf', 'Philistrierung', 'Bemerkung']];
+    'aktiv', 'Beruf', 'AH seit', 'Bemerkung']];
   const KNEIPNAMEN = ['Faust', 'Rabe', 'Kiesel', 'Lotse', 'Anker', 'Falke', 'Zirkel', 'Funke', 'Pfeil', 'Dachs', 'Kranich', 'Lupe', 'Hecht', 'Bär', 'Mops', 'Fips', 'Gral'];
   const STUDIUM = ['Maschinenbau', 'Informatik', 'Bauingenieurwesen', 'Elektrotechnik', 'Wirtschaftsingenieurwesen', 'Physik', 'Architektur'];
   const BERUFE = ['Bauingenieur', 'Lehrer', 'Arzt', 'Rechtsanwalt', 'Elektroingenieur', 'Apotheker', 'Architekt', 'Kaufmann', 'Physiker', 'Ingenieur im Ruhestand'];
@@ -237,6 +237,8 @@ export function demoDaten(jetzt = new Date()) {
     adressen.push([nach, vor, titel, status === 'Fux' || status === 'Verkehrsgast' ? '' : KNEIPNAMEN[i % KNEIPNAMEN.length], geschrieben,
       ohneAnschrift ? '' : `${['Am Markt', 'Lindenweg', 'Bergstraße', 'Gartenstraße', 'Schulstraße'][i % 5]} ${1 + (i * 3) % 40}`,
       ohneAnschrift ? '' : plz, ohneAnschrift ? '' : ort, ohneMail ? '' : `${email}@example.org`, `0${150 + (i % 30)} ${1000000 + i * 7919}`, i % 3 ? `01${51 + (i % 9)} ${2000000 + i * 4111}` : '', geburtAngabe, rez,
+      // „aktiv“ als Semester, wie es in vielen Verzeichnissen steht („WS 76/77“, „SS 86“)
+      i % 2 ? `WS ${String(rez).slice(2)}/${String((Number(rez) + 1) % 100).padStart(2, '0')}` : `SS ${String(rez).slice(2)}`,
       aktiv ? `Student ${STUDIUM[i % STUDIUM.length]}` : BERUFE[i % BERUFE.length],
       ['Alter Herr', 'Ehrenmitglied'].includes(status) ? String(Number(rez) + 5) : '',
       i % 11 === 3 ? 'Post bitte nur per E-Mail' : '']);

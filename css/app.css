@@ -1269,3 +1269,7 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
 .mitglieder-anzahl { margin: .25rem 0 .5rem; }
 .mitglieder-hinweis { margin: .125rem 0 .625rem; }
 .mitglieder-hinweis code { font-size: .8125rem; overflow-wrap: anywhere; }
+/* Mitglieder: Dekaden für Alter, aktiv und AH seit – aufklappbar */
+.chip-dekade .icon { margin-left: .25rem; transition: transform .15s; }
+.chip-dekade[aria-expanded="true"] .icon { transform: rotate(180deg); }
+.chip-dekade[aria-expanded="true"]:not([aria-pressed="true"]) { border-color: var(--ink-3); }
