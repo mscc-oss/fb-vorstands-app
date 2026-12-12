@@ -1,9 +1,9 @@
-// Mitglieder: Zahlen nach Status, runde Geburtstage, Bundesjubiläen, Suche – alles aus dem Adressverzeichnis, nur lesen.
-// Ein Tipp auf eine Person zeigt alle ihre Angaben (V19); Bank- und Beitragsdaten liest die App gar nicht erst (V6).
+// Mitglieder: Zahlen nach Status, runde Geburtstage, Bundesjubiläen, Verzeichnis mit vorgefertigten Filtern und Suche –
+// alles aus dem Adressverzeichnis, nur lesen. Ein Tipp auf eine Person zeigt alle ihre Angaben (V19); Bank- und
+// Beitragsdaten liest die App gar nicht erst (V6). Die Filter stehen in der Adresse (#/mitglieder?gruppe=…&auswahl=…).
 import { html, setHtml, icon, hero, sectionTitle, skeletonList, errorBox, emptyState, on, openModal, avatar, copyText } from '../ui.js';
 import { fehltHinweis } from './teile.js';
-import { mitgliederZaehlen, rundeGeburtstage, jubilaeen, alsDatum, geburtstagInfo, bundesjahre } from '../vorstand/logik.js';
-import { matchesQuery } from '../lib/text.js';
+import { mitgliederZaehlen, rundeGeburtstage, jubilaeen, alsDatum, geburtstagInfo, bundesjahre, mitgliederFiltern } from '../vorstand/logik.js';
 import { fDateNoYear, fDateShort, fDayMonth, relDay } from '../lib/dates.js';
 
 const name = (p) => html`${p.nachname || p.name}${p.vorname ? html`<span class="vorname">, ${p.titel ? `${p.titel} ` : ''}${p.vorname}</span>` : ''}`;
@@ -17,15 +17,27 @@ const anschrift = (p) => [p.strasse, plzOrt(p)].filter(Boolean);
 const kartenLink = (adresse) => `${/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)
   ? 'https://maps.apple.com/?q=' : 'https://www.google.com/maps/search/?api=1&query='}${encodeURIComponent(adresse)}`;
 
-/** Alles, wonach man suchen kann – auch Telefonnummern ohne Leerzeichen */
-const suchtext = (p) => [p.name, p.kneipname, p.status, p.strasse, p.plz, p.ort, p.email, p.telefon, p.mobil, ziffern(p.telefon), ziffern(p.mobil),
-  p.beruf, p.rezeption, ...(p.weitere || []).map((w) => w.wert)].join(' ');
-
-/** Eine Zeile mit allen Angaben öffnen; Mail und Anruf direkt daneben */
+/** Eine Zeile mit allen Angaben öffnen; Mail und Anruf direkt daneben. `sub`: eine Zeile oder mehrere */
 const personZeile = (p, sub, rechts = '') => html`<div class="person-row">
   <button type="button" class="grow person-open" data-person="${p.id}" aria-label="Alle Angaben zu ${vollerName(p)}">
-    <span class="name">${name(p)}</span><span class="sub">${sub}</span></button>
+    <span class="name">${name(p)}</span>${[sub].flat().filter(Boolean).map((z) => html`<span class="sub">${z}</span>`)}</button>
   ${rechts}</div>`;
+
+const chip = (art, wert, aktiv, label, zahl) => html`<button type="button" class="chip" data-chip="${art}" data-wert="${wert}" aria-pressed="${aktiv}">${label}<span class="count">${zahl}</span></button>`;
+
+/** Was zur gewählten Auswahl passt, unter dem Namen: wann der Geburtstag ist, wie lange im Bund */
+function zusatz(p, auswahl) {
+  if (auswahl === 'geburtstag') {
+    const g = geburtstagInfo(p.geburtstag);
+    if (!g) return '';
+    return `${g.inTagen === 0 ? 'hat heute Geburtstag' : `Geburtstag ${relDay(g.naechster)} (${fDayMonth(g.naechster)})`}${g.wird ? `, wird ${g.wird}` : ''}`;
+  }
+  if (auswahl === 'jubilaeum') {
+    const jahre = bundesjahre(p.rezeption);
+    return jahre != null ? `${jahre} Jahre im Bund · rezipiert ${p.rezeption}` : '';
+  }
+  return '';
+}
 
 function angabe(feld, wert) {
   return wert ? html`<div><dt>${feld}</dt><dd>${wert}</dd></div>` : '';
@@ -83,7 +95,7 @@ export function mitgliedFenster(p) {
 }
 
 export default async function mitglieder(ctx) {
-  const { el, app } = ctx;
+  const { el, app, query } = ctx;
   setHtml(el, html`${hero('Mitglieder', 'aus dem Adressverzeichnis · nur lesen')}<div data-inhalt>${skeletonList(4)}</div>`);
   if (!app.cfg.adressverzeichnis) {
     setHtml(el.querySelector('[data-inhalt]'), fehltHinweis(app, 'Das Adressverzeichnis'));
@@ -91,21 +103,41 @@ export default async function mitglieder(ctx) {
   }
   let personen = [];
   let suche = '';
+  // vorgefertigte Filter aus der Adresse; Unbekanntes verwirft mitgliederFiltern
+  let filter = { gruppe: query.gruppe || '', status: query.status || '', auswahl: query.auswahl || '' };
+  const statusGruppen = app.cfg.statusGruppen || {};
 
+  /** Filter in die Adresse schreiben, ohne die Seite neu aufzubauen (Neuladen und Zurück behalten ihn) */
+  const adresseSetzen = () => {
+    const q = new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString();
+    const neu = `#/mitglieder${q ? `?${q}` : ''}`;
+    if (location.hash !== neu) history.replaceState(history.state, '', neu);
+  };
+
+  const MAX = 500;
   const trefferZeichnen = () => {
     const box = el.querySelector('[data-treffer]');
     if (!box) return;
-    const treffer = personen
-      .filter((p) => matchesQuery(suchtext(p), suche))
-      .sort((a, b) => String(a.nachname).localeCompare(String(b.nachname), 'de') || String(a.vorname).localeCompare(String(b.vorname), 'de'));
-    setHtml(box, treffer.length ? html`<div class="card menu-list">${treffer.slice(0, 80).map((p) => personZeile(p,
-      [vulgo(p), p.status, p.ort].filter(Boolean).join(' · '),
+    const r = mitgliederFiltern(personen, { ...filter, suche }, { statusGruppen });
+    filter = r.filter;
+    adresseSetzen();
+    setHtml(el.querySelector('[data-filter]'), html`
+      <div class="chips chips-sm" role="group" aria-label="Gruppe">${r.gruppen.map((g) => chip('gruppe', g.id, g.id === filter.gruppe, g.label, g.anzahl))}</div>
+      ${r.status.length ? html`<div class="chips chips-sm" role="group" aria-label="Status">${r.status.map((x) => chip('status', x.id, x.id === filter.status, x.label, x.anzahl))}</div>` : ''}
+      <div class="chips chips-sm" role="group" aria-label="Auswahl">${r.auswahl.map((a) => chip('auswahl', a.id, a.id === filter.auswahl, a.label, a.anzahl))}</div>`);
+    for (const k of el.querySelectorAll('[data-kpi-gruppe]')) k.setAttribute('aria-pressed', String(k.dataset.kpiGruppe === filter.gruppe && !filter.status));
+    const gefiltert = !!(filter.gruppe || filter.status || filter.auswahl || suche.trim());
+    const zuruecksetzen = gefiltert ? html` · <button type="button" class="link" data-action="zuruecksetzen">Filter zurücksetzen</button>` : '';
+    const n = r.treffer.length;
+    setHtml(box, n ? html`<p class="small muted mitglieder-anzahl">${gefiltert ? `${n} von ${personen.length}` : `${n} ${n === 1 ? 'Person' : 'Personen'}`}${zuruecksetzen}</p>
+      <div class="card menu-list">${r.treffer.slice(0, MAX).map((p) => personZeile(p,
+      [[vulgo(p), p.status, p.ort].filter(Boolean).join(' · '), zusatz(p, filter.auswahl)],
       html`<div class="person-actions">
         ${p.email ? html`<a class="btn btn-ghost btn-icon btn-sm" href="mailto:${p.email}" aria-label="E-Mail an ${p.name}">${icon('mail')}</a>` : ''}
         ${p.mobil || p.telefon ? html`<a class="btn btn-ghost btn-icon btn-sm" href="tel:${ziffern(p.mobil || p.telefon)}" aria-label="${p.name} anrufen">${icon('phone')}</a>` : ''}
       </div>`))}</div>
-      ${treffer.length > 80 ? html`<p class="small muted">… und ${treffer.length - 80} weitere – bitte die Suche eingrenzen.</p>` : ''}`
-      : html`<div class="card">${emptyState('search', 'Niemand gefunden')}</div>`);
+      ${n > MAX ? html`<p class="small muted">… und ${n - MAX} weitere – bitte die Suche eingrenzen.</p>` : ''}`
+      : html`<div class="card">${emptyState('search', 'Niemand gefunden', '', gefiltert ? html`<button type="button" class="btn btn-sm" data-action="zuruecksetzen">Filter zurücksetzen</button>` : '')}</div>`);
   };
 
   const zeichnen = (liste) => {
@@ -117,10 +149,10 @@ export default async function mitglieder(ctx) {
     const jubi = jubilaeen(personen, jahr);
     setHtml(el.querySelector('[data-inhalt]'), html`
       <div class="kpis">
-        <div class="card kpi"><span class="kpi-label">Im Verzeichnis</span><span class="kpi-wert">${z.gesamt}</span></div>
-        ${z.gruppen.filter((g) => g.anzahl).map((g) => html`<div class="card kpi"><span class="kpi-label">${g.name}</span><span class="kpi-wert">${g.anzahl}</span>
-          <span class="kpi-sub">${g.status.filter((s) => s.anzahl).map((s) => `${s.anzahl} ${s.name}`).join(' · ')}</span></div>`)}
-        ${z.ohne.length ? html`<div class="card kpi"><span class="kpi-label">Ohne bekannten Status</span><span class="kpi-wert">${z.ohne.length}</span></div>` : ''}
+        <button type="button" class="card kpi kpi-knopf" data-kpi-gruppe="" aria-label="Alle ${z.gesamt} im Verzeichnis zeigen"><span class="kpi-label">Im Verzeichnis</span><span class="kpi-wert">${z.gesamt}</span></button>
+        ${z.gruppen.filter((g) => g.anzahl).map((g) => html`<button type="button" class="card kpi kpi-knopf" data-kpi-gruppe="${g.name}" aria-label="${g.name} zeigen"><span class="kpi-label">${g.name}</span><span class="kpi-wert">${g.anzahl}</span>
+          <span class="kpi-sub">${g.status.filter((s) => s.anzahl).map((s) => `${s.anzahl} ${s.name}`).join(' · ')}</span></button>`)}
+        ${z.ohne.length ? html`<button type="button" class="card kpi kpi-knopf" data-kpi-gruppe="_ohne" aria-label="Ohne bekannten Status zeigen"><span class="kpi-label">Ohne bekannten Status</span><span class="kpi-wert">${z.ohne.length}</span></button>` : ''}
       </div>
       <div class="grid-2">
         <section>
@@ -138,14 +170,37 @@ export default async function mitglieder(ctx) {
             : html`<div class="card card-pad small muted">Keine Jubiläen in diesem Jahr (oder keine Spalte „Rezeption“ im Verzeichnis).</div>`}
         </section>
       </div>
-      ${sectionTitle('Suchen')}
-      <p class="small muted" style="margin-top:-.25rem">Antippen zeigt alle Angaben</p>
-      <div class="search" style="margin-bottom:.75rem">${icon('search')}<input class="input" type="search" data-suche placeholder="Name, Ort, Telefon, Beruf …" value="${suche}" aria-label="Im Adressverzeichnis suchen"></div>
-      <div data-treffer></div>`);
+      <section class="mitglieder-liste" data-liste>
+        ${sectionTitle('Verzeichnis')}
+        <p class="small muted" style="margin-top:-.25rem">Filter und Suche lassen sich kombinieren · Antippen zeigt alle Angaben</p>
+        <div class="search" style="margin-bottom:.625rem">${icon('search')}<input class="input" type="search" data-suche placeholder="Name, Ort, Telefon, Beruf …" value="${suche}" aria-label="Im Adressverzeichnis suchen"></div>
+        <div class="mitglieder-filter" data-filter></div>
+        <div data-treffer></div>
+      </section>`);
     trefferZeichnen();
   };
 
   on(el, 'input', '[data-suche]', (e, input) => { suche = input.value; trefferZeichnen(); });
+  // Chips: antippen wählt, noch einmal antippen hebt auf; „Alle“ hebt die Gruppe auf
+  on(el, 'click', '[data-chip]', (e, b) => {
+    const { chip: art, wert } = b.dataset;
+    if (art === 'gruppe') filter = { ...filter, gruppe: wert === filter.gruppe ? '' : wert, status: '' };
+    else filter = { ...filter, [art]: wert === filter[art] ? '' : wert };
+    trefferZeichnen();
+  });
+  // Kacheln oben: gleich die Gruppe zeigen
+  on(el, 'click', '[data-kpi-gruppe]', (e, b) => {
+    filter = { ...filter, gruppe: b.dataset.kpiGruppe, status: '' };
+    trefferZeichnen();
+    el.querySelector('[data-liste]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  on(el, 'click', '[data-action=zuruecksetzen]', () => {
+    filter = { gruppe: '', status: '', auswahl: '' };
+    suche = '';
+    const feld = el.querySelector('[data-suche]');
+    if (feld) feld.value = '';
+    trefferZeichnen();
+  });
   on(el, 'click', '[data-person]', (e, b) => {
     const p = personen.find((x) => x.id === b.dataset.person);
     if (p) mitgliedFenster(p);

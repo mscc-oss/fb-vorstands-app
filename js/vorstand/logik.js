@@ -245,6 +245,91 @@ export function jubilaeen(personen, jahr = heute().getFullYear()) {
     .sort((a, b) => b.jahre - a.jahre || String(a.person.nachname).localeCompare(String(b.person.nachname), 'de'));
 }
 
+/* ---------------------------------------------------------------- Mitglieder filtern */
+
+const statusSchluessel = (s) => norm(s).replace(/\bbursch\b/g, 'bursche');
+
+/** Gruppe einer Person nach `statusGruppen` (Name der Gruppe) oder '' ohne bekannten Status */
+export function gruppeVon(p, statusGruppen = {}) {
+  const k = statusSchluessel(p?.status);
+  if (!k) return '';
+  return Object.entries(statusGruppen).find(([, liste]) => (liste || []).some((s) => statusSchluessel(s) === k))?.[0] || '';
+}
+
+/** Häufigster Wohnort (mindestens zwei Personen) – bei einer Verbindung meist der Hochschulort */
+export function hauptort(personen) {
+  const zahl = new Map();
+  for (const p of personen) {
+    const k = norm(p.ort);
+    if (!k) continue;
+    const e = zahl.get(k) || { ort: String(p.ort).trim(), n: 0 };
+    e.n++;
+    zahl.set(k, e);
+  }
+  const best = [...zahl.values()].sort((a, b) => b.n - a.n || a.ort.localeCompare(b.ort, 'de'))[0];
+  return best && best.n >= 2 ? best.ort : '';
+}
+
+const ziffern = (s) => String(s || '').replace(/[^\d+]/g, '');
+
+/** Alles, wonach man bei einer Person suchen kann – auch Telefonnummern ohne Leerzeichen */
+export function mitgliedSuchtext(p) {
+  return [p.name, p.kneipname, p.status, p.strasse, p.plz, p.ort, p.email, p.telefon, p.mobil, ziffern(p.telefon), ziffern(p.mobil),
+    p.beruf, p.rezeption, ...(p.weitere || []).map((w) => w.wert)].join(' ');
+}
+
+/** Vorgefertigte Auswahlen der Mitgliederliste; `x` trägt die Person und schon Berechnetes */
+export const MITGLIEDER_AUSWAHL = [
+  { id: 'geburtstag', label: () => 'Geburtstag in 30 Tagen', test: (x) => !!x.geburtstag && x.geburtstag.inTagen <= 30 },
+  { id: 'jubilaeum', label: (k) => `Jubiläum ${k.jahr}`, test: (x, k) => !!x.rezeption && JUBILAEEN.includes(k.jahr - x.rezeption) },
+  { id: 'ort', label: (k) => `In ${k.ort}`, test: (x, k) => norm(x.p.ort) === norm(k.ort), nurMit: (k) => !!k.ort },
+  { id: 'ohne-email', label: () => 'Ohne E-Mail', test: (x) => !x.p.email },
+  { id: 'ohne-anschrift', label: () => 'Ohne Anschrift', test: (x) => !x.p.strasse || !(x.p.plz || x.p.ort) },
+];
+
+/**
+ * Mitgliederliste mit vorgefertigten Filtern: Gruppe (Name aus `statusGruppen`, '_ohne' = ohne bekannten Status),
+ * Status innerhalb der Gruppe, eine Auswahl (MITGLIEDER_AUSWAHL) und Suchwörter. Unbekannte Werte gelten als „alle“.
+ * Liefert die Treffer (nach Name; bei „Geburtstag“ nach dem nächsten Geburtstag, bei „Jubiläum“ nach den Jahren), den
+ * wirksamen Filter und je Chip die Zahl der Treffer, wenn man ihn wählte – die übrigen Filter bleiben dabei.
+ */
+export function mitgliederFiltern(personen, filter = {}, { statusGruppen = {}, jetzt = heute() } = {}) {
+  const k = { jetzt, jahr: jetzt.getFullYear(), ort: hauptort(personen) };
+  const auswahlen = MITGLIEDER_AUSWAHL.filter((a) => !a.nurMit || a.nurMit(k));
+  const liste = personen.map((p) => ({
+    p, gruppe: gruppeVon(p, statusGruppen), status: statusSchluessel(p.status), text: norm(mitgliedSuchtext(p)),
+    geburtstag: geburtstagInfo(p.geburtstag, jetzt), rezeption: rezeptionsJahr(p.rezeption),
+  }));
+  const ohneStatus = liste.filter((x) => !x.gruppe).length;
+  const gruppe = filter.gruppe === '_ohne' ? (ohneStatus ? '_ohne' : '') : (Object.hasOwn(statusGruppen, filter.gruppe ?? '') ? filter.gruppe : '');
+  const statusListe = gruppe && gruppe !== '_ohne' ? (statusGruppen[gruppe] || []) : [];
+  const status = statusListe.find((s) => statusSchluessel(s) === statusSchluessel(filter.status)) || '';
+  const auswahl = auswahlen.some((a) => a.id === filter.auswahl) ? filter.auswahl : '';
+  const f = { gruppe, status, auswahl, suche: String(filter.suche || '') };
+  const passt = (x, g) => {
+    if (g.gruppe && (g.gruppe === '_ohne' ? x.gruppe : x.gruppe !== g.gruppe)) return false;
+    if (g.status && x.status !== statusSchluessel(g.status)) return false;
+    if (g.auswahl && !auswahlen.find((a) => a.id === g.auswahl).test(x, k)) return false;
+    return norm(g.suche).split(/\s+/).filter(Boolean).every((t) => x.text.includes(t));
+  };
+  const zahl = (aenderung) => liste.filter((x) => passt(x, { ...f, ...aenderung })).length;
+  const nachName = (a, b) => String(a.p.nachname).localeCompare(String(b.p.nachname), 'de') || String(a.p.vorname).localeCompare(String(b.p.vorname), 'de');
+  const reihenfolge = auswahl === 'geburtstag' ? (a, b) => a.geburtstag.inTagen - b.geburtstag.inTagen || nachName(a, b)
+    : auswahl === 'jubilaeum' ? (a, b) => a.rezeption - b.rezeption || nachName(a, b) : nachName;
+  return {
+    filter: { gruppe, status, auswahl },
+    treffer: liste.filter((x) => passt(x, f)).sort(reihenfolge).map((x) => x.p),
+    gruppen: [
+      { id: '', label: 'Alle', anzahl: zahl({ gruppe: '', status: '' }) },
+      ...Object.keys(statusGruppen).map((g) => ({ id: g, label: g, anzahl: zahl({ gruppe: g, status: '' }) })),
+      ...(ohneStatus ? [{ id: '_ohne', label: 'Ohne Status', anzahl: zahl({ gruppe: '_ohne', status: '' }) }] : []),
+    ],
+    status: statusListe.length > 1 ? statusListe.filter((s) => liste.some((x) => x.status === statusSchluessel(s)))
+      .map((s) => ({ id: s, label: s, anzahl: zahl({ status: s }) })) : [],
+    auswahl: auswahlen.map((a) => ({ id: a.id, label: a.label(k), anzahl: zahl({ auswahl: a.id }) })),
+  };
+}
+
 /* ---------------------------------------------------------------- Tagesordnung im Kalendertermin */
 
 /** Punkte der Tagesordnung als nummerierte Zeilen: „1. Kassenbericht (15 Min.)“ */

@@ -1260,4 +1260,11 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
 .angaben dd { margin: .0625rem 0 0; overflow-wrap: anywhere; white-space: pre-line; }
 .angabe-zusatz { display: block; font-size: .8125rem; color: var(--ink-3); white-space: normal; }
 .mitglied-quelle { margin: .25rem 0 0; }
+/* Mitglieder: Kacheln wählen die Gruppe, vorgefertigte Filter als Chips */
+.kpi-knopf { font: inherit; text-align: left; cursor: pointer; width: 100%; }
+.kpi-knopf[aria-pressed="true"] { border-color: var(--black); box-shadow: inset 0 0 0 1px var(--black); }
+.kpi-knopf:focus-visible { outline: 2px solid var(--green); outline-offset: .125rem; }
+.mitglieder-liste { scroll-margin-top: 5rem; }
+.mitglieder-filter .chips { margin-bottom: .125rem; }
+.mitglieder-anzahl { margin: .25rem 0 .5rem; }
 

@@ -5,6 +5,7 @@ import {
   mitgliederZaehlen, rundeGeburtstage, jubilaeen, rezeptionsJahr, sitzungenTeilen, topsVon,
   topsAusText, textAusTops, mitStandardpunkten, offenePunkte, sitzungVorschlag, beschlussAngenommen, STANDARDPUNKTE,
   beschlussbuch, sitzungsBeschreibung, tagesordnungZeilen, geburtstagInfo, bundesjahre,
+  mitgliederFiltern, gruppeVon, hauptort, mitgliedSuchtext,
 } from '../js/vorstand/logik.js';
 import { finanzenAusZeilen, kategorienVon, jahreVon } from '../js/vorstand/finanzen.js';
 import { adressenAusZeilen, adressBlatt, gesperrteSpalte } from '../js/vorstand/adressen.js';
@@ -111,6 +112,46 @@ gleich('Geburtstag ohne Jahr: kein Alter', (({ mitJahr, alter, wird, inTagen }) 
 pruefe('kein Geburtstag: nichts', geburtstagInfo('', tag) === null && geburtstagInfo('unbekannt', tag) === null);
 gleich('Jahre im Bund', [bundesjahre('1976', 2026), bundesjahre('WS 1976/77', 2026), bundesjahre('12.05.2001', 2026), bundesjahre('', 2026), bundesjahre('2030', 2026)],
   [50, 50, 25, null, null]);
+// Vorgefertigte Filter der Mitgliederliste
+const GRUPPEN = { Aktivitas: ['Fux', 'Aktiver Bursche', 'Inaktiver Bursche'], Altherrenschaft: ['Alter Herr'], Ehrenmitglieder: ['Ehrenmitglied'] };
+const leute = [
+  { id: 'a', vorname: 'Anton', nachname: 'Adler', name: 'Anton Adler', status: 'Fux', ort: 'Braunschweig', strasse: 'Am Markt 1', plz: '38100', email: 'a@beispiel.de', geburtstag: '2005-12-20', rezeption: '2025' },
+  { id: 'b', vorname: 'Bruno', nachname: 'Berg', name: 'Bruno Berg', status: 'aktiver bursch', ort: 'braunschweig', strasse: 'Lindenweg 2', plz: '38106', email: '', geburtstag: '2003-01-05', rezeption: '2023', mobil: '0151 2345678' },
+  { id: 'c', vorname: 'Carl', nachname: 'Christ', name: 'Dr. Carl Christ', status: 'Alter Herr', ort: 'Hannover', strasse: '', plz: '', email: 'c@beispiel.de', geburtstag: '1956-03-01', rezeption: '1976', kneipname: 'Kranich' },
+  { id: 'd', vorname: 'Dieter', nachname: 'Dach', name: 'Dieter Dach', status: 'Alter Herr', ort: 'Braunschweig', strasse: 'Bergstraße 3', plz: '38102', email: 'd@beispiel.de', geburtstag: '1960-12-12', rezeption: '2001', beruf: 'Architekt' },
+  { id: 'e', vorname: 'Emil', nachname: 'Eck', name: 'Emil Eck', status: 'Freund des Hauses', ort: 'Hamburg', strasse: 'Elbweg 4', plz: '20095', email: 'e@beispiel.de', geburtstag: '', rezeption: '' },
+];
+const fl = (f) => mitgliederFiltern(leute, f, { statusGruppen: GRUPPEN, jetzt: new Date(2026, 11, 12) });
+const ids = (r) => r.treffer.map((p) => p.id).join('');
+pruefe('Gruppe aus dem Status (auch „bursch“ statt „Bursche“, Groß/klein egal)', gruppeVon(leute[1], GRUPPEN) === 'Aktivitas' && gruppeVon(leute[4], GRUPPEN) === '' && gruppeVon({ status: '' }, GRUPPEN) === '');
+pruefe('Hauptort: häufigster Wohnort, Schreibweise egal', hauptort(leute) === 'Braunschweig' && hauptort(leute.slice(2, 3)) === '');
+pruefe('Suchtext enthält Telefonnummer ohne Leerzeichen', mitgliedSuchtext(leute[1]).includes('01512345678'));
+let r = fl({});
+gleich('ohne Filter: alle, nach Nachname', ids(r), 'abcde');
+gleich('Chips der Gruppen mit Zahlen, „Ohne Status“ nur wenn nötig', r.gruppen.map((g) => `${g.label}:${g.anzahl}`),
+  ['Alle:5', 'Aktivitas:2', 'Altherrenschaft:2', 'Ehrenmitglieder:0', 'Ohne Status:1']);
+gleich('Auswahl-Chips mit Zahlen (Hauptort aus den Daten)', r.auswahl.map((a) => `${a.label}:${a.anzahl}`),
+  ['Geburtstag in 30 Tagen:3', 'Jubiläum 2026:2', 'In Braunschweig:3', 'Ohne E-Mail:1', 'Ohne Anschrift:1']);
+pruefe('keine Status-Chips ohne gewählte Gruppe', r.status.length === 0);
+r = fl({ gruppe: 'Aktivitas' });
+gleich('Gruppe Aktivitas', ids(r), 'ab');
+gleich('… Status-Chips nur für vorkommende Status', r.status.map((x) => `${x.label}:${x.anzahl}`), ['Fux:1', 'Aktiver Bursche:1']);
+gleich('… Gruppe und Status', ids(fl({ gruppe: 'Aktivitas', status: 'Aktiver Bursche' })), 'b');
+gleich('Ohne Status', ids(fl({ gruppe: '_ohne' })), 'e');
+r = fl({ auswahl: 'geburtstag' });
+gleich('Geburtstag in 30 Tagen: nach dem nächsten Geburtstag (heute zuerst)', ids(r), 'dab');
+gleich('Jubiläum: nach Jahren im Bund (50 vor 25)', ids(fl({ auswahl: 'jubilaeum' })), 'cd');
+gleich('Am Hauptort', ids(fl({ auswahl: 'ort' })), 'abd');
+gleich('Ohne E-Mail / ohne Anschrift', [ids(fl({ auswahl: 'ohne-email' })), ids(fl({ auswahl: 'ohne-anschrift' }))], ['b', 'c']);
+r = fl({ gruppe: 'Altherrenschaft', auswahl: 'geburtstag' });
+gleich('Filter kombiniert', ids(r), 'd');
+gleich('… Zahlen an den Chips berücksichtigen die übrigen Filter', [r.gruppen.find((g) => g.id === 'Aktivitas').anzahl, r.auswahl.find((a) => a.id === 'ohne-email').anzahl], [2, 0]);
+gleich('mit Suche: Kneipname, Telefonnummer ohne Leerzeichen, Beruf', [ids(fl({ suche: 'kranich' })), ids(fl({ suche: '01512345678' })), ids(fl({ gruppe: 'Altherrenschaft', suche: 'architekt' }))], ['c', 'b', 'd']);
+r = fl({ gruppe: 'Gibtsnicht', status: 'Fux', auswahl: 'unbekannt' });
+gleich('Unbekanntes aus der Adresse gilt als „alle“', [r.filter, ids(r)], [{ gruppe: '', status: '', auswahl: '' }, 'abcde']);
+gleich('… auch Status außerhalb der Gruppe und Eigenschaften von Objekten', [fl({ gruppe: 'Altherrenschaft', status: 'Fux' }).filter.status, fl({ gruppe: '__proto__' }).filter.gruppe, fl({ gruppe: 'toString' }).filter.gruppe], ['', '', '']);
+pruefe('ohne Hauptort keine Auswahl „In …“', !mitgliederFiltern(leute.slice(2, 4), {}, { statusGruppen: GRUPPEN }).auswahl.some((a) => a.id === 'ort'));
+
 gleich('Blatt „Adressen“ bevorzugt', adressBlatt({ sheets: [{ properties: { title: 'Tabelle1' } }, { properties: { title: 'Adressen' } }] }), 'Adressen');
 try {
   adressBlatt({ sheets: [{ properties: { title: 'Tabelle1' } }] }, 'Mitglieder');
