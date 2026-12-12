@@ -8,7 +8,6 @@ import {
   notizenKnopf, dokVorschau, dokFehlerMelden, docsRechtHinweis, tagesordnungNachziehen,
 } from './teile.js';
 import { abschnittLink } from '../vorstand/protokolldok.js';
-import { protokollFenster } from './protokollfenster.js';
 import {
   alsDatum, alsIso, alsUhrzeit, datumMitZeit, sitzungenTeilen, topsVon, topsAusText, mitStandardpunkten, offenePunkte, sitzungVorschlag,
 } from '../vorstand/logik.js';
@@ -205,7 +204,9 @@ export async function detail(ctx) {
   const topVon = (id) => tops().find((t) => t.id === id);
   aufgabenBedienen(el, app, () => ({ aufgaben: daten?.Aufgaben || [], personen }));
   punkteEinreichenBedienen(el, app, () => daten?.Tagesordnung);
-  const protokoll = (fokus = null) => protokollFenster(app, { sitzung: sitzung(), daten, personen, fokus });
+  // Das Protokoll-Fenster erst beim Öffnen laden (V18)
+  const protokoll = (fokus = null) => import('./protokollfenster.js')
+    .then((m) => m.protokollFenster(app, { sitzung: sitzung(), daten, personen, fokus })).catch(showError);
 
   const zeichnen = () => {
     if (!ctx.alive() || !daten) return;

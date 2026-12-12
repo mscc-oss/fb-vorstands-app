@@ -215,7 +215,6 @@ function describeOAuthError(code) {
 
 async function boot() {
   startDarstellung();
-  registerServiceWorker();
   const redirect = auth.handleRedirect();
   const mode = local.get('fbv.mode');
   if (redirect?.error && !redirect.silent) app.loginError = { title: 'Anmeldung nicht möglich', text: describeOAuthError(redirect.error) };
@@ -238,9 +237,12 @@ async function boot() {
 
   auth.setUnauthorizedHandler(onUnauthorized);
   renderShell();
-  startRouter(app);
+  const ersteAnzeige = startRouter(app);
   watchConnection();
   watchVisibility();
+  // Service Worker erst nach der ersten Anzeige: Beim allerersten Besuch lädt er die ganze App in seinen Speicher und
+  // soll der Seite dabei nicht die Leitung wegnehmen (V18)
+  Promise.resolve(ersteAnzeige).catch(() => {}).then(registerServiceWorker);
 }
 
 let reloginOpen = false;
@@ -311,22 +313,49 @@ function watchVisibility() {
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
-    // nach längerer Pause neu laden – aber nicht, solange ein Dialog offen ist
-    if (app.user && hiddenAt && Date.now() - hiddenAt > 5 * 60_000 && Date.now() - lastRenderTime() > 60_000 && !document.querySelector('.modal-backdrop')) refresh();
+    // nach längerer Pause neu laden – aber nicht, solange ein Dialog offen ist; wartet eine neue Version, gleich mit ihr
+    if (!hiddenAt || Date.now() - hiddenAt <= 5 * 60_000 || Date.now() - lastRenderTime() <= 60_000 || document.querySelector('.modal-backdrop')) return;
+    if (neueVersionWartet()) versionWechseln();
+    else if (app.user) refresh();
   });
+}
+
+/* ------------------------------------------------------------------ Service Worker (V18) */
+// Die App startet aus dem Speicher des Service Workers. Eine neue Version lädt er im Hintergrund; sie übernimmt, wenn
+// man „Neu laden“ tippt, nach einer Pause von über fünf Minuten (ohne offenen Dialog) oder beim nächsten Start.
+
+let swRegistrierung = null;
+let wechselGewuenscht = false;
+
+const neueVersionWartet = () => !!(swRegistrierung?.waiting && navigator.serviceWorker?.controller);
+
+/** Die wartende Version übernehmen lassen und neu laden */
+function versionWechseln() {
+  const wartend = swRegistrierung?.waiting;
+  if (!wartend) { location.reload(); return; }
+  wechselGewuenscht = true;
+  wartend.postMessage('skipWaiting');
+  setTimeout(() => location.reload(), 4000); // falls der Wechsel nicht gemeldet wird
 }
 
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
   if (new URLSearchParams(location.search).has('nosw')) return;
+  let neuGeladen = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!wechselGewuenscht || neuGeladen) return; // beim allerersten Start übernimmt er ohne Neuladen
+    neuGeladen = true;
+    location.reload();
+  });
   navigator.serviceWorker.register('sw.js').then((reg) => {
+    swRegistrierung = reg;
+    const melden = () => {
+      if (neueVersionWartet()) toast('Neue Version der App verfügbar', { type: 'info', action: 'Neu laden', onAction: versionWechseln, timeout: 15000 });
+    };
+    melden(); // schon bei einem früheren Besuch geladen
     reg.addEventListener('updatefound', () => {
       const nw = reg.installing;
-      nw?.addEventListener('statechange', () => {
-        if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-          toast('Neue Version der App verfügbar', { type: 'info', action: 'Neu laden', onAction: () => location.reload(), timeout: 15000 });
-        }
-      });
+      nw?.addEventListener('statechange', () => { if (nw.state === 'installed') melden(); });
     });
     setInterval(() => reg.update().catch(() => {}), 60 * 60_000);
   }).catch((e) => console.warn('Service Worker nicht registriert', e));
