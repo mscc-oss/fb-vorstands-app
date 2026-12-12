@@ -4,10 +4,10 @@ import {
   alsIso, datumMitZeit, tageBis, naechsteFaelligkeit, aufgabenSortieren, fristOffen, zahl, euro,
   mitgliederZaehlen, rundeGeburtstage, jubilaeen, rezeptionsJahr, sitzungenTeilen, topsVon,
   topsAusText, textAusTops, mitStandardpunkten, offenePunkte, sitzungVorschlag, beschlussAngenommen, STANDARDPUNKTE,
-  beschlussbuch, sitzungsBeschreibung, tagesordnungZeilen,
+  beschlussbuch, sitzungsBeschreibung, tagesordnungZeilen, geburtstagInfo, bundesjahre,
 } from '../js/vorstand/logik.js';
 import { finanzenAusZeilen, kategorienVon, jahreVon } from '../js/vorstand/finanzen.js';
-import { adressenAusZeilen, adressBlatt } from '../js/vorstand/adressen.js';
+import { adressenAusZeilen, adressBlatt, gesperrteSpalte } from '../js/vorstand/adressen.js';
 
 let ok = 0;
 let fehler = 0;
@@ -86,6 +86,31 @@ const a = adressenAusZeilen([
 ]);
 gleich('Adressen: Kopfzeile gefunden, Felder zugeordnet', a.map((p) => [p.nachname, p.vorname, p.status, p.plz, p.ort, p.geburtstag, p.email]),
   [['Müller', 'Hans', 'Alter Herr', '38106', 'Braunschweig', '1955-03-12', 'hans@example.org']]);
+// Alle Angaben je Person (V19): unbekannte Spalten mit ihrer Überschrift, Bank- und Beitragsdaten nie
+const voll = adressenAusZeilen([
+  ['Nachname', 'Vorname', 'Kneipname', 'Mobil', 'Beruf', 'Philistrierung', 'Leibbursch', 'IBAN', 'BIC', 'Bankverbindung', 'Kontoinhaber',
+    'Beitrag 2026', 'Beitragsstand', 'Lastschrift', 'SEPA-Mandat', 'Zahlungsweise', 'Bemerkung', '', 'Briefe'],
+  ['Beispiel', 'Erik', 'Lotse', '0151 2345678', 'Bauingenieur', '12.05.1995', 'Max Muster', 'DE00 0000 0000 0000 0000 00', 'XXXXDEXX', 'Testbank',
+    'Erik Beispiel', 120, 'bezahlt', 'ja', 'M-1', 'jährlich', '', 'nur dabei', true],
+]);
+gleich('weitere Angaben: unbekannte Spalten mit Überschrift, leere weg, Häkchen als ja', voll[0].weitere,
+  [{ feld: 'Philistrierung', wert: '12.05.1995' }, { feld: 'Leibbursch', wert: 'Max Muster' }, { feld: 'Briefe', wert: 'ja' }]);
+gleich('bekannte Felder', [voll[0].kneipname, voll[0].mobil, voll[0].beruf], ['Lotse', '0151 2345678', 'Bauingenieur']);
+pruefe('Bank- und Beitragsdaten nirgends in der Person', !/DE00|XXXX|Testbank|bezahlt|M-1|jährlich|120/.test(JSON.stringify(voll)));
+pruefe('gesperrte Spalten erkannt', ['IBAN', 'BIC', 'Bankverbindung', 'Kontonummer', 'Kontoinhaber', 'Beitrag', 'Mitgliedsbeitrag', 'Beitragsstand', 'BLZ',
+  'Lastschrift', 'SEPA-Mandat', 'Zahlungsweise', 'Saldo', 'Rückstand', 'Einzugsermächtigung'].every(gesperrteSpalte));
+pruefe('übliche Spalten nicht gesperrt', !['Kontakt', 'Philistrierung', 'Einzug ins Haus', 'Leibbursch', 'Bemerkung', 'Studienfach', 'Firma', 'Hochschule'].some(gesperrteSpalte));
+pruefe('ältere Liste ohne weitere Spalten: leere Liste', Array.isArray(a[0].weitere) && a[0].weitere.length === 0);
+
+// Geburtstag und Jahre im Bund für die Angaben zu einer Person
+const tag = new Date(2026, 11, 12);
+gleich('Geburtstag: Alter und nächster Geburtstag', (({ alter, wird, inTagen }) => [alter, wird, inTagen])(geburtstagInfo('1955-12-24', tag)), [70, 71, 12]);
+gleich('Geburtstag heute: neues Alter', (({ alter, wird, inTagen }) => [alter, wird, inTagen])(geburtstagInfo('12.12.1966', tag)), [60, 60, 0]);
+gleich('Geburtstag schon vorbei: nächstes Jahr', (({ alter, inTagen }) => [alter, inTagen])(geburtstagInfo('1990-01-05', tag)), [36, 24]);
+gleich('Geburtstag ohne Jahr: kein Alter', (({ mitJahr, alter, wird, inTagen }) => [mitJahr, alter, wird, inTagen])(geburtstagInfo('1900-12-20', tag)), [false, null, null, 8]);
+pruefe('kein Geburtstag: nichts', geburtstagInfo('', tag) === null && geburtstagInfo('unbekannt', tag) === null);
+gleich('Jahre im Bund', [bundesjahre('1976', 2026), bundesjahre('WS 1976/77', 2026), bundesjahre('12.05.2001', 2026), bundesjahre('', 2026), bundesjahre('2030', 2026)],
+  [50, 50, 25, null, null]);
 gleich('Blatt „Adressen“ bevorzugt', adressBlatt({ sheets: [{ properties: { title: 'Tabelle1' } }, { properties: { title: 'Adressen' } }] }), 'Adressen');
 try {
   adressBlatt({ sheets: [{ properties: { title: 'Tabelle1' } }] }, 'Mitglieder');

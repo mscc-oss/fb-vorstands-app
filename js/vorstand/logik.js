@@ -1,6 +1,6 @@
 // Fachlogik ohne Oberfläche und ohne Google: Datumswerte, Fristen, Sitzungen, Beträge, Mitglieder. Zimmer: zimmer.js.
 // Alles hier ist rein (gleiche Eingabe → gleiches Ergebnis) und wird in tests/vorstand-logik.test.mjs geprüft.
-import { parseFlexibleDate, isoDate, startOfDay, addDays } from '../lib/dates.js';
+import { parseFlexibleDate, isoDate, startOfDay, addDays, nextBirthday } from '../lib/dates.js';
 import { norm } from '../lib/text.js';
 
 /** Datum aus „2026-12-20“, „2026-12-20T19:30“, „20.12.2026“ (von Hand in Google Tabellen) – sonst null */
@@ -212,6 +212,28 @@ export function rezeptionsJahr(v) {
   if (d) return d.getFullYear();
   const m = String(v ?? '').match(/(19|20)\d{2}/);
   return m ? Number(m[0]) : null;
+}
+
+/** Jahre im Bund seit der Rezeption (null, wenn das Jahr nicht zu erkennen ist) */
+export function bundesjahre(rezeption, jahr = heute().getFullYear()) {
+  const r = rezeptionsJahr(rezeption);
+  return r && r <= jahr ? jahr - r : null;
+}
+
+/**
+ * Geburtstag einer Person (ISO oder wie in der Tabelle): { datum, mitJahr, alter, naechster, inTagen, wird } – ohne
+ * Geburtsjahr (in der Tabelle nur Tag und Monat) bleiben `alter` und `wird` leer.
+ */
+export function geburtstagInfo(v, jetzt = heute()) {
+  const datum = alsDatum(v);
+  if (!datum) return null;
+  const mitJahr = datum.getFullYear() > 1900;
+  const n = nextBirthday(datum, jetzt);
+  return {
+    datum, mitJahr, naechster: n.date, inTagen: n.days,
+    wird: mitJahr ? n.age : null,
+    alter: mitJahr ? (n.days === 0 ? n.age : n.age - 1) : null,
+  };
 }
 
 /** Bundesjubiläen (Jahre seit der Rezeption) in einem Jahr */

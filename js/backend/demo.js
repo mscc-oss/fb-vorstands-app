@@ -195,7 +195,12 @@ export function demoDaten(jetzt = new Date()) {
     const d = addDays(h, inTagen);
     return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear() - alter}`;
   };
-  const adressen = [['Nachname', 'Vorname', 'Titel', 'Status', 'Straße', 'PLZ', 'Ort', 'E-Mail', 'Telefon', 'Geburtsdatum', 'Rezeption']];
+  // Spalten wie in einem echten Verzeichnis, dazu zwei, die die App nicht kennt (erscheinen unter „Weitere Angaben“)
+  const adressen = [['Nachname', 'Vorname', 'Titel', 'Kneipname', 'Status', 'Straße', 'PLZ', 'Ort', 'E-Mail', 'Telefon', 'Mobil', 'Geburtsdatum', 'Rezeption',
+    'Beruf', 'Philistrierung', 'Bemerkung']];
+  const KNEIPNAMEN = ['Faust', 'Rabe', 'Kiesel', 'Lotse', 'Anker', 'Falke', 'Zirkel', 'Funke', 'Pfeil', 'Dachs', 'Kranich', 'Lupe', 'Hecht', 'Bär', 'Mops', 'Fips', 'Gral'];
+  const STUDIUM = ['Maschinenbau', 'Informatik', 'Bauingenieurwesen', 'Elektrotechnik', 'Wirtschaftsingenieurwesen', 'Physik', 'Architektur'];
+  const BERUFE = ['Bauingenieur', 'Lehrer', 'Arzt', 'Rechtsanwalt', 'Elektroingenieur', 'Apotheker', 'Architekt', 'Kaufmann', 'Physiker', 'Ingenieur im Ruhestand'];
   const statusPlan = [
     ...Array(4).fill('Fux'), ...Array(8).fill('Aktiver Bursche'), ...Array(5).fill('Inaktiver Bursche'),
     ...Array(26).fill('Alter Herr'), ...Array(2).fill('Ehrenmitglied'), 'Verkehrsgast',
@@ -220,8 +225,14 @@ export function demoDaten(jetzt = new Date()) {
     const geburt = f.geburt || `${String(1 + Math.floor(rnd() * 28)).padStart(2, '0')}.${String(1 + Math.floor(rnd() * 12)).padStart(2, '0')}.${jahr - alter}`;
     const rez = f.rezeption || String(jahr - Math.max(0, alter - 20 - Math.floor(rnd() * 3)));
     const email = `${vor}.${nach}`.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
-    adressen.push([nach, vor, !aktiv && rnd() < 0.25 ? 'Dr.' : '', status, `${['Am Markt', 'Lindenweg', 'Bergstraße', 'Gartenstraße', 'Schulstraße'][i % 5]} ${1 + (i * 3) % 40}`,
-      plz, ort, `${email}@example.org`, `0${150 + (i % 30)} ${1000000 + i * 7919}`, geburt, rez]);
+    // ohne zusätzliche Zufallszahlen, damit die übrigen Demo-Daten gleich bleiben
+    const titel = !aktiv && rnd() < 0.25 ? 'Dr.' : '';
+    adressen.push([nach, vor, titel, status === 'Fux' || status === 'Verkehrsgast' ? '' : KNEIPNAMEN[i % KNEIPNAMEN.length], status,
+      `${['Am Markt', 'Lindenweg', 'Bergstraße', 'Gartenstraße', 'Schulstraße'][i % 5]} ${1 + (i * 3) % 40}`,
+      plz, ort, `${email}@example.org`, `0${150 + (i % 30)} ${1000000 + i * 7919}`, i % 3 ? `01${51 + (i % 9)} ${2000000 + i * 4111}` : '', geburt, rez,
+      aktiv ? `Student ${STUDIUM[i % STUDIUM.length]}` : BERUFE[i % BERUFE.length],
+      ['Alter Herr', 'Ehrenmitglied'].includes(status) ? String(Number(rez) + 5) : '',
+      i % 11 === 3 ? 'Post bitte nur per E-Mail' : '']);
   });
 
   /* ------------------------------------------------------------ Finanzübersicht (nur Summen) */
