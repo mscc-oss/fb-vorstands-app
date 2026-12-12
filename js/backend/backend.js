@@ -232,8 +232,8 @@ export class VorstandBackend {
 
   /**
    * Neue Sitzung: Termin im Vorstandskalender, dann die Zeile; scheitert die Zeile, verschwindet der Termin wieder. Die
-   * Kennung steht vorab fest – so trägt der Termin von Anfang an die Tagesordnung und den Weg zur Sitzung (V18).
-   * `tops`: geplante Punkte ({ titel, dauerMin }) für die Beschreibung; `verlauf`: Sammelliste der Tabellen-Schicht.
+   * Kennung steht vorab fest – so trägt der Termin von Anfang an den Weg zur Sitzung (V18). `verlauf`: Sammelliste der
+   * Tabellen-Schicht.
    */
   async sitzungAnlegen(d, { verlauf = null } = {}) {
     const id = this.tabelle.id();
