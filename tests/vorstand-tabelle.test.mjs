@@ -222,6 +222,45 @@ await wirft('mehrere ändern: doppelter Eintrag', () => zaehlend.aendernMehrere(
 await wirft('mehrere ändern: ohne Stand', () => zaehlend.aendernMehrere([{ blatt: 'Aufgaben', id: aufgabeX.id, felder: {} }]));
 await wirft('mehrere ändern: Verlauf nicht', () => zaehlend.aendernMehrere([{ blatt: 'Verlauf', id: 'x', felder: {}, stand: '' }]));
 
+// ---- Mehrere Schritte, ein Verlauf (V18)
+{
+  const appends = () => n.anfragen.filter((a) => a.method === 'POST' && decodeURIComponent(a.url).includes("'Verlauf'!A1:append")).length;
+  const vorher = zeilen('Verlauf').length;
+  const a0 = appends();
+  const erg = await anna.mitVerlauf(async (verlauf) => {
+    const x = await anna.anlegen('Aufgaben', { titel: 'Sammeln 1', status: 'offen', prioritaet: 'normal', bereich: 'Allgemein' }, { verlauf });
+    const [y] = await anna.anlegenMehrere('Aufgaben', [{ titel: 'Sammeln 2', status: 'offen', prioritaet: 'normal', bereich: 'Allgemein' }], { verlauf });
+    const x2 = await anna.aendern('Aufgaben', x.id, { status: 'erledigt' }, { stand: x.geaendert, zeile: x._zeile, verlauf });
+    await anna.aendernMehrere([{ blatt: 'Aufgaben', id: y.id, stand: y.geaendert, zeile: y._zeile, archivieren: true }], { verlauf });
+    pruefe('gesammelt: noch nichts im Verlauf', zeilen('Verlauf').length === vorher && verlauf.length === 4);
+    return x2;
+  });
+  pruefe('mitVerlauf gibt das Ergebnis zurück', erg.status === 'erledigt');
+  pruefe('vier Einträge mit einer einzigen Anfrage', zeilen('Verlauf').length === vorher + 4 && appends() === a0 + 1);
+  const V = spaltenVon('Verlauf');
+  const neu4 = zeilen('Verlauf').slice(-4);
+  pruefe('… in der Reihenfolge der Schritte', neu4.map((z) => z[V.indexOf('aktion')]).join() === 'angelegt,angelegt,geändert,archiviert');
+  pruefe('… jeder mit seinem eigenen Zeitpunkt', new Set(neu4.map((z) => z[V.indexOf('wann')])).size === 4);
+
+  // Scheitert ein Schritt, kommt trotzdem alles bis dahin in den Verlauf – gemeldet wird der Fehler des Schritts
+  const vorher2 = zeilen('Verlauf').length;
+  await wirft('Schritt scheitert: dessen Fehler', () => anna.mitVerlauf(async (verlauf) => {
+    await anna.anlegen('Aufgaben', { titel: 'Vor dem Fehler', status: 'offen', prioritaet: 'normal', bereich: 'Allgemein' }, { verlauf });
+    await anna.anlegen('Aufgaben', { titel: 'kaputt', status: 'gibtsnicht' }, { verlauf });
+  }));
+  pruefe('… der geschriebene Schritt steht im Verlauf', zeilen('Verlauf').length === vorher2 + 1);
+
+  // Vorab vergebene Kennung und reines Prüfen
+  const mitId = await anna.anlegen('Aufgaben', { titel: 'Mit Kennung', status: 'offen', prioritaet: 'normal', bereich: 'Allgemein' }, { id: 'vorab-1' });
+  pruefe('anlegen mit vorab vergebener Kennung', mitId.id === 'vorab-1' && zeilen('Aufgaben').some((z) => z[0] === 'vorab-1'));
+  const a1 = n.anfragen.length;
+  await wirft('prüfen: Pflichtfeld fehlt', async () => anna.pruefen('Aufgaben', [{ titel: 'gut', status: 'offen' }, { titel: '' }]));
+  await wirft('prüfen: Wert nicht erlaubt', async () => anna.pruefen('Aufgaben', [{ titel: 'x', status: 'gibtsnicht' }]));
+  await wirft('prüfen: Verlauf ist kein Datensatz-Blatt', async () => anna.pruefen('Verlauf', [{}]));
+  anna.pruefen('Aufgaben', [{ titel: 'gut', status: 'offen', prioritaet: 'normal', bereich: 'Allgemein' }]);
+  pruefe('prüfen schickt keine Anfrage', n.anfragen.length === a1);
+}
+
 // ---- Die Tabellen-Schicht hat nie etwas versucht, das der Wächter sperrt
 pruefe('0 Verstöße der Tabellen-Schicht', n.blockiert.length === 0 && n2.blockiert.length === 0);
 

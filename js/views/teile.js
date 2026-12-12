@@ -39,9 +39,13 @@ export function personenLaden(app, onData) {
   return app.load('personen', () => app.backend.personen(), onData, { maxAge: 6 * 3600_000 });
 }
 
-/** Nach einer Änderung: Zwischenspeicher vergessen, Meldung zeigen, Seite neu aufbauen */
-export async function nachAenderung(app, text = '') {
-  await app.forget(DATEN_SCHLUESSEL);
+/**
+ * Nach einer Änderung: Zwischenspeicher vergessen, Meldung zeigen, Seite neu aufbauen. `daten`: frischer Stand, den das
+ * Speichern ohnehin gelesen hat – dann zeigt die Seite ihn sofort, ohne erneut zu laden (V18).
+ */
+export async function nachAenderung(app, text = '', { daten = null } = {}) {
+  if (daten) await app.remember(DATEN_SCHLUESSEL, daten);
+  else await app.forget(DATEN_SCHLUESSEL);
   if (text) toast(text);
   app.refresh();
 }

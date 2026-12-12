@@ -3,7 +3,7 @@ import { config, isGoogleConfigured, istEingerichtet, isAdminEmail, amtVon, appB
 import * as auth from './auth.js';
 import { html, setHtml, icon, avatar, toast, openModal, $$ } from './ui.js';
 import { startRouter, navigate, refresh, lastRenderTime } from './router.js';
-import { cachedLoad, local, kv } from './lib/store.js';
+import { cachedLoad, local, kv, invalidate } from './lib/store.js';
 import { firstName } from './lib/text.js';
 import { loadPrivateConfig, clearPrivateConfigCache } from './lib/konfiguration.js';
 import { startDarstellung } from './lib/darstellung.js';
@@ -49,9 +49,18 @@ const app = {
     return cachedLoad(`${this.user.email}:${key}`, fetcher, onData, opts);
   },
 
-  /** Zwischengespeicherten Stand verwerfen (nach einer eigenen Änderung) */
+  /** Zwischengespeicherten Stand verwerfen (nach einer eigenen Änderung) – auch einen gerade laufenden Abruf */
   forget(key) {
-    return this.user && this.mode === 'google' ? kv.del(`${this.user.email}:${key}`).catch(() => {}) : Promise.resolve();
+    if (!this.user || this.mode !== 'google') return Promise.resolve();
+    invalidate(`${this.user.email}:${key}`);
+    return kv.del(`${this.user.email}:${key}`).catch(() => {});
+  },
+
+  /** Frischen Stand übernehmen, der ohnehin gerade gelesen wurde – spart der Seite das erneute Laden (V18) */
+  remember(key, v) {
+    if (!this.user || this.mode !== 'google') return Promise.resolve();
+    invalidate(`${this.user.email}:${key}`);
+    return kv.set(`${this.user.email}:${key}`, { t: Date.now(), v }).catch(() => {});
   },
 
   async clearCache() {
@@ -342,10 +351,16 @@ function registerServiceWorker() {
   if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
   if (new URLSearchParams(location.search).has('nosw')) return;
   let neuGeladen = false;
+  const warSchonDa = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!wechselGewuenscht || neuGeladen) return; // beim allerersten Start übernimmt er ohne Neuladen
-    neuGeladen = true;
-    location.reload();
+    if (neuGeladen) return;
+    if (wechselGewuenscht) {
+      neuGeladen = true;
+      location.reload();
+    } else if (warSchonDa) {
+      // in einem anderen Fenster gewechselt: diese Seite läuft noch mit der alten Fassung
+      toast('Neue Version der App aktiv', { type: 'info', action: 'Neu laden', onAction: () => location.reload(), timeout: 15000 });
+    } // beim allerersten Start übernimmt er still
   });
   navigator.serviceWorker.register('sw.js').then((reg) => {
     swRegistrierung = reg;
