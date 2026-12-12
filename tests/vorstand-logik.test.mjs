@@ -3,6 +3,7 @@
 import {
   alsIso, datumMitZeit, tageBis, naechsteFaelligkeit, aufgabenSortieren, fristOffen, zahl, euro,
   mitgliederZaehlen, rundeGeburtstage, jubilaeen, rezeptionsJahr, sitzungenTeilen, topsVon,
+  topsAusText, textAusTops, mitStandardpunkten, offenePunkte, sitzungVorschlag, beschlussAngenommen, STANDARDPUNKTE,
 } from '../js/vorstand/logik.js';
 import { finanzenAusZeilen, kategorienVon, jahreVon } from '../js/vorstand/finanzen.js';
 import { adressenAusZeilen, adressBlatt } from '../js/vorstand/adressen.js';
@@ -91,6 +92,34 @@ try {
 } catch {
   ok++;
 }
+
+// ---- Sitzung in einem Fenster (V15)
+gleich('Tagesordnung aus Text: Nummern, Striche, Dauer', topsAusText('1. Begrüßung\n- Kassenbericht (15)\n\nTOP 3: Haus (10 Min.)\n2026 Planung\n  • Verschiedenes  '), [
+  { titel: 'Begrüßung', dauerMin: '' }, { titel: 'Kassenbericht', dauerMin: '15' }, { titel: 'Haus', dauerMin: '10' },
+  { titel: '2026 Planung', dauerMin: '' }, { titel: 'Verschiedenes', dauerMin: '' },
+]);
+gleich('… und zurück', textAusTops([{ titel: 'Kassenbericht', dauerMin: '15' }, { titel: 'Haus', dauerMin: '' }]), 'Kassenbericht (15)\nHaus');
+gleich('Standardpunkte: vorn die allgemeinen, Verschiedenes ans Ende, nichts doppelt',
+  mitStandardpunkten(['Verschiedenes', 'Kassenbericht (15)', 'Berichte']),
+  ['Begrüßung und Feststellung der Beschlussfähigkeit', 'Protokoll der letzten Sitzung', 'Kassenbericht (15)', 'Berichte', 'Verschiedenes']);
+gleich('Standardpunkte auf leerem Feld', mitStandardpunkten([]), [...STANDARDPUNKTE.anfang, ...STANDARDPUNKTE.ende]);
+const SV = [
+  { id: 'a', beginn: '2026-11-05T19:30', ort: 'Haus' }, { id: 'b', beginn: '2026-11-19T19:30', ort: 'Haus' },
+  { id: 'c', beginn: '2026-12-03T20:00', ort: 'Kneipe' },
+];
+const TO = [
+  { id: 't1', sitzungId: 'c', nr: '1', titel: 'Begrüßung und Feststellung der Beschlussfähigkeit' },
+  { id: 't2', sitzungId: 'c', nr: '2', titel: 'Dach', dauerMin: '20' }, { id: 't3', sitzungId: 'c', nr: '3', titel: 'Kasse', ergebnis: 'geprüft' },
+  { id: 't4', sitzungId: 'c', nr: '4', titel: 'Fest' }, { id: 't5', sitzungId: 'c', nr: '5', titel: 'Verschiedenes' },
+  { id: 't6', sitzungId: 'b', nr: '1', titel: 'Alter Punkt' },
+];
+gleich('Offene Punkte der letzten Sitzung: ohne Ergebnis, ohne Beschluss, ohne allgemeine', offenePunkte(SV, TO, [{ sitzungId: 'c', topId: 't4' }], H), ['Dach (20)']);
+gleich('Offene Punkte: keine frühere Sitzung', offenePunkte([], TO, [], H), []);
+gleich('Vorschlag: übliche Abstände (14 Tage), Uhrzeit und Ort wie zuletzt', sitzungVorschlag(SV, H), { datum: '2026-12-17', zeit: '20:00', ort: 'Kneipe' });
+gleich('Vorschlag: lange her → nächster passender Termin ab morgen', sitzungVorschlag(SV, new Date(2027, 0, 20)), { datum: '2027-01-28', zeit: '20:00', ort: 'Kneipe' });
+gleich('Vorschlag: ohne Sitzungen in einer Woche', sitzungVorschlag([], H), { datum: '2026-12-17', zeit: '19:30', ort: 'Haus' });
+gleich('Vorschlag: nur Datum ohne Uhrzeit → 19:30', sitzungVorschlag([{ beginn: '2026-12-01' }], H).zeit, '19:30');
+gleich('Beschluss: angenommen bei mehr Ja als Nein', [beschlussAngenommen('5', '2'), beschlussAngenommen('3', '3'), beschlussAngenommen('', '')], ['ja', 'nein', 'nein']);
 
 console.log(`Logik: ${ok} bestanden, ${fehler} fehlgeschlagen`);
 process.exit(fehler ? 1 : 0);

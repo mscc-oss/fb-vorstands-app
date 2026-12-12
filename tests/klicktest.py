@@ -6,12 +6,14 @@ Klicktest der Vorstands-App im Demo-Modus (Chrome über Playwright).
 
 Prüft auf Handy, Tablet und Computer: jede Seite lädt ohne Fehlermeldung und ohne Konsolenfehler, nichts steht
 seitlich über (auch bei Schriftgröße „Sehr groß“), und die wichtigsten Abläufe funktionieren – Aufgabe anlegen
-und abhaken, Sitzung anlegen, Tagesordnung, Beschluss und Notizen, Protokoll, Frist und Termin, Zimmer und Übernahme,
-Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein einziger darf blockiert werden).
+und abhaken, Sitzung anlegen, Tagesordnung, Ergebnis und Beschluss, Protokoll und Protokoll-Dokument, Frist und Termin,
+Zimmer und Übernahme, Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein einziger darf blockiert werden).
 
 Benötigt: pip install playwright; Chrome oder `playwright install chromium`.
 """
 import argparse
+import json
+import re
 import contextlib
 import http.server
 import socketserver
@@ -20,6 +22,7 @@ import threading
 from datetime import date, timedelta
 from functools import partial
 from pathlib import Path
+from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
@@ -30,6 +33,7 @@ GERAETE = {
     'handy': dict(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=2),
     'tablet': dict(viewport={'width': 820, 'height': 1180}, is_mobile=True, has_touch=True, device_scale_factor=2),
     'computer': dict(viewport={'width': 1366, 'height': 900}),
+    'klein': dict(viewport={'width': 375, 'height': 812}, is_mobile=True, has_touch=True, device_scale_factor=2),
 }
 
 fehler = []
@@ -105,6 +109,30 @@ def dialog_speichern(page):
     page.wait_for_timeout(400)
 
 
+def verwerfen(page):
+    """Abbrechen mit Eingaben: Rückfrage „Eingaben verwerfen?“ bestätigen (V15)"""
+    page.click('.modal-foot .btn-ghost')
+    page.locator('.modal-backdrop').last.locator('.modal-foot .btn-danger').click()
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
+
+
+def dok_vorschau(page, nur_hier=True):
+    """Demo: Vorschau des Protokoll-Dokuments öffnen, Text lesen (nur der Abschnitt der Sitzung), schließen"""
+    page.click('.view [data-action=dok-vorschau]')
+    page.wait_for_selector('.modal .dok-vorschau')
+    text = page.evaluate("""(nurHier) => {
+      const box = document.querySelector('.modal .dok-vorschau');
+      const h = box.querySelector('[data-hier]');
+      if (!nurHier || !h) return box.innerText;
+      const out = [];
+      for (let e = h; e; e = e.nextElementSibling) { if (e !== h && e.tagName === 'H2') break; out.push(e.textContent); }
+      return out.join('\\n');
+    }""", nur_hier)
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
+    return text
+
+
 def seiten_pruefen(browser, basis, geraet, schrift, bilder):
     ctx, page, meldungen = neue_seite(browser, basis, geraet, schrift)
     for r in ROUTES:
@@ -141,55 +169,135 @@ def ablaeufe(browser, basis, bilder):
     }""")
     pruefe('Alter Zwischenspeicher wird verworfen und frisch geladen', erg == {'gesehen': [2], 'v': 2, 'neu': 2}, str(erg))
 
-    # Aufgabe anlegen und abhaken
+    # Aufgaben anlegen (zwei in einem Fenster, V15) und abhaken
     oeffnen(page, '#/aufgaben?filter=meine')
     vorher = page.locator('.task').count()
     page.click('[data-action=neu]')
-    page.fill('.modal input[name=titel]', 'Klicktest: Getränke bestellen')
-    page.fill('.modal input[name=faellig]', morgen)
-    dialog_speichern(page)
-    pruefe('Aufgabe angelegt', page.locator('.task', has_text='Klicktest: Getränke bestellen').count() == 1)
-    pruefe('Liste um eins länger', page.locator('.task').count() == vorher + 1)
+    erste = page.locator('.modal .af-zeile').nth(0)
+    erste.locator('[name=titel]').fill('Klicktest: Getränke bestellen')
+    erste.locator('[name=faellig]').fill(morgen)
+    erste.locator('[name=titel]').press('Enter')
+    pruefe('Aufgaben-Fenster: Enter springt in die nächste Zeile', page.evaluate("() => document.activeElement.closest('.af-zeile') === document.querySelectorAll('.modal .af-zeile')[1]"))
+    page.keyboard.type('Klicktest: Gläser spülen')
+    page.keyboard.press('Enter')
+    page.keyboard.press('Enter')
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
+    page.wait_for_timeout(400)
+    pruefe('Aufgaben-Fenster: Enter in leerer Zeile legt beide an', page.locator('.task', has_text='Klicktest: Getränke bestellen').count() == 1
+           and page.locator('.task', has_text='Klicktest: Gläser spülen').count() == 1)
+    pruefe('Liste um zwei länger', page.locator('.task').count() == vorher + 2)
     page.locator('.task', has_text='Klicktest: Getränke bestellen').locator('[data-erledigt]').click()
     page.wait_for_timeout(700)
     oeffnen(page, '#/aufgaben?filter=erledigt')
     pruefe('Aufgabe abgehakt', page.locator('.task.done', has_text='Klicktest: Getränke bestellen').count() == 1)
 
-    # Pflichtfeld: leere Aufgabe wird nicht gespeichert
+    # Pflichtfeld: leere Aufgabe wird nicht gespeichert; ohne Eingabe schließt Abbrechen ohne Rückfrage
     page.click('[data-action=neu]')
     page.click('.modal-foot .btn-primary')
     page.wait_for_timeout(300)
     pruefe('Pflichtfeld hält den Dialog offen', page.locator('.modal').count() == 1)
     page.click('.modal-foot .btn-ghost')
+    page.wait_for_timeout(200)
+    pruefe('Ohne Eingabe: Abbrechen schließt sofort', page.locator('.modal').count() == 0)
+    # Mit Eingabe: Hintergrund, Esc und Abbrechen fragen nach – nichts geht aus Versehen verloren (V15)
+    page.click('[data-action=neu]')
+    page.locator('.modal .af-zeile [name=titel]').first.fill('Nicht verlieren')
+    page.keyboard.press('Escape')
+    page.wait_for_timeout(200)
+    pruefe('Mit Eingabe: Esc fragt nach', page.locator('.modal').count() == 2 and 'verwerfen' in page.locator('.modal').last.inner_text())
+    page.locator('.modal-backdrop').last.locator('.modal-foot .btn-ghost').click()
+    page.wait_for_timeout(200)
+    pruefe('„Weiter bearbeiten“: Eingabe ist noch da', page.locator('.modal').count() == 1 and page.input_value('.modal .af-zeile [name=titel]') == 'Nicht verlieren')
+    verwerfen(page)
 
-    # Neue Sitzung
+    # Neue Sitzung samt Tagesordnung in einem Fenster (V15)
     oeffnen(page, '#/sitzungen')
     page.click('[data-action=neu]')
+    page.wait_for_function("() => document.activeElement?.closest('.modal')")  # erst nach dem eigenen Fokus des Fensters tippen
+    pruefe('Neue Sitzung: Datum, Uhrzeit und Ort vorgeschlagen', page.input_value('.modal input[name=datum]') > date.today().isoformat()
+           and page.input_value('.modal input[name=zeit]') != '' and page.input_value('.modal input[name=ort]') != '')
+    page.fill('.modal textarea[name=tops]', 'Klicktest: Kassenbericht (15)')
+    page.click('.modal [data-einfuegen=standard]')
+    tops_text = page.input_value('.modal textarea[name=tops]').split('\n')
+    pruefe('Standardpunkte: vorn die allgemeinen, Verschiedenes am Ende', len(tops_text) == 5 and tops_text[3] == 'Klicktest: Kassenbericht (15)' and tops_text[-1] == 'Verschiedenes', str(tops_text))
+    if page.locator('.modal [data-einfuegen=offen]').count():
+        page.click('.modal [data-einfuegen=offen]')
+        tops_text = page.input_value('.modal textarea[name=tops]').split('\n')
+        pruefe('Offene Punkte der letzten Sitzung vor Verschiedenes', len(tops_text) > 5 and tops_text[-1] == 'Verschiedenes', str(tops_text))
     page.fill('.modal input[name=datum]', (date.today() + timedelta(days=20)).isoformat())
-    page.fill('.modal input[name=zeit]', '19:30')
     page.click('.modal-foot .btn-primary')
     page.wait_for_url('**#/sitzung/*', timeout=8000)
-    page.wait_for_selector('.view .hero-box h1')
-    pruefe('Sitzung angelegt, Detailseite offen', 'Vorstandssitzung' in page.inner_text('.view .hero-box h1'))
+    page.wait_for_selector('.view .top')
+    titel_neu = page.evaluate("() => [...document.querySelectorAll('.top h3')].map((h) => h.lastChild.textContent.trim())")
+    pruefe('Sitzung samt Tagesordnung angelegt', 'Vorstandssitzung' in page.inner_text('.view .hero-box h1') and len(titel_neu) == len(tops_text)
+           and 'Klicktest: Kassenbericht' in titel_neu and '15 Min.' in page.locator('.top', has_text='Klicktest: Kassenbericht').inner_text(), str(titel_neu))
 
-    # Tagesordnung, Notizen, Beschluss in einer vorhandenen Sitzung
+    # Protokoll-Dokument (V16): Die neue Sitzung hat gleich ihren Abschnitt – in der Demo als Vorschau
+    pruefe('Neue Sitzung: Abschnitt im Protokoll-Dokument', page.locator('.view [data-action=dok-vorschau]').count() == 1)
+    abschnitt = dok_vorschau(page)
+    pruefe('Protokoll-Dokument: neuer Abschnitt mit Tagesordnung und Platz für Notizen', 'Klicktest: Kassenbericht (15 Min.)' in abschnitt
+           and 'Notizen' in abschnitt and 'Anwesend: –' in abschnitt, abschnitt[:400])
+
+    # Punkt einreichen ohne Dialog (V15): tippen, Enter – und gleich den nächsten
     oeffnen(page, '#/sitzung/s3')
     tops = page.locator('.top').count()
-    page.click('[data-action=top-neu]')
-    page.fill('.modal input[name=titel]', 'Klicktest: Getränkelager')
+    page.fill('[data-punkt] input', 'Klicktest: Getränkelager (10)')
+    page.press('[data-punkt] input', 'Enter')
+    page.wait_for_function(f"() => document.querySelectorAll('.top').length === {tops + 1}", timeout=8000)
+    page.wait_for_timeout(300)
+    pruefe('Punkt eingereicht, Feld bleibt bereit', page.evaluate("() => document.activeElement?.name") == 'punkt'
+           and '10 Min.' in page.locator('.top', has_text='Klicktest: Getränkelager').inner_text())
+
+    # Protokoll in einem Fenster (V15): Anwesenheit, Ergebnis, Beschluss, Aufgabe, weiterer Punkt – Notizen im Dokument (V16)
+    page.locator('.top').first.locator('[data-fokus=ergebnis]').click()
+    page.wait_for_selector('.modal .pf')
+    page.wait_for_timeout(150)
+    pruefe('Protokoll-Fenster: Fokus gleich im Ergebnis des Punkts', page.evaluate("() => document.activeElement?.dataset?.f") == 'ergebnis'
+           and page.evaluate("() => !!document.activeElement.closest('[data-t=\"0\"]')"))
+    pruefe('Protokoll-Fenster: keine Notizen je Punkt, dafür der Weg ins Protokoll-Dokument', page.locator('.modal [data-f=notizen]').count() == 0
+           and page.locator('.modal [data-bereich=notizen] [data-action=dok-vorschau]').count() == 1)
+    page.keyboard.type('Ergebnis aus dem Klicktest')
+    t0 = page.locator('.modal [data-t="0"]')
+    t0.locator('[data-b="0"] [data-f=text]').fill('Klicktest-Beschluss')
+    t0.locator('[data-b="0"] [data-f=ja]').fill('5')
+    t0.locator('[data-b="0"] [data-f=nein]').fill('1')
+    pruefe('Beschluss: Ergebnis aus den Stimmen, nächste leere Zeile da', t0.locator('[data-b="0"] [data-f=angenommen]').input_value() == 'ja'
+           and t0.locator('[data-b]').count() == 2)
+    t0.locator('[data-a="0"] [data-f=titel]').fill('Klicktest-Aufgabe aus dem Protokoll')
+    t0.locator('[data-a="0"] [data-f=faellig]').fill(morgen)
+    page.locator('.modal [data-anwesend]').nth(0).click()
+    page.locator('.modal [data-anwesend]').nth(1).click()
+    page.locator('.modal .pf-top.leer > .pf-titel [data-f=titel]').fill('Klicktest: spontaner Punkt')
     dialog_speichern(page)
-    pruefe('TOP hinzugefügt', page.locator('.top').count() == tops + 1)
-    erster = page.locator('.top').first
-    erster.locator('[data-top]').click()
-    page.fill('.modal textarea[name=notizen]', 'Notiz aus dem Klicktest')
-    page.fill('.modal textarea[name=ergebnis]', 'Ergebnis aus dem Klicktest')
-    dialog_speichern(page)
-    pruefe('Notizen gespeichert', 'Notiz aus dem Klicktest' in page.locator('.top').first.inner_text())
-    page.locator('.top').first.locator('[data-beschluss-neu]').click()
-    page.fill('.modal textarea[name=text]', 'Klicktest-Beschluss')
-    page.fill('.modal input[name=ja]', '5')
-    dialog_speichern(page)
-    pruefe('Beschluss festgehalten', page.locator('.beschluss', has_text='Klicktest-Beschluss').count() == 1)
+    erster_text = page.locator('.top').first.inner_text()
+    pruefe('Protokoll gespeichert: Ergebnis, Beschluss, Aufgabe', all(x in erster_text for x in
+           ['Ergebnis aus dem Klicktest', 'Klicktest-Beschluss', '5 ja · 1 nein', 'Klicktest-Aufgabe aus dem Protokoll']), erster_text[:400])
+    pruefe('Protokoll gespeichert: weiterer Punkt und Anwesenheit', page.locator('.top', has_text='Klicktest: spontaner Punkt').count() == 1
+           and '2 Personen' in page.inner_text('.view .card.stack'))
+    abschnitt = dok_vorschau(page)
+    pruefe('Protokoll-Dokument: Anwesende, Ergebnis, Beschluss und Aufgabe eingetragen', 'Anwesend: –' not in abschnitt and all(x in abschnitt for x in [
+        'Ergebnis: Ergebnis aus dem Klicktest', 'Beschluss: Klicktest-Beschluss (angenommen; 5 ja, 1 nein, 0 Enthaltungen)',
+        'Aufgabe: Klicktest-Aufgabe aus dem Protokoll']), abschnitt[-600:])
+    pruefe('Protokoll-Dokument: eingereichter und weiterer Punkt in der Tagesordnung', 'Klicktest: Getränkelager (10 Min.)' in abschnitt
+           and 'Klicktest: spontaner Punkt' in abschnitt, abschnitt[:600])
+
+    # Entwurf: Fenster ohne Speichern schließen – beim nächsten Öffnen ist alles wieder da
+    page.click('[data-action=protokoll]')
+    page.wait_for_selector('.modal .pf')
+    page.locator('.modal [data-t="1"] [data-f=ergebnis]').fill('Entwurf aus dem Klicktest')
+    page.keyboard.press('Escape')  # wie „Später“: schließt und behält den Entwurf
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
+    page.click('[data-action=protokoll]')
+    page.wait_for_selector('.modal .pf')
+    pruefe('Entwurf wiederhergestellt', page.input_value('.modal [data-t="1"] [data-f=ergebnis]') == 'Entwurf aus dem Klicktest'
+           and 'Entwurf wiederhergestellt' in page.inner_text('.modal [data-oben]'))
+    page.click('.modal [data-action=entwurf-verwerfen]')
+    page.locator('.modal-backdrop').last.locator('.modal-foot .btn-danger').click()
+    page.wait_for_timeout(200)
+    pruefe('Entwurf verworfen: wieder der gespeicherte Stand', page.locator('.modal').count() == 1
+           and page.input_value('.modal [data-t="1"] [data-f=ergebnis]') == '' and page.locator('.modal [data-oben] .notice').count() == 0)
+    page.locator('.modal-foot .btn-ghost', has_text='Später').click()
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
     titel = lambda: page.evaluate("() => [...document.querySelectorAll('.top h3')].map((h) => h.lastChild.textContent.trim())")
     vorher_titel = titel()
     page.locator('.top').last.locator('[data-hoch]').click()
@@ -203,9 +311,25 @@ def ablaeufe(browser, basis, bilder):
     # Protokoll
     oeffnen(page, '#/sitzung/s3/protokoll')
     text = page.inner_text('.protokoll')
-    pruefe('Protokoll mit TOPs, Notizen und Beschluss', 'TOP 1' in text and 'Notiz aus dem Klicktest' in text and 'Klicktest-Beschluss' in text)
+    pruefe('Protokoll mit TOPs, Ergebnis, Beschluss, Aufgabe, weiterem Punkt und Weg zu den Notizen', 'TOP 1' in text and 'Ergebnis aus dem Klicktest' in text
+           and 'Klicktest-Beschluss' in text and 'Klicktest-Aufgabe aus dem Protokoll' in text and 'spontaner Punkt' in text and 'im Protokoll-Dokument' in text)
     if bilder:
         page.screenshot(path=str(bilder / 'handy-protokoll-nach-klicktest.png'), full_page=True)
+
+    # Sitzung aus der Zeit vor dem Protokoll-Dokument: Abschnitt mit einem Klick (V16)
+    oeffnen(page, '#/sitzung/s4')
+    page.click('.view [data-action=abschnitt-anlegen]')
+    page.wait_for_selector('.view [data-action=dok-vorschau]', timeout=8000)
+    abschnitt = dok_vorschau(page)
+    pruefe('Abschnitt nachträglich angelegt: Überschrift und Tagesordnung', 'Mitgliederversammlung Hausbauverein' in abschnitt
+           and '1. Jahresabschluss und Bericht der Kassenprüfer (30 Min.)' in abschnitt, abschnitt[:300])
+    if bilder:
+        page.click('.view [data-action=dok-vorschau]')
+        page.wait_for_selector('.modal .dok-vorschau [data-hier]')
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(bilder / 'handy-protokoll-dokument.png'))
+        page.click('.modal-foot .btn-primary')
+        page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
 
     # Frist anlegen und erledigen, Termin eintragen
     oeffnen(page, '#/termine')
@@ -249,7 +373,7 @@ def ablaeufe(browser, basis, bilder):
     page.click('.modal-foot .btn-primary')
     page.wait_for_timeout(600)
     pruefe('Zimmer doppelt: abgelehnt, Dialog bleibt offen', page.locator('.modal').count() == 1)
-    page.click('.modal-foot .btn-ghost')
+    verwerfen(page)
     page.locator('.room', has_text='Zimmer 8').locator('[data-einzug]').click()
     page.click('.modal-foot .btn-primary')
     page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
@@ -285,6 +409,11 @@ def ablaeufe(browser, basis, bilder):
     page.click('[data-action=pruefen]')
     page.wait_for_selector('[data-ergebnis] .notice', timeout=8000)
     pruefe('Einrichtung: alles bereit', page.locator('[data-ergebnis] .notice-green').count() == 1, page.inner_text('[data-ergebnis]')[:300])
+    pruefe('Einrichtung: Protokoll-Dokument geprüft', page.locator('[data-ergebnis] li.res-ok', has_text='Protokoll-Dokument').count() == 1)
+    page.click('[data-action=dok-anlegen]')
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_selector('[data-neu-dok] .notice-green', timeout=8000)
+    pruefe('Einrichtung: Protokoll-Dokument neu angelegt, ID eingetragen', page.input_value('input[name=protokollDoc]').startswith('dok'))
 
     # Ältere „Vorstand-Daten“ ohne „Zimmer“, dazu „Verlauf“ versehentlich gelöscht (V13): App läuft weiter, Hinweis,
     # die Einrichtung ergänzt beide, danach lässt sich wieder speichern
@@ -316,18 +445,85 @@ def ablaeufe(browser, basis, bilder):
     pruefe('Nach dem Ergänzen: Speichern geht wieder (Zimmer übernommen, Verlauf geschrieben)',
            page.locator('.room').count() == 4 and page.evaluate("() => window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten'].Verlauf.length") == 5)
 
-    # Cockpit zeigt die neuen Daten
+    # Cockpit zeigt die neuen Daten; Punkt für die nächste Sitzung direkt dort einreichen (V15)
     oeffnen(page, '#/')
     pruefe('Cockpit zeigt Kennzahlen', page.locator('.kpi').count() >= 5)
+    karte = lambda: page.inner_text('[data-sitzung] .card.event')
+    import re as _re
+    zahl_vorher = int(_re.search(r'(\d+) Punkte auf der Tagesordnung', karte()).group(1))
+    page.fill('[data-sitzung] [data-punkt] input', 'Klicktest aus dem Cockpit')
+    page.press('[data-sitzung] [data-punkt] input', 'Enter')
+    page.wait_for_function(f"() => /{zahl_vorher + 1} Punkte auf der Tagesordnung/.test(document.querySelector('[data-sitzung] .card.event')?.textContent || '')", timeout=8000)
+    pruefe('Cockpit: Punkt eingereicht', True)
     blockiert = page.evaluate('() => window.fbApp.nachbau.blockiert')
     pruefe('Wächter: keine einzige Anfrage blockiert', not blockiert, str(blockiert))
     pruefe('keine Konsolenfehler in den Abläufen', not meldungen, '; '.join(meldungen[:3]))
     ctx.close()
 
 
+def fenster_ueberstand(page):
+    return page.evaluate("""() => {
+      const vw = document.documentElement.clientWidth;
+      const m = document.querySelector('.modal');
+      const bad = [...document.querySelectorAll('.modal *')].filter((e) => {
+        const b = e.getBoundingClientRect();
+        return b.width > 0 && b.height > 0 && (b.right > vw + 1 || b.left < -1);
+      });
+      return { scroll: m.scrollWidth, sichtbar: m.clientWidth, beispiele: bad.slice(0, 3).map((e) => e.tagName.toLowerCase() + '.' + String(e.className).split(' ')[0]) };
+    }""")
+
+
+def fenster_pruefen(browser, basis, bilder):
+    """Die großen Fenster (V15) bei 375 px und Schriftstufe „Sehr groß“: nichts steht seitlich über"""
+    ctx, page, meldungen = neue_seite(browser, basis, 'klein', 'sehr-gross')
+    ok_fenster = lambda u: u['scroll'] <= u['sichtbar'] + 1 and not u['beispiele']
+    oeffnen(page, '#/sitzungen')
+    page.click('[data-action=neu]')
+    page.wait_for_selector('.modal textarea[name=tops]')
+    page.click('.modal [data-einfuegen=standard]')
+    u = fenster_ueberstand(page)
+    pruefe('375 px „Sehr groß“: Fenster „Neue Sitzung“ ohne Überstand', ok_fenster(u), str(u))
+    if bilder:
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(bilder / 'klein-sehr-gross-neue-sitzung.png'))
+    verwerfen(page)
+    oeffnen(page, '#/sitzung/s3')
+    page.click('[data-action=protokoll]')
+    page.wait_for_selector('.modal .pf')
+    t0 = page.locator('.modal [data-t="0"]')
+    t0.locator('[data-b="0"] [data-f=text]').fill('Beschluss mit langem Wortlaut, damit die Zeile umbricht')
+    t0.locator('[data-a="0"] [data-f=titel]').fill('Aufgabe mit langem Titel, damit die Zeile umbricht')
+    t0.scroll_into_view_if_needed()
+    u = fenster_ueberstand(page)
+    pruefe('375 px „Sehr groß“: Protokoll-Fenster mit Beschluss und Aufgabe ohne Überstand', ok_fenster(u), str(u))
+    if bilder:
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(bilder / 'klein-sehr-gross-protokoll.png'))
+    pruefe('375 px „Sehr groß“: Knöpfe des Protokoll-Fensters in einer Zeile',
+           page.evaluate("() => new Set([...document.querySelectorAll('.modal-foot .btn')].map((b) => Math.round(b.getBoundingClientRect().top))).size") == 1)
+    page.locator('.modal-foot .btn-ghost', has_text='Später').click()
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=8000)
+    page.evaluate("() => Object.keys(localStorage).filter((k) => k.startsWith('fbv.entwurf.')).forEach((k) => localStorage.removeItem(k))")
+    oeffnen(page, '#/aufgaben')
+    page.click('[data-action=neu]')
+    page.locator('.modal .af-zeile [name=titel]').first.fill('Aufgabe mit langem Titel, damit die Zeile umbricht')
+    u = fenster_ueberstand(page)
+    pruefe('375 px „Sehr groß“: Aufgaben-Fenster ohne Überstand', ok_fenster(u), str(u))
+    if bilder:
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(bilder / 'klein-sehr-gross-aufgaben.png'))
+    verwerfen(page)
+    pruefe('Fenster bei 375 px: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
+
+
 def anmeldeseite(browser, basis, bilder):
     ctx, page, meldungen = neue_seite(browser, basis, 'handy', demo=False)
-    pruefe('Anmeldeseite: Hinweis ohne Client-ID', page.locator('.login .notice-gold').count() == 1)
+    client_id = re.search(r"googleClientId:\s*'([^']*)'", (ROOT / 'config.js').read_text(encoding='utf8'))
+    if client_id and client_id.group(1):
+        pruefe('Anmeldeseite: „Mit Google anmelden“ (Client-ID in config.js)', page.locator('.login .google-btn').count() == 1)
+    else:
+        pruefe('Anmeldeseite: Hinweis ohne Client-ID', page.locator('.login .notice-gold').count() == 1)
     oeffnen(page, '#/einrichtung')
     quelle = page.inner_text('[data-quelle]').strip()
     weiter = page.inner_text('[data-weiterleitung]').strip()
@@ -341,6 +537,146 @@ def anmeldeseite(browser, basis, bilder):
     pruefe('Demo startet von der Anmeldeseite', page.locator('.demo-bar').count() == 1)
     oeffnen(page, '#/einrichtung')
     pruefe('keine Konsolenfehler auf der Anmeldeseite', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
+
+
+# ---------------------------------------------------------------- Google-Modus ohne Google
+# Für die Anmeldung mit config_vorstand.json: Sitzung vorgetäuscht, Antworten der Google-Schnittstellen von Playwright.
+# Alles erfunden (@beispiel.de); die Domain kommt zur Laufzeit aus config.js.
+SCOPES = ' '.join(['openid'] + [f'https://www.googleapis.com/auth/{s}' for s in
+                                ('drive.readonly', 'spreadsheets', 'calendar.events', 'directory.readonly')])
+KONFIG_GUT = {'admins': ['admin@beispiel.de'], 'vorstandDaten': 'tabelle-beispiel-123', 'vorstandskalender': 'vorstand@beispiel.de'}
+DRIVE = {
+    'konfig-beispiel-1234567': ({'id': 'konfig-beispiel-1234567', 'name': 'config_vorstand.json', 'mimeType': 'application/json',
+                                 'size': '200', 'driveId': 'ablage-beispiel'}, KONFIG_GUT),
+    'ordner-beispiel-1234567': ({'id': 'ordner-beispiel-1234567', 'name': 'Vorstand', 'mimeType': 'application/vnd.google-apps.folder'}, None),
+    'geloescht-beispiel-123': ({'id': 'geloescht-beispiel-123', 'name': 'config_vorstand.json', 'mimeType': 'application/json',
+                                'size': '200', 'driveId': 'ablage-beispiel', 'trashed': True}, KONFIG_GUT),
+}
+CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*'}
+
+
+def google_antwort(route):
+    req = route.request
+    if req.method == 'OPTIONS':
+        return route.fulfill(status=204, headers=CORS)
+    m = re.search(r'/drive/v3/files/([\w-]+)', req.url)
+    if m and m.group(1) in DRIVE:
+        meta, inhalt = DRIVE[m.group(1)]
+        return route.fulfill(status=200, headers=CORS, content_type='application/json',
+                             body=json.dumps(inhalt if 'alt=media' in req.url else meta))
+    if m:
+        return route.fulfill(status=404, headers=CORS, content_type='application/json',
+                             body=json.dumps({'error': {'code': 404, 'message': 'File not found', 'status': 'NOT_FOUND'}}))
+    return route.fulfill(status=200, headers=CORS, content_type='application/json', body='{}')
+
+
+def google_seite(browser, basis, vorab=None):
+    hd = re.search(r"workspaceDomain:\s*'([^']*)'", (ROOT / 'config.js').read_text(encoding='utf8'))
+    ctx = browser.new_context(locale='de-DE', timezone_id='Europe/Berlin', **GERAETE['handy'])
+    # eigene Ausgangslage: eine privateConfigId aus dem echten config.js gilt hier nicht
+    oeffentlich = re.sub(r"privateConfigId:\s*'[^']*'", "privateConfigId: ''", (ROOT / 'config.js').read_text(encoding='utf8'))
+    ctx.route(lambda url: urlparse(url).path == '/config.js',
+              lambda route: route.fulfill(status=200, content_type='text/javascript', body=oeffentlich))
+    werte = {
+        'fbv.schrift': 'normal',
+        'fbv.mode': 'google',
+        'fbv.token': {'access_token': 'test-token', 'scope': SCOPES},
+        'fbv.user': {'email': 'admin@beispiel.de', 'name': 'Test Admin', 'photo': '', 'firstName': 'Test', 'hd': hd.group(1) if hd else ''},
+        **(vorab or {}),
+    }
+    # nur beim ersten Laden: Neu laden soll zeigen, was die App selbst gespeichert oder gelöscht hat
+    ctx.add_init_script(f"""(() => {{
+      if (!location.protocol.startsWith('http') || sessionStorage.getItem('test.vorab')) return;
+      sessionStorage.setItem('test.vorab', '1');
+      const werte = {json.dumps(werte)};
+      werte['fbv.token'].expires_at = Date.now() + 3600e3;
+      for (const [k, v] of Object.entries(werte)) localStorage.setItem(k, JSON.stringify(v));
+    }})();""")
+    ctx.route(re.compile(r'^https://[a-z0-9.-]*googleapis\.com/'), google_antwort)
+    page = ctx.new_page()
+    meldungen = []
+    page.on('console', lambda m: meldungen.append(m.text) if m.type == 'error' else None)
+    page.on('pageerror', lambda e: meldungen.append(str(e)))
+    page.goto(basis + '?nosw#/')
+    page.wait_for_selector('.main .view', timeout=15000)
+    return ctx, page, meldungen
+
+
+def lokal(page):
+    return page.evaluate("() => JSON.parse(localStorage.getItem('fbv.configOverride') || 'null')")
+
+
+def konfig_anmeldung(browser, basis, bilder):
+    # 1. Drive-ID auf dem Gerät, unter der das Konto nichts lesen kann → „Kein Zugang“, Rückweg auf der Anmeldeseite
+    ctx, page, meldungen = google_seite(browser, basis, {'fbv.configOverride': {'privateConfigId': 'fehlt-beispiel-1234567', 'adressenBlatt': 'bleibt'}})
+    pruefe('falsche Drive-ID: Anmeldung scheitert mit „Kein Zugang“', page.locator('.login .notice-red h3').inner_text().strip() == 'Kein Zugang')
+    pruefe('falsche Drive-ID: Rückweg angeboten', page.locator('[data-action=lokal-zurueck]').count() == 1)
+    if bilder:
+        page.screenshot(path=str(bilder / 'handy-anmeldung-rueckweg.png'), full_page=True)
+    with page.expect_navigation():
+        page.click('[data-action=lokal-zurueck]')
+    page.wait_for_selector('.login .google-btn', timeout=15000)
+    pruefe('Rückweg: nur die Drive-ID entfernt, übrige Einträge bleiben', lokal(page) == {'adressenBlatt': 'bleibt'}, str(lokal(page)))
+    pruefe('Rückweg: danach wieder die normale Anmeldeseite', page.locator('.login .notice-red, [data-action=lokal-zurueck]').count() == 0)
+    ctx.close()
+
+    # 2. Einrichtung: neue Drive-ID wird erst probegelesen – eine falsche wird nicht übernommen
+    ctx, page, meldungen = google_seite(browser, basis)
+    oeffnen(page, '#/einrichtung')
+    pruefe('Google-Modus ohne config_vorstand.json: Einrichtung offen', page.locator('[data-action=uebernehmen]').count() == 1)
+    pruefe('Einrichtung: wer zuerst einrichtet, steht schon unter Admins', page.input_value('[name=admins]') == 'admin@beispiel.de',
+           page.input_value('[name=admins]'))
+    page.fill('[name=vorstandDaten]', 'tabelle-beispiel-123')
+    page.fill('[name=vorstandskalender]', 'vorstand@beispiel.de')
+    page.fill('[name=admins]', '')
+    page.click('[data-action=privat]')
+    page.wait_for_selector('[data-probe] .notice-red', timeout=8000)
+    pruefe('ohne Admins: config_vorstand.json wird nicht heruntergeladen', 'admins' in page.inner_text('[data-probe]'), page.inner_text('[data-probe]'))
+    page.fill('[name=admins]', 'admin@beispiel.de')
+    with page.expect_download() as laden:
+        page.click('[data-action=privat]')
+    pruefe('vollständig: config_vorstand.json wird heruntergeladen', laden.value.suggested_filename == 'config_vorstand.json'
+           and page.locator('[data-probe] .notice-red').count() == 0)
+
+    def uebernehmen(eingabe):
+        page.fill('[name=vorstandDaten]', 'tabelle-beispiel-123')
+        page.fill('[name=vorstandskalender]', 'vorstand@beispiel.de')
+        page.fill('[name=privateConfigId]', eingabe)
+        page.click('[data-action=uebernehmen]')
+
+    uebernehmen('https://drive.google.com/file/d/fehlt-beispiel-1234567/view?usp=sharing')
+    page.wait_for_selector('[data-probe] .notice-red', timeout=8000)
+    pruefe('Probe: nicht lesbare Datei – erklärt, nichts übernommen',
+           'keine Datei lesbar' in page.inner_text('[data-probe]') and lokal(page) is None, page.inner_text('[data-probe]'))
+    uebernehmen('https://drive.google.com/drive/folders/ordner-beispiel-1234567')
+    page.wait_for_function("() => /Ordner/.test(document.querySelector('[data-probe]')?.textContent || '')", timeout=8000)
+    pruefe('Probe: Ordner-Link statt Datei – eigener Hinweis, nichts übernommen', lokal(page) is None)
+    uebernehmen('https://drive.google.com/file/d/geloescht-beispiel-123/view')
+    page.wait_for_function("() => /Papierkorb/.test(document.querySelector('[data-probe]')?.textContent || '')", timeout=8000)
+    pruefe('Probe: Datei im Papierkorb – eigener Hinweis, nichts übernommen', lokal(page) is None)
+    if bilder:
+        page.screenshot(path=str(bilder / 'handy-einrichtung-probe.png'), full_page=True)
+    u = ueberstand(page)
+    pruefe('Probe: kein Überstand', u['breite'] <= u['fenster'] + 1 and not u['beispiele'], str(u))
+    page.fill('[name=privateConfigId]', 'konfig-beispiel-1234567')
+    page.click('[data-action=pruefen]')
+    page.wait_for_selector('[data-ergebnis] .res-status', timeout=10000)
+    zeile = page.locator('[data-ergebnis] .res-status > li', has_text='config_vorstand.json:')
+    pruefe('„Verbindung prüfen“ prüft auch config_vorstand.json', zeile.count() == 1 and 'lesbar und gültig' in zeile.inner_text(),
+           zeile.inner_text() if zeile.count() else 'keine Zeile')
+    with page.expect_navigation(timeout=10000):
+        uebernehmen('https://drive.google.com/file/d/konfig-beispiel-1234567/view')
+    pruefe('Probe: gültige Datei in der Ablage – übernommen', (lokal(page) or {}).get('privateConfigId') == 'konfig-beispiel-1234567', str(lokal(page)))
+    ctx.close()
+
+    # 3. Leeres Feld „Admins“ auf dem Gerät gespeichert, Admins stehen in config_vorstand.json → trotzdem Admin
+    ctx, page, meldungen = google_seite(browser, basis, {'fbv.configOverride': {
+        'privateConfigId': 'konfig-beispiel-1234567', 'admins': [], 'vorstandGruppe': '', 'vorstandDaten': 'tabelle-beispiel-123'}})
+    pruefe('gültige config_vorstand.json: angemeldet', page.locator('.login').count() == 0)
+    oeffnen(page, '#/einrichtung')
+    pruefe('leere Admins auf dem Gerät verdrängen die aus config_vorstand.json nicht', page.locator('[data-action=pruefen]').count() == 1
+           and page.input_value('[name=admins]') == 'admin@beispiel.de')
     ctx.close()
 
 
@@ -360,7 +696,9 @@ def main():
         seiten_pruefen(browser, basis, 'handy', 'sehr-gross', bilder)
         seiten_pruefen(browser, basis, 'tablet', 'sehr-gross', bilder)
         ablaeufe(browser, basis, bilder)
+        fenster_pruefen(browser, basis, bilder)
         anmeldeseite(browser, basis, bilder)
+        konfig_anmeldung(browser, basis, bilder)
         browser.close()
     print(f'Klicktest: {ok} bestanden, {len(fehler)} fehlgeschlagen')
     sys.exit(1 if fehler else 0)

@@ -3,8 +3,9 @@
 // mit Google, jede Anfrage durch den Wächter. Dazu die Prüfung der privaten Konfiguration.
 import { erzeugeDemo } from '../js/backend/demo.js';
 import { terminNachGoogle } from '../js/backend/backend.js';
-import { validatePrivateConfig } from '../js/lib/konfiguration.js';
+import { validatePrivateConfig, privateConfigTesten, dateiartPruefen } from '../js/lib/konfiguration.js';
 import { isoDate } from '../js/lib/dates.js';
+import { merge } from '../js/config.js';
 import { zimmerAusTabelle } from '../js/vorstand/zimmer.js';
 
 let ok = 0;
@@ -48,6 +49,100 @@ try {
   pruefe('ungültige Sitzung abgelehnt', /nicht erlaubt/.test(e.message), e.message);
 }
 pruefe('Termin der gescheiterten Sitzung zurückgenommen', kalender().length === termineVorher && !kalender().some((e) => e.summary === 'Kaputte Sitzung'));
+
+// ---- Sitzung samt Tagesordnung und Protokoll aus je einem Fenster (V15)
+const blockiertVorFenster = nachbau.blockiert.length;
+const fenster = await backend.sitzungMitTagesordnung({ titel: 'Fenstersitzung', art: 'Vorstand', beginn: '2027-03-01T19:30', ort: 'Haus' },
+  [{ titel: 'Begrüßung', dauerMin: '' }, { titel: 'Dach', dauerMin: '20' }, { titel: 'Verschiedenes', dauerMin: '' }]);
+gleich('Sitzung mit Tagesordnung: drei Punkte in Reihenfolge', fenster.tops.map((t) => [t.nr, t.titel, t.sitzungId === fenster.sitzung.id]),
+  [['1', 'Begrüßung', true], ['2', 'Dach', true], ['3', 'Verschiedenes', true]]);
+pruefe('… Termin im Vorstandskalender', kalender().some((e) => e.id === fenster.sitzung.kalenderId));
+const termineVorFehler = kalender().length;
+try {
+  await backend.sitzungMitTagesordnung({ titel: 'Halbe Sitzung', art: 'Vorstand', beginn: '2027-03-02T19:30' }, [{ titel: 'gut' }, { titel: '' }]);
+  pruefe('Tagesordnung ungültig: abgelehnt', false);
+} catch (e) {
+  pruefe('Tagesordnung ungültig: abgelehnt', /titel/.test(e.message), e.message);
+}
+const nachFehler = await backend.daten();
+pruefe('… Sitzung und Termin wieder entfernt, kein Punkt geschrieben', !nachFehler.Sitzungen.some((x) => x.titel === 'Halbe Sitzung')
+  && kalender().length === termineVorFehler && !nachFehler.Tagesordnung.some((t) => t.titel === 'gut'));
+
+const vorProtokoll = await backend.daten();
+const sp = vorProtokoll.Sitzungen.find((x) => x.id === fenster.sitzung.id);
+const [pt1, pt2] = vorProtokoll.Tagesordnung.filter((t) => t.sitzungId === sp.id).sort((a, b) => a.nr - b.nr);
+const schritte = [];
+const protErg = await backend.protokollSpeichern(sp, {
+  aendern: [
+    { blatt: 'Sitzungen', id: sp.id, felder: { anwesend: 'a@beispiel.de, b@beispiel.de', status: 'durchgeführt' }, stand: sp.geaendert, zeile: sp._zeile },
+    { blatt: 'Tagesordnung', id: pt1.id, felder: { notizen: 'Alle da' }, stand: pt1.geaendert, zeile: pt1._zeile },
+    { blatt: 'Tagesordnung', id: pt2.id, felder: { notizen: 'Angebot liegt vor', ergebnis: 'Auftrag vergeben' }, stand: pt2.geaendert, zeile: pt2._zeile },
+  ],
+  neueTops: [{ schluessel: 'neu1', nr: '4', titel: 'Spontan: Fahrrad', notizen: 'Steht im Weg' }],
+  neueBeschluesse: [
+    { top: pt2.id, text: 'Dachdecker beauftragen', ja: '5', nein: '0', enthaltung: '1', angenommen: 'ja' },
+    { top: 'neu1', text: 'Fahrrad wegräumen', ja: '6', nein: '0', enthaltung: '0', angenommen: 'ja' },
+  ],
+  neueAufgaben: [{ top: 'neu1', titel: 'Fahrrad in den Keller', verantwortlich: 'a@beispiel.de', faellig: '2027-03-08' }],
+}, { nachSchritt: (s) => schritte.push(s) });
+const nachProtokoll = await backend.daten();
+const neuerTop = nachProtokoll.Tagesordnung.find((t) => t.titel === 'Spontan: Fahrrad');
+gleich('Protokoll: Schritte', schritte, ['geaendert', 'tops', 'beschluesse', 'aufgaben']);
+pruefe('Protokoll: Sitzung mit Anwesenheit und Stand', nachProtokoll.Sitzungen.find((x) => x.id === sp.id).status === 'durchgeführt'
+  && nachProtokoll.Sitzungen.find((x) => x.id === sp.id).anwesend.includes('b@beispiel.de'));
+pruefe('Protokoll: Notizen und Ergebnis je Punkt', nachProtokoll.Tagesordnung.find((t) => t.id === pt2.id).ergebnis === 'Auftrag vergeben'
+  && nachProtokoll.Tagesordnung.find((t) => t.id === pt1.id).notizen === 'Alle da');
+pruefe('Protokoll: neuer Punkt, Beschlüsse und Aufgabe hängen am richtigen Punkt', !!neuerTop && neuerTop.nr === '4'
+  && nachProtokoll.Beschluesse.find((b) => b.text === 'Fahrrad wegräumen')?.topId === neuerTop.id
+  && nachProtokoll.Beschluesse.find((b) => b.text === 'Dachdecker beauftragen')?.topId === pt2.id
+  && nachProtokoll.Aufgaben.find((a) => a.titel === 'Fahrrad in den Keller')?.topId === neuerTop.id);
+const aufgabeNeu = nachProtokoll.Aufgaben.find((a) => a.titel === 'Fahrrad in den Keller');
+gleich('Protokoll: Aufgabe mit Sitzung und Standardwerten', [aufgabeNeu.sitzungId, aufgabeNeu.status, aufgabeNeu.prioritaet, aufgabeNeu.bereich],
+  [sp.id, 'offen', 'normal', 'Allgemein']);
+pruefe('Protokoll: Ergebnis zurückgegeben', protErg.beschluesse.length === 2 && protErg.aufgaben.length === 1 && protErg.geaendert.length === 3);
+try {
+  await backend.protokollSpeichern(sp, { aendern: [{ blatt: 'Tagesordnung', id: pt1.id, felder: { notizen: 'veraltet' }, stand: pt1.geaendert, zeile: pt1._zeile }],
+    neueAufgaben: [{ titel: 'darf nicht entstehen' }] });
+  pruefe('Protokoll mit veraltetem Stand: Konflikt', false);
+} catch (e) {
+  pruefe('Protokoll mit veraltetem Stand: Konflikt, nichts angelegt', e.code === 'konflikt' && e.konflikte?.length === 1
+    && !(await backend.daten()).Aufgaben.some((a) => a.titel === 'darf nicht entstehen'));
+}
+// ---- Fortlaufendes Protokoll-Dokument (V16): Abschnitt je Sitzung, App-Bereiche, Notizen bleiben
+const dokText = () => nachbau.daten.dokumente['demo-protokoll'].text;
+const fensterNeu = (await backend.daten()).Sitzungen.find((x) => x.id === fenster.sitzung.id);
+pruefe('Protokoll-Dokument: Abschnitt beim Anlegen der Sitzung', dokText().includes('Fenstersitzung · Montag, 1. März 2027, 19:30 Uhr · Haus')
+  && dokText().includes('\n2. Dach (20 Min.)\n') && dokText().includes('\nNotizen\n'));
+pruefe('Protokoll-Dokument: Link zum Abschnitt in der Sitzung', /^demo-protokoll#heading=h\./.test(fensterNeu.protokollId), fensterNeu.protokollId);
+pruefe('Protokoll-Dokument: nach dem Protokoll stehen Ergebnisse, Beschlüsse und Aufgaben drin',
+  dokText().includes('TOP 2: Dach\nErgebnis: Auftrag vergeben\nBeschluss: Dachdecker beauftragen (angenommen; 5 ja, 0 nein, 1 Enthaltungen)')
+  && dokText().includes('Aufgabe: Fahrrad in den Keller') && dokText().includes('Anwesend: a@beispiel.de, b@beispiel.de'));
+// Notizen schreibt man im Dokument selbst – die App fasst sie beim nächsten Speichern nicht an
+const dokVorNotiz = await backend.dokument();
+const notizZeile = dokVorNotiz.body.content.find((c) => c.paragraph?.elements[0].textRun.content === 'Notizen\n' && c.startIndex > 1);
+await backend.dokumentAendern([{ insertText: { location: { index: notizZeile.endIndex }, text: 'Gemeinsame Notiz aus dem Test' } }], dokVorNotiz.revisionId);
+const nachNotiz = (await backend.daten()).Sitzungen.find((x) => x.id === fenster.sitzung.id);
+await backend.sitzungAendern(nachNotiz, { beginn: '2027-03-02T20:00' });
+pruefe('Protokoll-Dokument: neue Uhrzeit in der Überschrift, Notiz unverändert', dokText().includes('Fenstersitzung · Dienstag, 2. März 2027, 20:00 Uhr · Haus')
+  && !dokText().includes('Montag, 1. März 2027') && dokText().includes('Gemeinsame Notiz aus dem Test'));
+const abschnitte = (dokText().match(/Fenstersitzung · /g) || []).length;
+const nochmal = (await backend.daten()).Sitzungen.find((x) => x.id === fenster.sitzung.id);
+await backend.protokollAbschnittAnlegen(nochmal, []);
+gleich('Protokoll-Dokument: ein zweites Anlegen legt nichts doppelt an', (dokText().match(/Fenstersitzung · /g) || []).length, abschnitte);
+// Nachgereichter Punkt: Die Tagesordnung im Dokument zieht nach, die Notiz bleibt
+const vorNach = (await backend.daten()).Tagesordnung.filter((t) => t.sitzungId === fenster.sitzung.id).length;
+await backend.anlegen('Tagesordnung', { sitzungId: fenster.sitzung.id, nr: String(vorNach + 1), titel: 'Nachgereicht', eingereichtVon: 'a@beispiel.de' });
+await backend.tagesordnungNachziehen(fenster.sitzung.id);
+pruefe('Protokoll-Dokument: nachgereichter Punkt in der Tagesordnung, Notiz bleibt', dokText().includes(`\n${vorNach + 1}. Nachgereicht\n`)
+  && dokText().includes('Gemeinsame Notiz aus dem Test'));
+gleich('Protokoll-Dokument: ohne Abschnitt zieht nichts nach', await backend.tagesordnungNachziehen('gibt-es-nicht'), null);
+// Ist das Dokument nicht erreichbar, bleibt die Sitzung trotzdem – mit Hinweis
+const ohneDok = erzeugeDemo({});
+ohneDok.backend.cfg.protokollDoc = 'gibt-es-nicht';
+const mitFehler = await ohneDok.backend.sitzungMitTagesordnung({ titel: 'Ohne Dokument', art: 'Vorstand', beginn: '2027-04-01T19:30' }, [{ titel: 'Punkt' }]);
+pruefe('Protokoll-Dokument fehlt: Sitzung angelegt, Fehler gemeldet', mitFehler.dokFehler?.status === 404
+  && (await ohneDok.backend.daten()).Sitzungen.some((x) => x.titel === 'Ohne Dokument'));
+gleich('Wächter: bei Sitzung und Protokoll aus einem Fenster nichts blockiert', nachbau.blockiert.length, blockiertVorFenster);
 
 // ---- Fristen
 const fr = await backend.fristAnlegen({ titel: 'Testfrist', faellig: '2027-03-31', wiederholung: 'jährlich', bereich: 'HBV', verantwortlich: '', erledigtAm: '' }, { kalender: true });
@@ -101,10 +196,44 @@ const r2 = validatePrivateConfig({ ...gut, googleClientId: 'x', unbekannt: 1, _h
 gleich('öffentliche und unbekannte Schlüssel nur als Hinweis', [r2.errors.length, r2.warnings.length], [0, 2]);
 pruefe('ohne Admins: Fehler', validatePrivateConfig({ vorstandDaten: 'abcdefghijk123', vorstandskalender: 'a@b' }).errors.length > 0);
 pruefe('ohne Schreibziele: Fehler', validatePrivateConfig({ admins: ['a@x.de'] }).errors.length > 0);
+gleich('Protokoll-Dokument: ID oder leer (V16)', [validatePrivateConfig({ ...gut, protokollDoc: '1AbCdEfGhIjKlMnOp' }).errors.length,
+  validatePrivateConfig({ ...gut, protokollDoc: '' }).errors.length, validatePrivateConfig({ ...gut, protokollDoc: 'https://docs.google.com/x y' }).errors.length > 0], [0, 0, true]);
 pruefe('fremder Inhaber: Fehler', validatePrivateConfig(gut, { owner: 'fremd@x.de' }).errors.length > 0);
 pruefe('Inhaber ist Admin: gültig', validatePrivateConfig(gut, { owner: 'a@x.de' }).errors.length === 0);
 pruefe('unsinnige ID: Fehler', validatePrivateConfig({ ...gut, vorstandDaten: 'kurz' }).errors.length > 0);
 pruefe('Rollen ohne E-Mail: Fehler', validatePrivateConfig({ ...gut, rollen: { Sprecher: 'x' } }).errors.length > 0);
+
+// ---- Probelesen vor „Auf diesem Gerät übernehmen“ (V14): nichts übernehmen, was beim nächsten Start aussperrt
+const probe = (antwort) => privateConfigTesten('beispiel-id-123456', {
+  lesen: async () => { if (antwort instanceof Error) throw antwort; return antwort; },
+});
+const datei = (inhalt, meta = { name: 'config_vorstand.json', driveId: 'ablage-1' }, owner = '') => ({ text: typeof inhalt === 'string' ? inhalt : JSON.stringify(inhalt), meta, owner });
+const http = (status) => Object.assign(new Error(`HTTP ${status}`), { status });
+gleich('Probe: gültig in der geteilten Ablage', (await probe(datei(gut))).ok, 'ok');
+const pUnbekannt = await probe(datei({ ...gut, unbekannt: 1 }));
+gleich('Probe: unbekannter Schlüssel nur als Hinweis', [pUnbekannt.ok, pUnbekannt.details.length], ['ok', 1]);
+gleich('Probe: im eigenen Drive eines Admins – Warnung', (await probe(datei(gut, { name: 'x.json' }, 'a@x.de'))).ok, 'warn');
+const pFremd = await probe(datei(gut, { name: 'x.json' }, 'fremd@x.de'));
+pruefe('Probe: fremder Inhaber – Fehler mit Grund', pFremd.ok === 'err' && /fremd@x\.de/.test(pFremd.details.join(' ')), JSON.stringify(pFremd));
+const pOhne = await probe(datei({ vorstandDaten: 'abcdefghijk123', vorstandskalender: 'a@b' }));
+pruefe('Probe: ohne Admins – Fehler mit Grund', pOhne.ok === 'err' && /admins/.test(pOhne.details.join(' ')), JSON.stringify(pOhne));
+pruefe('Probe: kein JSON – Fehler', /kein gültiges JSON/.test((await probe(datei('{ kaputt'))).text));
+for (const s of [403, 404]) {
+  const p = await probe(http(s));
+  pruefe(`Probe: ${s} – nicht lesbar, Hinweis auf Datei-Link`, p.ok === 'err' && /keine Datei lesbar.*nicht der des Ordners/.test(p.text), p.text);
+}
+pruefe('Probe: offline – Fehler', /Keine Verbindung/.test((await probe(http(0))).text));
+// Werte der Einrichtung auf dem Gerät liegen über config_vorstand.json – leere Felder dürfen dort nichts verdrängen (V14)
+gleich('leere Liste „Admins“ verdrängt die Admins nicht', merge({ admins: ['a@x.de'] }, { admins: [] }).admins, ['a@x.de']);
+gleich('ausgefüllte Liste gilt', merge({ admins: ['a@x.de'] }, { admins: ['c@x.de'] }).admins, ['c@x.de']);
+gleich('leerer Text verdrängt nichts, auch verschachtelt', [merge({ vorstandDaten: 'abc' }, { vorstandDaten: '' }).vorstandDaten,
+  merge({ ordner: { protokolle: 'p' } }, { ordner: { protokolle: '' } }).ordner.protokolle], ['abc', 'p']);
+gleich('auf leere Liste folgt Liste', merge({ admins: [] }, { admins: ['b@x.de'] }).admins, ['b@x.de']);
+const artFehler = (meta) => { try { dateiartPruefen(meta); return ''; } catch (e) { return e.code === 'config_invalid' ? e.message : `falscher Code ${e.code}`; } };
+pruefe('Ordner statt Datei: eigener Hinweis', /Ordner/.test(artFehler({ mimeType: 'application/vnd.google-apps.folder' })));
+pruefe('Google-Dokument: Hinweis', /Google-Dokument/.test(artFehler({ mimeType: 'application/vnd.google-apps.document' })));
+pruefe('JSON-Datei: in Ordnung', artFehler({ mimeType: 'application/json', size: '300' }) === '');
+pruefe('im Papierkorb: Hinweis statt alter Fassung', /Papierkorb/.test(artFehler({ mimeType: 'application/json', trashed: true })));
 
 // ---- Zimmer: einmalige Übernahme aus der bisherigen Liste (nur lesen), ein zweiter Lauf verdoppelt nichts (V12)
 const vorher = (await backend.liste('Zimmer')).length;

@@ -1,9 +1,13 @@
 // Demo-Modus: erfundene Daten im Nachbau der Google-Schnittstellen (V8)
 // Alle Personen, Termine, Beträge und Verträge sind frei erfunden. Die Daten liegen nur im Speicher;
 // Änderungen gelten bis zum Neuladen. Daten sind relativ zum heutigen Tag, damit die Demo immer aktuell wirkt.
-import { googleNachbau } from '../vorstand/nachbau.js';
+import { googleNachbau, dokumentAus, dokumentAlsGoogle, dokumentAendern } from '../vorstand/nachbau.js';
 import { assertWriteAllowed, zieleSetzen } from '../vorstand/waechter.js';
 import { BLAETTER, spaltenVon, datensatzZuZeile } from '../vorstand/schema.js';
+import { topsVon } from '../vorstand/logik.js';
+import {
+  abschnittAnfragen, ersetzenAnfragen, bereicheVon, dokEnde, letzterAbsatzLeer, ueberschriftBei, anwesendText, ergebnisseText,
+} from '../vorstand/protokolldok.js';
 import { isoDate, addDays, startOfDay } from '../lib/dates.js';
 import { VorstandBackend } from './backend.js';
 
@@ -54,8 +58,6 @@ export function demoDaten(jetzt = new Date()) {
     { id: 's3', titel: 'Vorstandssitzung', art: 'Vorstand', beginn: um(9, 19, 30), ort: 'Haus, Kneipsaal', kalenderId: 'ev-s3', status: 'eingeladen', anwesend: '' },
     { id: 's4', titel: 'Mitgliederversammlung Hausbauverein', art: 'HBV', beginn: um(38, 18, 0), ort: 'Haus, Saal', kalenderId: 'ev-s4', status: 'geplant', anwesend: '' },
   ];
-  sitzungen.forEach((s) => neu('Sitzungen', s, -60));
-
   const tops = [
     ['t11', 's1', 1, 'Begrüßung und Protokoll der letzten Sitzung', V.jonas, 5, '', 'Protokoll ohne Änderungen genehmigt.', 'Genehmigt.'],
     ['t12', 's1', 2, 'Berichte der Kassenwarte', V.thomas, 20, 'AHV und HBV berichten über das laufende Jahr.',
@@ -77,17 +79,20 @@ export function demoDaten(jetzt = new Date()) {
     ['t42', 's4', 2, 'Instandhaltungsplan für das Haus', V.klaus, 30, 'Dach, Heizung, Fenster im 2. OG.', '', ''],
     ['t43', 's4', 3, 'Entlastung des Vorstands', V.klaus, 10, '', '', ''],
   ];
-  tops.forEach(([id, sitzungId, nr, titel, eingereichtVon, dauerMin, beschreibung, notizen, ergebnis]) =>
-    neu('Tagesordnung', { id, sitzungId, nr: String(nr), titel, eingereichtVon, dauerMin: String(dauerMin), beschreibung, notizen, ergebnis }, -40, eingereichtVon));
+  // Die Notizen (8. Wert) stehen seit V16 im Protokoll-Dokument, nicht mehr je Punkt in der Tabelle
+  const topDaten = tops.map(([id, sitzungId, nr, titel, eingereichtVon, dauerMin, beschreibung, , ergebnis]) =>
+    ({ id, sitzungId, nr: String(nr), titel, eingereichtVon, dauerMin: String(dauerMin), beschreibung, notizen: '', ergebnis }));
+  topDaten.forEach((t) => neu('Tagesordnung', t, -40, t.eingereichtVon));
 
-  [
+  const beschluesse = [
     ['b1', 's1', 't12', 'Der Zuschuss für das Sommerprogramm der Aktivitas wird auf 1.500 € festgelegt.', 6, 0, 1, 'ja'],
     ['b2', 's1', 't14', 'Zimmer 2 wird zum nächsten Monatsersten an Felix Probe vermietet.', 7, 0, 0, 'ja'],
     ['b3', 's2', 't22', 'Für die Wartung der Heizungsanlage wird das Angebot der Firma Wärme & Co. angenommen.', 5, 0, 1, 'ja'],
-  ].forEach(([id, sitzungId, topId, text, ja, nein, enthaltung, angenommen]) =>
-    neu('Beschluesse', { id, sitzungId, topId, text, ja: String(ja), nein: String(nein), enthaltung: String(enthaltung), angenommen }, -30, V.jonas));
+  ].map(([id, sitzungId, topId, text, ja, nein, enthaltung, angenommen]) =>
+    ({ id, sitzungId, topId, text, ja: String(ja), nein: String(nein), enthaltung: String(enthaltung), angenommen }));
+  beschluesse.forEach((b) => neu('Beschluesse', b, -30, V.jonas));
 
-  [
+  const aufgaben = [
     ['a1', 'Protokoll der letzten Vorstandssitzung schreiben', V.jonas, 'Aktivitas', tag(3), 'offen', 'normal', 's2', ''],
     ['a2', 'Angebot zur Heizungswartung unterschreiben und zurückschicken', V.klaus, 'Haus', tag(-2), 'in Arbeit', 'hoch', 's2', 't22'],
     ['a3', 'Ballsaal für das Stiftungsfest anfragen', V.carl, 'Aktivitas', tag(12), 'offen', 'normal', 's2', 't21'],
@@ -98,8 +103,24 @@ export function demoDaten(jetzt = new Date()) {
     ['a8', 'Kaution für Zimmer 3 abrechnen', V.martin, 'Haus', tag(1), 'offen', 'normal', '', ''],
     ['a9', 'Plakate für die Mitgliederwerbung entwerfen', V.felix, 'Aktivitas', '', 'offen', 'niedrig', 's2', 't23'],
     ['a10', 'Kassenprüfer für den HBV ansprechen', V.carl, 'HBV', tag(15), 'offen', 'normal', '', ''],
-  ].forEach(([id, titel, verantwortlich, bereich, faellig, status, prioritaet, sitzungId, topId]) =>
-    neu('Aufgaben', { id, titel, beschreibung: '', verantwortlich, bereich, faellig, status, prioritaet, sitzungId, topId }, -14));
+  ].map(([id, titel, verantwortlich, bereich, faellig, status, prioritaet, sitzungId, topId]) =>
+    ({ id, titel, beschreibung: '', verantwortlich, bereich, faellig, status, prioritaet, sitzungId, topId }));
+  aufgaben.forEach((a) => neu('Aufgaben', a, -14));
+
+  // Fortlaufendes Protokoll-Dokument (V16): je Sitzung ein Abschnitt, gebaut mit denselben Anfragen wie in der App.
+  // Die HBV-Versammlung (s4) stammt aus der Zeit davor – dort bietet die App „Abschnitt anlegen“ an.
+  const protokollDok = dokumentAus('Protokolle des Vorstands (Demo)', [
+    ['Protokolle des Vorstands', 'TITLE'],
+    ['Erfundene Beispieldaten. Für jede Sitzung hängt die App unten einen Abschnitt an; die Notizen schreibt ihr hier gemeinsam.', 'NORMAL_TEXT'],
+  ]);
+  const vorstand = DEMO_VORSTAND.map(([k, name]) => ({ email: mail(k), name }));
+  for (const s of sitzungen.filter((x) => x.id !== 's4')) {
+    s.protokollId = demoAbschnitt(protokollDok, s, {
+      tops: topDaten, beschluesse, aufgaben, personen: vorstand, fertig: !['geplant', 'eingeladen'].includes(s.status),
+      notizen: tops.filter((x) => x[1] === s.id && x[7]).map((x) => `${x[3]}: ${x[7]}`),
+    });
+  }
+  sitzungen.forEach((s) => neu('Sitzungen', s, -60));
 
   // Zimmer im Haus (V12): eine Zeile je Zimmer – erfundene Bewohner und Beträge
   [
@@ -249,6 +270,7 @@ export function demoDaten(jetzt = new Date()) {
     finanzuebersicht: 'demo-finanzen',
     finanzen: { ahv: { kassenbuch: 'demo-kassenbuch-ahv' }, hbv: { kassenbuch: 'demo-kassenbuch-hbv' } },
     ordner: { protokolle: 'demo-ordner-protokolle', vertraege: 'demo-ordner-vertraege' },
+    protokollDoc: 'demo-protokoll',
     rollen: Object.fromEntries(DEMO_VORSTAND.map(([k, , amt]) => [mail(k), amt])),
     admins: [V.carl],
     vorstandGruppe: mail('vorstand'),
@@ -266,18 +288,42 @@ export function demoDaten(jetzt = new Date()) {
       'vorstand@demo': { summary: 'Vorstand', accessRole: 'owner', items: vorstandskalender },
       'verbindung@demo': { summary: 'Frankonia-Brunonia', accessRole: 'reader', items: verbindungskalender },
     },
-    dateien,
+    dateien: [...dateien, {
+      id: 'demo-protokoll', name: 'Protokolle des Vorstands (Demo)', mimeType: 'application/vnd.google-apps.document',
+      webViewLink: '#', modifiedTime: new Date().toISOString(), capabilities: { canEdit: true },
+    }],
     personen,
+    dokumente: { 'demo-protokoll': protokollDok },
   };
   return { cfg, daten, ich };
 }
 
-/** Demo-Backend: derselbe Code wie mit Google, nur über den Nachbau */
-export function erzeugeDemo(grundConfig = {}) {
+/** Abschnitt einer Demo-Sitzung im Protokoll-Dokument – mit Ergebnissen, wenn sie stattgefunden hat, und Notizen */
+function demoAbschnitt(dok, sitzung, { tops, beschluesse, aufgaben, personen, notizen = [], fertig = false }) {
+  const lesen = () => dokumentAlsGoogle('demo-protokoll', dok);
+  let g = lesen();
+  const { requests, kopfStart } = abschnittAnfragen({ sitzung, tops: topsVon(tops, sitzung.id), ende: dokEnde(g), leer: letzterAbsatzLeer(g) });
+  dokumentAendern(dok, requests);
+  if (fertig) {
+    g = lesen();
+    const texte = { anwesend: anwesendText(sitzung, personen), ergebnisse: ergebnisseText({ sitzung, tagesordnung: tops, beschluesse, aufgaben, personen }) };
+    dokumentAendern(dok, ersetzenAnfragen(sitzung.id, bereicheVon(g, sitzung.id), texte).requests);
+  }
+  if (notizen.length) {
+    g = lesen();
+    const absaetze = g.body.content.filter((c) => c.paragraph && c.startIndex > kopfStart);
+    const i = absaetze.findIndex((c) => c.paragraph.paragraphStyle.namedStyleType === 'HEADING_3' && c.paragraph.elements[0].textRun.content === 'Notizen\n');
+    dokumentAendern(dok, [{ insertText: { location: { index: absaetze[i + 1].startIndex }, text: notizen.join('\n') } }]);
+  }
+  return `demo-protokoll#heading=${ueberschriftBei(lesen(), kopfStart)}`;
+}
+
+/** Demo-Backend: derselbe Code wie mit Google, nur über den Nachbau (Tests können sein Verhalten wählen) */
+export function erzeugeDemo(grundConfig = {}, nachbauOptionen = {}) {
   const { cfg: demoCfg, daten, ich } = demoDaten();
   const cfg = { ...grundConfig, ...demoCfg };
   zieleSetzen(cfg);
-  const nachbau = googleNachbau(daten, { waechter: assertWriteAllowed });
+  const nachbau = googleNachbau(daten, { ...nachbauOptionen, waechter: assertWriteAllowed });
   const backend = new VorstandBackend({ anfrage: nachbau.anfrage, cfg, user: ich, modus: 'demo' });
   return { backend, user: ich, cfg, nachbau };
 }

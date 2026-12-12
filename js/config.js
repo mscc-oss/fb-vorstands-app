@@ -5,7 +5,7 @@
 export const PUBLIC_KEYS = ['appName', 'googleClientId', 'workspaceDomain', 'privateConfigId', 'demoErlaubt', 'debug'];
 
 /** Schlüssel der privaten Konfiguration (config_vorstand.json) – Prüfung: js/lib/konfiguration.js */
-export const PRIVATE_KEYS = ['admins', 'rollen', 'vorstandGruppe', 'appUrl', 'vorstandDaten', 'vorstandskalender', 'verbindungskalender',
+export const PRIVATE_KEYS = ['admins', 'rollen', 'vorstandGruppe', 'appUrl', 'vorstandDaten', 'vorstandskalender', 'protokollDoc', 'verbindungskalender',
   'adressverzeichnis', 'adressenBlatt', 'finanzuebersicht', 'finanzen', 'ordner', 'statusGruppen'];
 
 const DEFAULTS = {
@@ -25,6 +25,7 @@ const DEFAULTS = {
   appUrl: '', // öffentliche Adresse der App (Links in Einladungen); leer = aktuelle Adresse
   vorstandDaten: '', // Tabelle „Vorstand-Daten“ – lesen und schreiben (V4)
   vorstandskalender: '', // Kalender-ID – lesen und schreiben (V4)
+  protokollDoc: '', // fortlaufendes Protokoll-Dokument (Google Doc) – eigene Abschnitte anhängen und pflegen (V16); leer = aus
   verbindungskalender: '', // Kalender der Verbindung – nur lesen
   adressverzeichnis: '', // Tabelle – nur lesen
   adressenBlatt: '', // Blatt im Adressverzeichnis; leer = „Adressen“, sonst das erste
@@ -42,13 +43,16 @@ const DEFAULTS = {
 const OVERRIDE_KEY = 'fbv.configOverride';
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const leer = (v) => v === '' || (Array.isArray(v) && !v.length);
 
 export function merge(base, extra) {
   const out = { ...base };
   for (const [k, v] of Object.entries(extra || {})) {
     if (v === undefined || v === null) continue;
     if (isObj(v) && isObj(base[k])) out[k] = merge(base[k], v);
-    else if (v === '' && base[k]) continue; // leere Werte überschreiben nichts
+    // leere Werte überschreiben nichts – auch keine leere Liste: Ein leeres Feld „Admins“ auf dem Gerät darf die Admins
+    // aus config_vorstand.json nicht verdrängen (V14)
+    else if (leer(v) && base[k] && !leer(base[k])) continue;
     else out[k] = v;
   }
   return out;
@@ -85,6 +89,21 @@ export function saveOverride(partial) {
 
 export function clearOverride() {
   try { localStorage.removeItem(OVERRIDE_KEY); } catch { /* egal */ }
+}
+
+/**
+ * Rückweg aus der Einrichtung: nur die auf diesem Gerät eingetragene Drive-ID von config_vorstand.json entfernen.
+ * Danach startet die App wie vor dem Eintragen; alle anderen Einträge dieses Geräts bleiben.
+ */
+export function privateConfigIdVergessen() {
+  const o = readOverride();
+  if (!('privateConfigId' in o)) return false;
+  delete o.privateConfigId;
+  try {
+    if (Object.keys(o).length) localStorage.setItem(OVERRIDE_KEY, JSON.stringify(o));
+    else localStorage.removeItem(OVERRIDE_KEY);
+  } catch { /* privater Modus */ }
+  return true;
 }
 
 export const getOverride = () => readOverride();

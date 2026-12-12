@@ -1,6 +1,6 @@
 // Fachlogik ohne Oberfläche und ohne Google: Datumswerte, Fristen, Sitzungen, Beträge, Mitglieder. Zimmer: zimmer.js.
 // Alles hier ist rein (gleiche Eingabe → gleiches Ergebnis) und wird in tests/vorstand-logik.test.mjs geprüft.
-import { parseFlexibleDate, isoDate, startOfDay } from '../lib/dates.js';
+import { parseFlexibleDate, isoDate, startOfDay, addDays } from '../lib/dates.js';
 import { norm } from '../lib/text.js';
 
 /** Datum aus „2026-12-20“, „2026-12-20T19:30“, „20.12.2026“ (von Hand in Google Tabellen) – sonst null */
@@ -87,6 +87,78 @@ export function sitzungenTeilen(sitzungen, jetzt = new Date()) {
 export function topsVon(tops, sitzungId) {
   return tops.filter((t) => t.sitzungId === sitzungId).sort((a, b) => (Number(a.nr) || 999) - (Number(b.nr) || 999));
 }
+
+/* ---------------------------------------------------------------- Sitzung in einem Fenster (V15) */
+
+/** Allgemeine Punkte fast jeder Sitzung; „Verschiedenes“ gehört ans Ende */
+export const STANDARDPUNKTE = {
+  anfang: ['Begrüßung und Feststellung der Beschlussfähigkeit', 'Protokoll der letzten Sitzung', 'Berichte'],
+  ende: ['Verschiedenes'],
+};
+
+/**
+ * Tagesordnung aus Text: ein Punkt je Zeile. Nummern und Aufzählungszeichen am Anfang fallen weg, eine Dauer in
+ * Klammern am Ende wird zur Dauer in Minuten: „3. Kassenbericht (15)“ → { titel: 'Kassenbericht', dauerMin: '15' }.
+ */
+export function topsAusText(text) {
+  return String(text || '').split(/\r?\n/).map((z) => {
+    let titel = z.trim().replace(/^(?:TOP\s*)?(?:\d+\s*[.):]|[-–•*·])\s*/i, '').trim();
+    let dauerMin = '';
+    const m = titel.match(/\s*\((\d{1,3})\s*(?:min\.?|minuten)?\)$/i);
+    if (m) {
+      dauerMin = String(Number(m[1]));
+      titel = titel.slice(0, m.index).trim();
+    }
+    return { titel, dauerMin };
+  }).filter((t) => t.titel);
+}
+
+/** Umkehrung für das Textfeld: „Kassenbericht (15)“ */
+export const textAusTops = (tops) => tops.map((t) => (t.dauerMin ? `${t.titel} (${t.dauerMin})` : t.titel)).join('\n');
+
+const istPunkt = (liste) => (z) => liste.some((p) => norm(p) === norm(topsAusText(z)[0]?.titel || z));
+
+/** Standardpunkte ergänzen: die allgemeinen vorn, „Verschiedenes“ ans Ende; Vorhandenes bleibt, nichts doppelt */
+export function mitStandardpunkten(zeilen) {
+  const da = zeilen.filter((z) => String(z).trim());
+  const vorn = STANDARDPUNKTE.anfang.filter((p) => !da.some(istPunkt([p])));
+  return [...vorn, ...da.filter((z) => !istPunkt(STANDARDPUNKTE.ende)(z)), ...STANDARDPUNKTE.ende];
+}
+
+/**
+ * Punkte der letzten vergangenen Sitzung ohne Ergebnis und ohne Beschluss – zum Übernehmen in die nächste
+ * Tagesordnung. Die allgemeinen Punkte (Begrüßung, Berichte, Verschiedenes …) zählen nicht.
+ */
+export function offenePunkte(sitzungen, tagesordnung, beschluesse, jetzt = new Date()) {
+  const letzte = sitzungenTeilen(sitzungen, jetzt).vergangen.find((s) => alsDatum(s.beginn));
+  if (!letzte) return [];
+  const allgemein = istPunkt([...STANDARDPUNKTE.anfang, ...STANDARDPUNKTE.ende]);
+  const mitBeschluss = new Set(beschluesse.filter((b) => b.sitzungId === letzte.id).map((b) => b.topId));
+  return topsVon(tagesordnung, letzte.id)
+    .filter((t) => !String(t.ergebnis || '').trim() && !mitBeschluss.has(t.id) && !allgemein(t.titel))
+    .map((t) => (t.dauerMin ? `${t.titel} (${t.dauerMin})` : t.titel));
+}
+
+/**
+ * Vorschlag für die nächste Sitzung: Uhrzeit und Ort wie zuletzt, das Datum im üblichen Abstand (Median der letzten
+ * Abstände, sonst zwei Wochen) nach der letzten – frühestens morgen. Ohne frühere Sitzung: in einer Woche, 19:30, Haus.
+ */
+export function sitzungVorschlag(sitzungen, jetzt = new Date()) {
+  const mit = sitzungen.map((s) => ({ s, d: alsDatum(s.beginn) })).filter((x) => x.d).sort((a, b) => a.d - b.d);
+  if (!mit.length) return { datum: isoDate(addDays(startOfDay(jetzt), 7)), zeit: '19:30', ort: 'Haus' };
+  const letzte = mit[mit.length - 1];
+  const abstaende = mit.slice(-5).map((x, i, l) => (i ? Math.round((startOfDay(x.d) - startOfDay(l[i - 1].d)) / 86400000) : 0)).filter((n) => n > 0);
+  const median = abstaende.length ? [...abstaende].sort((a, b) => a - b)[Math.floor(abstaende.length / 2)] : 14;
+  const schritt = Math.max(7, Math.min(median, 92));
+  const morgen = addDays(startOfDay(jetzt), 1);
+  let d = addDays(startOfDay(letzte.d), schritt);
+  while (d < morgen) d = addDays(d, schritt);
+  const mitZeit = /T\d{1,2}:\d{2}/.test(String(letzte.s.beginn || ''));
+  return { datum: isoDate(d), zeit: (mitZeit && alsUhrzeit(letzte.s.beginn)) || '19:30', ort: letzte.s.ort || 'Haus' };
+}
+
+/** Beschluss angenommen? Mehr Ja- als Nein-Stimmen (Enthaltungen zählen nicht) */
+export const beschlussAngenommen = (ja, nein) => (zahl(ja) > zahl(nein) ? 'ja' : 'nein');
 
 /** Zahl aus „1.234,56“, „1234.56“, „350 €“ oder einer echten Zahl */
 export function zahl(v) {

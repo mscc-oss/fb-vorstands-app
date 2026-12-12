@@ -10,6 +10,7 @@
 //   kalender: { <id>: { summary, accessRole, items: [Google-Termine] } },
 //   dateien:  [{ id, name, mimeType, parents: [<Ordner-ID>], webViewLink, modifiedTime }],
 //   personen: [{ email, name, photo }],
+//   dokumente: { <id>: dokumentAus(titel, [[Text, Stil], …]) },   // Google Docs (V16): Text, Absatzstile, benannte Bereiche
 // }
 
 const fehler = (status, message) => Object.assign(new Error(message), { name: 'ApiError', status });
@@ -40,6 +41,148 @@ function kuerzen(zeilen) {
   return out;
 }
 
+/**
+ * Google-Dokument für den Nachbau: der ganze Text (jeder Absatz endet mit „\n“, Positionen ab 1 wie bei Google),
+ * je Absatz ein Stil, benannte Bereiche als Positionen und eine Revision für writeControl.
+ */
+export function dokumentAus(titel, absaetze = [['', 'NORMAL_TEXT']]) {
+  return {
+    titel,
+    text: absaetze.map(([t]) => `${t}\n`).join(''),
+    stile: absaetze.map(([, stil]) => ({ stil: stil || 'NORMAL_TEXT', headingId: '', liste: false })),
+    benannt: {},
+    revision: 1,
+  };
+}
+
+// ---- Google Docs (V16) – rein, damit auch die Demo ihr Dokument vorab füllen kann
+let dokZaehler = 0;
+const dokKennung = (p) => `${p}${(++dokZaehler).toString(36)}`;
+const zeilenenden = (s) => (s.match(/\n/g) || []).length;
+
+function imDok(d, start, end) {
+  if (!(Number.isInteger(start) && Number.isInteger(end) && start >= 1 && end > start && end <= d.text.length + 1)) {
+    throw fehler(400, `Invalid range ${start}-${end}`);
+  }
+}
+
+/**
+ * Text einfügen: neue Absätze übernehmen das Format des Absatzes, in den eingefügt wird (wie in Google Docs).
+ * `grenzen`: Was genau am Rand eines benannten Bereichs eingefügt wird, bleibt draußen ('aussen') oder gehört dazu
+ * ('innen') – Google beschreibt das nicht; die Tests prüfen beides.
+ */
+function einfuegen(d, index, text, grenzen = 'aussen') {
+  const off = index - 1;
+  if (!Number.isInteger(index) || off < 0 || off >= d.text.length) throw fehler(400, `Index ${index} must be less than the end index of the referenced segment.`);
+  const p = zeilenenden(d.text.slice(0, off));
+  const vorlage = d.stile[p] || { stil: 'NORMAL_TEXT', liste: false };
+  const neu = Array.from({ length: zeilenenden(text) }, () => ({ stil: vorlage.stil, liste: vorlage.liste, headingId: '' }));
+  d.stile.splice(p, 0, ...neu);
+  d.text = d.text.slice(0, off) + text + d.text.slice(off);
+  const innen = grenzen === 'innen';
+  for (const liste of Object.values(d.benannt)) {
+    for (const r of liste) {
+      if (innen ? r.start > index : r.start >= index) { r.start += text.length; r.end += text.length; } else if (innen ? r.end >= index : r.end > index) r.end += text.length;
+    }
+  }
+}
+
+function loeschen(d, start, end) {
+  const a = start - 1;
+  const b = end - 1;
+  d.stile.splice(zeilenenden(d.text.slice(0, a)), zeilenenden(d.text.slice(a, b)));
+  d.text = d.text.slice(0, a) + d.text.slice(b);
+  const n = end - start;
+  for (const [name, liste] of Object.entries(d.benannt)) {
+    d.benannt[name] = liste.map((r) => {
+      if (r.end <= start) return r;
+      if (r.start >= end) return { ...r, start: r.start - n, end: r.end - n };
+      const s = Math.min(r.start, start);
+      const e = r.end > end ? r.end - n : start;
+      return e > s ? { ...r, start: s, end: e } : null;
+    }).filter(Boolean);
+  }
+}
+
+function absatzweise(d, range, fn) {
+  imDok(d, range?.startIndex, range?.endIndex);
+  let pos = 1;
+  d.text.split('\n').slice(0, -1).forEach((t, i) => {
+    const s = pos;
+    const e = pos + t.length + 1;
+    if (e > range.startIndex && s < range.endIndex) fn(d.stile[i]);
+    pos = e;
+  });
+}
+
+/** Wie documents.get: Absätze mit Positionen, Formaten, Überschriften-Kennung und benannten Bereichen */
+export function dokumentAlsGoogle(id, d) {
+  let pos = 1;
+  const content = [{ endIndex: 1, sectionBreak: {} }];
+  d.text.split('\n').slice(0, -1).forEach((t, i) => {
+    const st = d.stile[i];
+    if (st.stil.startsWith('HEADING') && !st.headingId) st.headingId = dokKennung('h.');
+    const s = pos;
+    const e = pos + t.length + 1;
+    content.push({
+      startIndex: s,
+      endIndex: e,
+      paragraph: {
+        elements: [{ startIndex: s, endIndex: e, textRun: { content: `${t}\n` } }],
+        paragraphStyle: { namedStyleType: st.stil, ...(st.headingId ? { headingId: st.headingId } : {}) },
+        ...(st.liste ? { bullet: { listId: 'kix.liste' } } : {}),
+      },
+    });
+    pos = e;
+  });
+  const namedRanges = Object.fromEntries(Object.entries(d.benannt).filter(([, l]) => l.length).map(([name, l]) => [name, {
+    name, namedRanges: l.map((r) => ({ namedRangeId: r.id, name, ranges: [{ startIndex: r.start, endIndex: r.end }] })),
+  }]));
+  return { documentId: id, title: d.titel, revisionId: String(d.revision), body: { content }, namedRanges };
+}
+
+/**
+ * Wie documents.batchUpdate: alles oder nichts (auf einer Kopie), danach eine neue Revision.
+ * @param {'behalten'|'weg'} [o.bereichNachErsetzen] siehe googleNachbau
+ * @param {'aussen'|'innen'} [o.grenzen] siehe einfuegen
+ */
+export function dokumentAendern(d, requests, { bereichNachErsetzen = 'behalten', grenzen = 'aussen' } = {}) {
+  const k = kopie(d);
+  for (const r of requests) {
+    const [art] = Object.keys(r);
+    const x = r[art] || {};
+    if (art === 'insertText') einfuegen(k, x.endOfSegmentLocation ? k.text.length : x.location?.index, String(x.text ?? ''), grenzen);
+    else if (art === 'updateParagraphStyle') {
+      absatzweise(k, x.range, (st) => {
+        if (!x.paragraphStyle?.namedStyleType) return;
+        st.stil = x.paragraphStyle.namedStyleType;
+        if (!st.stil.startsWith('HEADING')) st.headingId = '';
+        else if (!st.headingId) st.headingId = dokKennung('h.');
+      });
+    } else if (art === 'updateTextStyle') imDok(k, x.range?.startIndex, x.range?.endIndex);
+    else if (art === 'createParagraphBullets') absatzweise(k, x.range, (st) => { st.liste = true; });
+    else if (art === 'deleteParagraphBullets') absatzweise(k, x.range, (st) => { st.liste = false; });
+    else if (art === 'createNamedRange') {
+      imDok(k, x.range?.startIndex, x.range?.endIndex);
+      (k.benannt[x.name] = k.benannt[x.name] || []).push({ id: dokKennung('kix.'), start: x.range.startIndex, end: x.range.endIndex });
+    } else if (art === 'deleteNamedRange') {
+      if (!k.benannt[x.name]?.length) throw fehler(400, `No named range with name ${x.name} exists.`);
+      delete k.benannt[x.name];
+    } else if (art === 'replaceNamedRangeContent') {
+      const liste = [...(k.benannt[x.namedRangeName] || [])].sort((a, b) => a.start - b.start);
+      if (!liste.length) throw fehler(400, `No named range with name ${x.namedRangeName} exists.`);
+      const [erste, ...rest] = liste;
+      for (const r of rest.sort((a, b) => b.start - a.start)) loeschen(k, r.start, r.end);
+      loeschen(k, erste.start, erste.end);
+      einfuegen(k, erste.start, String(x.text ?? ''), grenzen);
+      if (bereichNachErsetzen === 'weg' || !x.text) delete k.benannt[x.namedRangeName];
+      else k.benannt[x.namedRangeName] = [{ id: erste.id, start: erste.start, end: erste.start + String(x.text).length }];
+    } else throw fehler(400, `Nachbau kennt ${art} nicht`);
+  }
+  Object.assign(d, k, { revision: d.revision + 1 });
+  return d;
+}
+
 function beginnVon(e) {
   if (e.start?.dateTime) return new Date(e.start.dateTime);
   const [y, m, d] = String(e.start?.date || '').split('-').map(Number);
@@ -55,7 +198,14 @@ function endeVon(e) {
   return beginnVon(e);
 }
 
-export function googleNachbau(daten, { waechter = null } = {}) {
+/**
+ * @param {object} [o]
+ * @param {Function} [o.waechter]
+ * @param {'behalten'|'weg'} [o.bereichNachErsetzen] wie ein benannter Bereich nach replaceNamedRangeContent aussieht –
+ *   Google beschreibt das nicht genau; die App kommt mit beidem zurecht (Nachkontrolle), die Tests prüfen beides
+ * @param {'aussen'|'innen'} [o.grenzen] ob Text genau am Rand eines benannten Bereichs dazugehört (siehe einfuegen)
+ */
+export function googleNachbau(daten, { waechter = null, bereichNachErsetzen = 'behalten', grenzen = 'aussen' } = {}) {
   const blockiert = [];
   const anfragen = [];
   let zaehler = 0;
@@ -194,6 +344,26 @@ export function googleNachbau(daten, { waechter = null } = {}) {
     return kopie(f);
   }
 
+  // ---- Google Docs (V16): lesen, anlegen (Einrichtung) und batchUpdate – die Arbeit machen die Funktionen unten
+  function dokumente(method, pfad, body) {
+    if (pfad === '/v1/documents' && method === 'POST') {
+      const id = neueId('dok');
+      daten.dokumente = daten.dokumente || {};
+      daten.dokumente[id] = dokumentAus(body?.title || 'Unbenanntes Dokument');
+      return { documentId: id, title: daten.dokumente[id].titel };
+    }
+    const m = pfad.match(/^\/v1\/documents\/([^/:]+)(:batchUpdate)?$/);
+    if (!m) throw fehler(404, 'Not Found');
+    const d = daten.dokumente?.[m[1]];
+    if (!d) throw fehler(404, 'Requested entity was not found.');
+    if (!m[2] && method === 'GET') return dokumentAlsGoogle(m[1], d);
+    if (!(m[2] && method === 'POST')) throw fehler(400, `Nachbau kennt ${method} ${pfad} nicht`);
+    const soll = body?.writeControl?.requiredRevisionId;
+    if (soll && soll !== String(d.revision)) throw fehler(400, 'The required revision ID does not match the latest revision of the document.');
+    dokumentAendern(d, body?.requests || [], { bereichNachErsetzen, grenzen });
+    return { documentId: m[1], replies: [], writeControl: { requiredRevisionId: String(d.revision) } };
+  }
+
   function personen() {
     return {
       people: (daten.personen || []).map((p) => ({
@@ -221,6 +391,7 @@ export function googleNachbau(daten, { waechter = null } = {}) {
     if (pfad.startsWith('/calendar/v3/')) return kalender(method, pfad, u.searchParams, body);
     if (pfad.startsWith('/drive/v3/')) return drive(method, pfad, u.searchParams);
     if (u.hostname === 'people.googleapis.com') return personen();
+    if (u.hostname === 'docs.googleapis.com') return dokumente(method, pfad, body);
     throw fehler(404, `Nachbau kennt ${method} ${pfad} nicht`);
   }
 

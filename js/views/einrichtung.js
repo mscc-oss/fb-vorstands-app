@@ -1,4 +1,5 @@
-// Einrichtung (Admins): Google-Anmeldung, Tabellen, Kalender und Ordner verbinden, prüfen, Konfiguration herunterladen.
+// Einrichtung (Admins): Google-Anmeldung, Tabellen, Kalender, Protokoll-Dokument und Ordner verbinden, prüfen,
+// Konfiguration herunterladen.
 // Die App schreibt die Konfiguration nicht selbst nach Drive (kein Drive-Schreibrecht, V4): config_vorstand.json wird
 // heruntergeladen und von Hand in die geteilte Ablage gelegt, config.js ins Repository.
 import { html, setHtml, icon, hero, sectionTitle, notice, on, toast, showError, setBusy, formData, downloadText, confirmDialog } from '../ui.js';
@@ -15,12 +16,14 @@ import { spalte } from '../vorstand/tabelle.js';
 import { eingabe, textfeld, DATEN_SCHLUESSEL } from './teile.js';
 import { GOOGLE_G } from '../icons.js';
 import { idAus } from '../lib/text.js';
+import { privateConfigTesten, validatePrivateConfig } from '../lib/konfiguration.js';
 
 export { idAus };
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 const CAL = 'https://www.googleapis.com/calendar/v3';
 const DRIVE = 'https://www.googleapis.com/drive/v3';
+const DOCS = 'https://docs.googleapis.com/v1/documents';
 const ANLEITUNG = 'https://github.com/mscc-oss/fb-vorstands-app/blob/main/docs/EINRICHTUNG.md';
 const enc = encodeURIComponent;
 
@@ -40,6 +43,7 @@ export function werteAusFormular(d, basis = config) {
   return {
     vorstandDaten: idAus(d.vorstandDaten),
     vorstandskalender: String(d.vorstandskalender || '').trim(),
+    protokollDoc: idAus(d.protokollDoc),
     verbindungskalender: String(d.verbindungskalender || '').trim(),
     adressverzeichnis: idAus(d.adressverzeichnis),
     adressenBlatt: String(d.adressenBlatt || '').trim(),
@@ -53,6 +57,11 @@ export function werteAusFormular(d, basis = config) {
 }
 
 function fehlerText(e) {
+  const text = `${e?.message || ''} ${e?.reason || ''}`;
+  if (e?.status === 403 && /has not been used|is disabled|not enabled/i.test(text)) {
+    return 'Diese Google-Schnittstelle ist im Cloud-Projekt noch nicht eingeschaltet (Google Cloud Console → „APIs & Dienste“ → „Bibliothek“).';
+  }
+  if (e?.code === 'scope' || (e?.status === 403 && /insufficient|scope/i.test(text))) return 'Dir fehlt die Berechtigung – einmal ab- und wieder anmelden und alles erlauben.';
   if (e?.status === 403) return 'Kein Zugriff – ist sie für die Gruppe des Vorstands freigegeben?';
   if (e?.status === 404) return 'Nicht gefunden – bitte die ID prüfen.';
   if (e?.status === 0) return 'Keine Verbindung.';
@@ -98,6 +107,22 @@ export async function pruefen(anfrage, w) {
       add('Vorstand-Daten', 'err', fehlerText(e));
     }
   }
+
+  // Protokoll-Dokument (V16): lesbar, nicht im Papierkorb, und für dich bearbeitbar
+  if (w.protokollDoc) {
+    try {
+      const d = await anfrage('GET', `${DOCS}/${enc(w.protokollDoc)}${query({ fields: 'documentId,title' })}`);
+      let datei = null;
+      try {
+        datei = await anfrage('GET', `${DRIVE}/files/${enc(w.protokollDoc)}${query({ fields: 'trashed,capabilities(canEdit)', supportsAllDrives: true })}`);
+      } catch { /* ohne Drive-Angaben reicht, dass es sich lesen lässt */ }
+      if (datei?.trashed) add('Protokoll-Dokument', 'err', `„${d.title}“ liegt im Papierkorb – bitte wiederherstellen oder ein neues eintragen.`);
+      else if (datei?.capabilities?.canEdit === false) add('Protokoll-Dokument', 'err', `„${d.title}“ ist für dich nur lesbar. Gebt es der Gruppe des Vorstands als „Bearbeiter“ frei.`);
+      else add('Protokoll-Dokument', 'ok', `„${d.title}“ – je Sitzung hängt die App unten einen Abschnitt an, Notizen schreibt ihr selbst.`);
+    } catch (e) {
+      add('Protokoll-Dokument', 'err', e?.status === 404 ? 'Nicht gefunden – ist es ein Google-Dokument, und stimmt die ID?' : fehlerText(e));
+    }
+  } else add('Protokoll-Dokument', 'aus', 'Nicht eingetragen (freiwillig) – dann gibt es keine gemeinsamen Notizen im Dokument.');
 
   const kalender = async (id) => anfrage('GET', `${CAL}/calendars/${enc(id)}/events${query({ maxResults: 1, timeMin: new Date().toISOString(), singleEvents: true })}`);
   if (!w.vorstandskalender) {
@@ -202,6 +227,12 @@ async function tabelleErgaenzen(anfrage, { tabelle, fehlen, kurz }) {
   }, { tabelle });
 }
 
+/** Admins vorbelegen: Wer die App zum ersten Mal einrichtet (noch keine Admins), ist selbst Admin. */
+export function adminsVorschlag(c, app) {
+  if (c.admins?.length) return c.admins;
+  return app.mode !== 'demo' && app.user?.email ? [app.user.email] : [];
+}
+
 export default async function einrichtung(ctx) {
   const { el, app } = ctx;
   const c = app.cfg || config;
@@ -256,13 +287,18 @@ export default async function einrichtung(ctx) {
     <form data-form="einrichtung" novalidate>
       ${sectionTitle('Lesen und schreiben')}
       <div class="card card-pad">
-        <p class="small muted" style="margin-top:0">In diese beiden schreibt die App – sonst nirgends.</p>
+        <p class="small muted" style="margin-top:0">Hier schreibt die App – sonst nirgends. Ins Protokoll-Dokument nur ihre eigenen Abschnitte.</p>
         <div class="row wrap" style="align-items:flex-end">
           <div class="grow">${eingabe('vorstandDaten', 'Tabelle „Vorstand-Daten“', { wert: c.vorstandDaten, platzhalter: 'ID oder Adresse der Tabelle', hint: 'Aufbau: ein Blatt je Bereich, Kopfzeile wie in der App' })}</div>
           <button type="button" class="btn" data-action="tabelle-anlegen" style="margin-bottom:.875rem">${icon('plus', 'icon-sm')}Neu anlegen</button>
         </div>
         <div data-neu-tabelle></div>
         ${eingabe('vorstandskalender', 'Vorstandskalender (Kalender-ID)', { wert: c.vorstandskalender, platzhalter: '…@group.calendar.google.com', hint: 'Google Kalender → Einstellungen des Kalenders → „Kalender integrieren“' })}
+        <div class="row wrap" style="align-items:flex-end">
+          <div class="grow">${eingabe('protokollDoc', 'Protokoll-Dokument (Google Docs, freiwillig)', { wert: c.protokollDoc || '', platzhalter: 'ID oder Adresse des Dokuments', hint: 'ein fortlaufendes Dokument für alle Sitzungen – Notizen schreibt ihr dort gemeinsam' })}</div>
+          <button type="button" class="btn" data-action="dok-anlegen" style="margin-bottom:.875rem">${icon('plus', 'icon-sm')}Neu anlegen</button>
+        </div>
+        <div data-neu-dok></div>
       </div>
       ${sectionTitle('Nur lesen')}
       <div class="card card-pad form-grid cols-2">
@@ -278,7 +314,7 @@ export default async function einrichtung(ctx) {
       ${sectionTitle('Vorstand')}
       <div class="card card-pad">
         ${eingabe('vorstandGruppe', 'Google-Gruppe des Vorstands', { wert: c.vorstandGruppe, typ: 'email', hint: 'für Einladungen per E-Mail; dieselbe Gruppe bekommt die Ablage „Vorstand“ freigegeben' })}
-        ${textfeld('admins', 'Admins (eine E-Mail-Adresse je Zeile)', { wert: (c.admins || []).join('\n'), zeilen: 2 })}
+        ${textfeld('admins', 'Admins (eine E-Mail-Adresse je Zeile)', { wert: adminsVorschlag(c, app).join('\n'), zeilen: 2, hint: 'dürfen die Einrichtung öffnen – mindestens du selbst' })}
         ${textfeld('rollen', 'Ämter (je Zeile: E-Mail-Adresse = Amt)', { wert: Object.entries(c.rollen || {}).map(([e, a]) => `${e} = ${a}`).join('\n'), zeilen: 6, platzhalter: 'x@frankonia-brunonia.de = x – Sprecher' })}
       </div>
       ${sectionTitle('Öffentlich (config.js)')}
@@ -293,12 +329,13 @@ export default async function einrichtung(ctx) {
         <button type="button" class="btn" data-action="oeffentlich">${icon('download', 'icon-sm')}config.js</button>
         ${hasOverride() && app.mode !== 'demo' ? html`<button type="button" class="btn btn-ghost" data-action="vergessen">Lokale Einstellungen löschen</button>` : ''}
       </div>
+      <div data-probe></div>
     </form>
     <section data-ergebnis></section>
     ${sectionTitle('So geht es weiter')}
     <ol class="card card-pad install-steps">
       <li><span>Prüfen, bis alles grün ist (gelb heißt: freiwillig oder nur ein Hinweis).</span></li>
-      <li><span><strong>config_vorstand.json</strong> herunterladen und in die geteilte Ablage „Vorstand“ hochladen. Ihre Drive-ID oben eintragen.</span></li>
+      <li><span><strong>config_vorstand.json</strong> herunterladen und in die geteilte Ablage „Vorstand“ hochladen. Ihre Drive-ID oben eintragen. Später geänderte Einstellungen in Drive über „Versionen verwalten“ → „Neue Version hochladen“ ersetzen – dann bleibt die ID gleich.</span></li>
       <li><span><strong>config.js</strong> herunterladen und im Repository ersetzen – danach gilt alles für den ganzen Vorstand.</span></li>
     </ol>
     <p class="small" style="margin-top:.75rem">Ausführlich: <a href="${ANLEITUNG}" target="_blank" rel="noopener">docs/EINRICHTUNG.md</a></p>`);
@@ -307,8 +344,15 @@ export default async function einrichtung(ctx) {
   const werte = () => werteAusFormular(formData(form), c);
 
   let ergebnis = [];
+  const konfigId = () => idAus(formData(form).privateConfigId);
   const pruefenZeigen = async () => {
     ergebnis = await pruefen(app.backend.anfrage, werte());
+    // config_vorstand.json liest die App direkt aus Drive (wie beim Start) – in der Demo gibt es sie nicht
+    if (app.mode !== 'demo') {
+      ergebnis.push(konfigId()
+        ? { name: 'config_vorstand.json', reparatur: null, ...(await privateConfigTesten(konfigId())) }
+        : { name: 'config_vorstand.json', ok: 'aus', text: 'Noch nicht eingetragen – erst wenn alles andere grün ist: herunterladen, in die Ablage „Vorstand“ hochladen und den Link der Datei eintragen.', details: [], reparatur: null });
+    }
     const fehler = ergebnis.filter((r) => r.ok === 'err').length;
     setHtml(el.querySelector('[data-ergebnis]'), html`${sectionTitle('Ergebnis')}
       ${fehler ? notice('red', `${fehler} ${fehler === 1 ? 'Punkt muss' : 'Punkte müssen'} noch geklärt werden`, '') : notice('green', 'Alles bereit', 'Die App kann mit diesen Einstellungen arbeiten.')}
@@ -367,13 +411,58 @@ export default async function einrichtung(ctx) {
     }
   });
 
-  on(el, 'click', '[data-action=uebernehmen]', () => {
+  on(el, 'click', '[data-action=dok-anlegen]', async (e, btn) => {
+    if (!(await confirmDialog('Ein neues, leeres Google-Dokument „Protokolle des Vorstands“ in deinem Google Drive anlegen? Danach verschiebst du es in die Ablage „Vorstand“.', { title: 'Protokoll-Dokument anlegen', ok: 'Anlegen' }))) return;
+    setBusy(btn, true, 'Lege an …');
+    try {
+      const r = await inEinrichtung(() => app.backend.anfrage('POST', DOCS, { title: 'Protokolle des Vorstands' }));
+      form.elements.protokollDoc.value = r.documentId;
+      setHtml(el.querySelector('[data-neu-dok]'), notice('green', 'Dokument angelegt',
+        'Es liegt in deinem Google Drive. Verschiebe es jetzt in die geteilte Ablage „Vorstand“ – die ID bleibt dabei gleich und ist schon eingetragen. Die erste Sitzung setzt oben eine kurze Erklärung hinein.',
+        app.mode === 'demo' ? '' : html`<p style="margin-top:.5rem"><a href="https://docs.google.com/document/d/${r.documentId}/edit" target="_blank" rel="noopener">${icon('external', 'icon-sm')} Dokument öffnen</a></p>`));
+    } catch (err) {
+      showError(err);
+    } finally {
+      setBusy(btn, false);
+    }
+  });
+
+  on(el, 'click', '[data-action=uebernehmen]', async (e, btn) => {
     const d = formData(form);
-    saveOverride({ ...werte(), googleClientId: d.googleClientId, privateConfigId: idAus(d.privateConfigId) });
+    const id = idAus(d.privateConfigId);
+    const probe = el.querySelector('[data-probe]');
+    setHtml(probe, '');
+    // Eine neue Drive-ID von config_vorstand.json erst probelesen – mit einer falschen käme hier niemand mehr hinein (V14)
+    if (id && id !== String(config.privateConfigId || '')) {
+      setBusy(btn, true, 'Prüfe config_vorstand.json …');
+      const r = await privateConfigTesten(id);
+      setBusy(btn, false);
+      if (r.ok === 'err') {
+        setHtml(probe, html`<div style="margin-top:1rem">${notice('red', 'Nicht übernommen: config_vorstand.json', `${r.text} Auf diesem Gerät bleibt alles, wie es war.`,
+          r.details.length ? html`<ul class="check-lines">${r.details.map((x) => html`<li>${x}</li>`)}</ul>` : '')}</div>`);
+        probe.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      if (r.ok === 'warn' && !(await confirmDialog(`${r.text} Trotzdem übernehmen?`, { title: 'config_vorstand.json', ok: 'Übernehmen' }))) return;
+    }
+    saveOverride({ ...werte(), googleClientId: d.googleClientId, privateConfigId: id });
     toast('Auf diesem Gerät übernommen – die App startet neu');
     setTimeout(() => location.reload(), 900);
   });
-  on(el, 'click', '[data-action=privat]', () => downloadText('config_vorstand.json', privateConfigContent(werte()), 'application/json'));
+  on(el, 'click', '[data-action=privat]', () => {
+    // Nur eine Datei herunterladen, mit der die App auch startet – eine unvollständige sperrt den ganzen Vorstand aus (V14)
+    const inhalt = privateConfigContent(werte());
+    const { errors } = validatePrivateConfig(JSON.parse(inhalt));
+    const probe = el.querySelector('[data-probe]');
+    if (errors.length) {
+      setHtml(probe, html`<div style="margin-top:1rem">${notice('red', 'config_vorstand.json noch nicht vollständig', 'Mit dieser Datei würde die App nicht starten. Bitte zuerst ergänzen:',
+        html`<ul class="check-lines">${errors.map((x) => html`<li>${x}</li>`)}</ul>`)}</div>`);
+      probe.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    setHtml(probe, '');
+    downloadText('config_vorstand.json', inhalt, 'application/json');
+  });
   on(el, 'click', '[data-action=oeffentlich]', () => {
     const d = formData(form);
     downloadText('config.js', publicConfigContent({ googleClientId: d.googleClientId, privateConfigId: idAus(d.privateConfigId) }), 'text/javascript');
