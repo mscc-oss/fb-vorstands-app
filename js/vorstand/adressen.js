@@ -12,8 +12,11 @@ const FELDER = [
   { key: 'titel', names: ['Titel', 'Akad. Titel', 'Anrede'] },
   { key: 'kneipname', names: ['Kneipname', 'Vulgo', 'v/o', 'Biername', 'Couleurname'] },
   { key: 'status', names: ['Status', 'Mitgliedsstatus', 'Stand'] },
-  { key: 'strasse', names: ['Straße', 'Strasse', 'Adresse', 'Anschrift', 'Straße und Hausnummer', 'Straße/Nr.', 'Straße Nr.'] },
+  // Anschrift auch in zwei Zeilen, wie in echten Verzeichnissen: „Strasse1“ und „Strasse2“ (Adresszusatz oder nur die Hausnummer)
+  { key: 'strasse', names: ['Straße', 'Strasse', 'Adresse', 'Anschrift', 'Straße und Hausnummer', 'Straße/Nr.', 'Straße Nr.', 'Strasse1', 'Straße 1', 'Str. 1',
+    'Adresse 1', 'Adresszeile 1', 'Address line 1', 'Address 1'] },
   { key: 'hausnummer', names: ['Hausnummer', 'Hausnr', 'Hausnr.', 'Haus-Nr.'] },
+  { key: 'zusatz', names: ['Strasse2', 'Straße 2', 'Str. 2', 'Adresse 2', 'Adresszeile 2', 'Address line 2', 'Address 2', 'Adresszusatz', 'Zusatz', 'c/o'] },
   { key: 'plzOrt', names: ['PLZ Ort', 'PLZ/Ort', 'PLZ und Ort', 'PLZ, Ort'] },
   { key: 'plz', names: ['PLZ', 'Postleitzahl'] },
   { key: 'ort', names: ['Ort', 'Wohnort', 'Stadt'] },
@@ -118,7 +121,7 @@ function akadTitel(v) {
 }
 
 /**
- * Zeilen des Adressverzeichnisses → Personen { id, name, vorname, nachname, status, ort, email, geburtstag, rezeption, …,
+ * Zeilen des Adressverzeichnisses → Personen { id, name, vorname, nachname, status, strasse, zusatz, plz, ort, email, geburtstag, rezeption, …,
  * verstorben, weitere: [{ feld, wert }] } – `verstorben` ist der Wert der Markierungs-Spalte wie geschrieben (ob er zählt,
  * entscheidet `verstorben()` in logik.js), `weitere` sind alle übrigen Spalten mit ihrer Überschrift, ohne Bank- und Beitragsdaten.
  */
@@ -164,6 +167,9 @@ export function adressenAusZeilen(zeilen) {
       ort = get('plzOrt');
     }
     const geb = geburtsdatum(map.geburtstag >= 0 ? r[map.geburtstag] : '', { monatVorn });
+    // zweite Zeile der Anschrift: nur eine Hausnummer („12a“, „3-5“) gehört hinter die Straße, alles andere („Zimmer 4“, „c/o …“) in eine eigene Zeile
+    const zweite = get('zusatz');
+    const nurNummer = /^\d+\s*[a-z]?(\s*[-/]\s*\d+\s*[a-z]?)?$/i.test(zweite);
     out.push({
       id: `r${kz + i + 2}`,
       name,
@@ -172,7 +178,8 @@ export function adressenAusZeilen(zeilen) {
       titel,
       kneipname: get('kneipname'),
       status: get('status'),
-      strasse: [get('strasse'), get('hausnummer')].filter(Boolean).join(' '),
+      strasse: [get('strasse'), get('hausnummer'), nurNummer ? zweite : ''].filter(Boolean).join(' '),
+      zusatz: nurNummer ? '' : zweite,
       plz,
       ort,
       telefon: get('telefon'),

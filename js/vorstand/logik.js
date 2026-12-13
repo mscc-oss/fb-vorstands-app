@@ -347,7 +347,7 @@ const ziffern = (s) => String(s || '').replace(/[^\d+]/g, '');
 
 /** Alles, wonach man bei einer Person suchen kann – auch Telefonnummern ohne Leerzeichen */
 export function mitgliedSuchtext(p) {
-  return [p.name, p.kneipname, p.status, p.strasse, p.plz, p.ort, p.email, p.telefon, p.mobil, ziffern(p.telefon), ziffern(p.mobil),
+  return [p.name, p.kneipname, p.status, p.strasse, p.zusatz, p.plz, p.ort, p.email, p.telefon, p.mobil, ziffern(p.telefon), ziffern(p.mobil),
     p.beruf, p.rezeption, ...(p.weitere || []).map((w) => w.wert)].join(' ');
 }
 

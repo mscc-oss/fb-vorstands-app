@@ -197,9 +197,10 @@ export function demoDaten(jetzt = new Date()) {
   };
   // Spalten wie in einem echten Verzeichnis, dazu eine, die die App nicht kennt (erscheint unter „Weitere Angaben“), und
   // „verstorben“ mit „x“ – diese Personen zeigt die App nicht. Das Geburtsdatum heißt „Gebdatum“ und steht so, wie Google
-  // Tabellen in amerikanischer Einstellung schreibt („3/12/1956“, Monat zuerst) – wie im echten Verzeichnis
+  // Tabellen in amerikanischer Einstellung schreibt („3/12/1956“, Monat zuerst) – wie im echten Verzeichnis; die Anschrift
+  // steht wie dort in „Strasse1“, „Strasse2“ (Zimmer im Haus oder nur die Hausnummer), „PLZ “ (mit Leerzeichen) und „Ort“
   const usDatum = (s) => s.replace(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/, (_, t, m, j) => `${Number(m)}/${Number(t)}/${j}`);
-  const adressen = [['Nachname', 'Vorname', 'Titel', 'Kneipname', 'Status', 'Straße', 'PLZ', 'Ort', 'E-Mail', 'Telefon', 'Mobil', 'Gebdatum', 'Rezeption',
+  const adressen = [['Nachname', 'Vorname', 'Titel', 'Kneipname', 'Status', 'Strasse1', 'Strasse2', 'PLZ ', 'Ort', 'E-Mail', 'Telefon', 'Mobil', 'Gebdatum', 'Rezeption',
     'aktiv', 'Beruf', 'AH seit', 'Bemerkung', 'verstorben']];
   const KNEIPNAMEN = ['Faust', 'Rabe', 'Kiesel', 'Lotse', 'Anker', 'Falke', 'Zirkel', 'Funke', 'Pfeil', 'Dachs', 'Kranich', 'Lupe', 'Hecht', 'Bär', 'Mops', 'Fips', 'Gral'];
   const STUDIUM = ['Maschinenbau', 'Informatik', 'Bauingenieurwesen', 'Elektrotechnik', 'Wirtschaftsingenieurwesen', 'Physik', 'Architektur'];
@@ -240,8 +241,13 @@ export function demoDaten(jetzt = new Date()) {
     // einige ohne E-Mail oder Anschrift – wie in jedem echten Verzeichnis (Filter „Ohne E-Mail“, „Ohne Anschrift“)
     const ohneMail = i % 13 === 5;
     const ohneAnschrift = i % 17 === 9;
+    const strasse = ['Am Markt', 'Lindenweg', 'Bergstraße', 'Gartenstraße', 'Schulstraße'][i % 5];
+    const nummer = String(1 + (i * 3) % 40);
+    // „Strasse2“: bei einigen Aktiven das Zimmer im Haus, bei einigen Alten Herren nur die Hausnummer
+    const getrennt = !aktiv && i % 9 === 1;
+    const zweite = aktiv && i % 2 === 0 ? `Zimmer ${1 + (i % 12)}` : getrennt ? nummer : '';
     adressen.push([nach, vor, titel, status === 'Fux' || status === 'Verkehrsgast' ? '' : KNEIPNAMEN[i % KNEIPNAMEN.length], geschrieben,
-      ohneAnschrift ? '' : `${['Am Markt', 'Lindenweg', 'Bergstraße', 'Gartenstraße', 'Schulstraße'][i % 5]} ${1 + (i * 3) % 40}`,
+      ohneAnschrift ? '' : getrennt ? strasse : `${strasse} ${nummer}`, ohneAnschrift ? '' : zweite,
       ohneAnschrift ? '' : plz, ohneAnschrift ? '' : ort, ohneMail ? '' : `${email}@example.org`, `0${150 + (i % 30)} ${1000000 + i * 7919}`, i % 3 ? `01${51 + (i % 9)} ${2000000 + i * 4111}` : '', geburtAngabe, rez,
       // „aktiv“ als Semester, wie es in vielen Verzeichnissen steht („WS 76/77“, „SS 86“)
       i % 2 ? `WS ${String(rez).slice(2)}/${String((Number(rez) + 1) % 100).padStart(2, '0')}` : `SS ${String(rez).slice(2)}`,

@@ -531,6 +531,18 @@ def mitglieder_pruefen(browser, basis, bilder):
         page.screenshot(path=str(bilder / 'handy-mitglied.png'))
     page.keyboard.press('Escape')
     page.wait_for_selector('.modal-backdrop', state='detached', timeout=5000)
+    # Anschrift aus „Strasse1“/„Strasse2“ wie im echten Verzeichnis: das Zimmer als eigene Zeile, nichts davon unter „Weitere Angaben“
+    page.fill('[data-suche]', 'Zimmer')
+    page.wait_for_timeout(200)
+    page.locator('[data-treffer] .person-open').first.click()
+    page.wait_for_selector('.modal .angaben', timeout=5000)
+    anschrift = page.locator('.modal .angaben > div', has=page.locator('dt', has_text='Anschrift')).locator('dd').inner_text().splitlines()
+    pruefe('Mitglied: Anschrift aus „Strasse1“ und „Strasse2“ – Straße, Zimmer, PLZ Ort; nicht unter „Weitere Angaben“',
+           len(anschrift) == 3 and anschrift[1].startswith('Zimmer ') and anschrift[2][:5].isdigit() and 'strasse' not in page.locator('.modal').inner_text().lower(), str(anschrift))
+    page.keyboard.press('Escape')
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=5000)
+    page.fill('[data-suche]', '')
+    page.wait_for_timeout(200)
     page.locator('.grid-2 .person-open').first.click()
     page.wait_for_selector('.modal .angaben', timeout=5000)
     pruefe('Mitglied: auch aus Geburtstagen und Jubiläen zu öffnen', 'Geburtstag' in page.locator('.modal').inner_text())
