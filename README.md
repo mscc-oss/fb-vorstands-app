@@ -74,7 +74,7 @@ Dieselben Tests laufen bei jedem Pull Request automatisch (GitHub Actions); ver�
 
 ## Technik in Kürze
 
-Progressive Web App ohne Build-Schritt und ohne eigenen Server · Google Sheets, Calendar, Drive (nur lesen) und People API · OAuth 2.0 · Schreibschutz im Code · ein Backend für Google und Demo, die Demo läuft gegen einen Nachbau der Google-APIs mit demselben Wächter · startet aus dem Speicher und ist offline lesbar (Service Worker, V18) · Schriften lokal (DSGVO) · automatische Tests: 673 Prüfungen mit Node, 355 im Klicktest. Entstanden aus der Mitglieder-App der Frankonia-Brunonia.
+Progressive Web App ohne Build-Schritt und ohne eigenen Server · Google Sheets, Calendar, Drive (nur lesen) und People API · OAuth 2.0 · Schreibschutz im Code · ein Backend für Google und Demo, die Demo läuft gegen einen Nachbau der Google-APIs mit demselben Wächter · startet aus dem Speicher und ist offline lesbar (Service Worker, V18) · Schriften lokal (DSGVO) · automatische Tests: 673 Prüfungen mit Node, 356 im Klicktest. Entstanden aus der Mitglieder-App der Frankonia-Brunonia.
 
 ## Lizenzen
 
