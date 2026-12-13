@@ -660,8 +660,8 @@ def grafiken_pruefen(browser, basis, bilder):
     ctx, page, meldungen = neue_seite(browser, basis, 'handy')
     page.wait_for_selector('[data-bund] .diagramm-bild', timeout=15000)
     karten = page.locator('[data-bund] figure.diagramm')
-    pruefe('Grafiken: drei Karten unter den bisherigen Inhalten', karten.count() == 3
-           and page.evaluate("() => [...document.querySelectorAll('[data-bund] [data-grafik]')].map((f) => f.dataset.grafik).join()") == 'nachwuchs,alter,keilbedarf'
+    pruefe('Grafiken: sechs Karten unter den bisherigen Inhalten (V20, V22)', karten.count() == 6
+           and page.evaluate("() => [...document.querySelectorAll('[data-bund] [data-grafik]')].map((f) => f.dataset.grafik).join()") == 'nachwuchs,alter,keilbedarf,traeger,wohnorte,berufe'
            and page.evaluate("() => !!document.querySelector('[data-haus] .belegung-mini') && !!document.querySelector('[data-kpis] .kpi')"))
     soll = page.evaluate("""async () => {
       const { erzeugeDemo } = await import('./js/backend/demo.js');
@@ -683,7 +683,8 @@ def grafiken_pruefen(browser, basis, bilder):
     text = page.locator('[data-bund]').inner_text()
     pruefe('Grafiken: Bezugslinien und Marken mit Namen und Zahl', all(t in text for t in ['Bedarf ', 'Ø gekeilt ', 'Ø AH ', 'Lebenserwartung 78,8', 'Bleibt es dabei, sind es']), text[:200])
     titel = page.evaluate("() => [...document.querySelectorAll('[data-bund] figure.diagramm')].map((f) => [f.querySelector('.diagramm-titel-y')?.textContent, f.querySelector('.diagramm-titel-x')?.textContent])")
-    pruefe('Grafiken: Achsen beschriftet', titel == [['Rezeptionen', 'Jahr der Rezeption'], ['Mitglieder', 'Alter in Jahren'], ['Rezeptionen nötig', 'Jahr']], str(titel))
+    pruefe('Grafiken: Achsen beschriftet', titel == [['Rezeptionen', 'Jahr der Rezeption'], ['Mitglieder', 'Alter in Jahren'], ['Rezeptionen nötig', 'Jahr'],
+           ['Mitglieder', 'Jahr'], [None, None], [None, None]], str(titel))
     feld = saeulen('nachwuchs').nth(13)
     feld.scroll_into_view_if_needed()
     feld.tap()
@@ -718,6 +719,9 @@ def grafiken_pruefen(browser, basis, bilder):
         if darstellung == 'dunkel':
             farbe = page.evaluate("() => getComputedStyle(document.querySelector('[data-bund] .saeule')).backgroundColor")
             pruefe('Grafiken dunkel: eigene Säulenfarbe', farbe == 'rgb(122, 168, 36)', farbe)
+            farben = page.evaluate("""() => [getComputedStyle(document.querySelector('[data-grafik=traeger] .saeule.reihe-2')).backgroundColor,
+              getComputedStyle(document.querySelector('[data-grafik=wohnorte] .balken-spur i.ein')).backgroundColor]""")
+            pruefe('Grafiken dunkel: Aktive in der zweiten Farbe, Balken in der Säulenfarbe', farben == ['rgb(143, 108, 200)', 'rgb(122, 168, 36)'], str(farben))
         if bilder:
             page.locator('[data-bund]').screenshot(path=str(bilder / f'{name}-cockpit-grafiken.png'))
         ctx.close()
@@ -725,10 +729,91 @@ def grafiken_pruefen(browser, basis, bilder):
     ctx, page, meldungen = neue_seite(browser, basis, 'computer')
     page.wait_for_selector('[data-bund] .diagramm-bild', timeout=15000)
     oben = page.evaluate("() => [...document.querySelectorAll('[data-bund] figure.diagramm')].map((f) => Math.round(f.getBoundingClientRect().top))")
-    pruefe('Grafiken am Computer: drei Karten nebeneinander', len(oben) == 3 and len(set(oben)) == 1, str(oben))
+    pruefe('Grafiken am Computer: je drei Karten nebeneinander', len(oben) == 6 and len(set(oben[:3])) == 1 and len(set(oben[3:])) == 1 and oben[3] > oben[0], str(oben))
     page.locator('[data-grafik=keilbedarf] .saeule-feld').nth(2).hover()
     page.wait_for_timeout(150)
     pruefe('Grafiken am Computer: Zeigen mit der Maus nennt den Wert', re.match(r'^20\d\d: [\d,]+ nötig$', page.locator('[data-grafik=keilbedarf] .diagramm-tip').inner_text()) is not None)
+    ctx.close()
+
+
+def struktur_pruefen(browser, basis, bilder):
+    """Mitgliederstruktur (V22): Alte Herren je Aktivem, Wohnorte und Berufe im Cockpit – Zahlen wie in der Fachlogik,
+    Antippen, ein Tipp auf Region oder Berufsfeld zeigt die Mitglieder dort; Reihen „Region“ und „Beruf“ auf der Mitglieder-Seite"""
+    ctx, page, meldungen = neue_seite(browser, basis, 'handy')
+    page.wait_for_selector('[data-grafik=berufe] .balken-link', timeout=15000)
+    soll = page.evaluate("""async () => {
+      const { erzeugeDemo } = await import('./js/backend/demo.js');
+      const { ohneVerstorbene } = await import('./js/vorstand/logik.js');
+      const { bundInZahlen } = await import('./js/vorstand/bund.js');
+      const { config } = await import('./js/config.js');
+      const p = ohneVerstorbene(await erzeugeDemo({}).backend.mitglieder()).personen;
+      const z = bundInZahlen(p, { statusGruppen: config.statusGruppen });
+      const r = z.regionen.liste;
+      const b = z.berufe.liste[0];
+      return { je: z.traeger.heute.verhaeltnis.toLocaleString('de-DE', { maximumFractionDigits: 1 }), ah: z.traeger.heute.ah, aktive: z.traeger.heute.aktive,
+        regionen: r.length, region: [r[0].id, r[0].label, r[0].anzahl], zweite: [r[1].id, r[1].label, r[1].anzahl],
+        beruf: [b.id, b.label, b.anzahl], berufe: p.filter((x) => z.berufe.von.get(x) === b.id).map((x) => x.beruf).sort() };
+    }""")
+    kz = page.locator('[data-grafik=traeger] .diagramm-kennzahl').inner_text()
+    pruefe('Struktur: Alte Herren je Aktivem wie in der Fachlogik', kz.startswith(f"{soll['je']} Alte Herren je Aktivem")
+           and f"heute {soll['ah']} Alte Herren, {soll['aktive']} Aktive" in page.locator('[data-grafik=traeger] .diagramm-unter').inner_text(), f'{soll} / {kz}')
+    pruefe('Struktur: heute und zehn Jahre, Alte Herren und Aktive nebeneinander mit Legende',
+           page.locator('[data-grafik=traeger] .saeule-feld.gruppe').count() == 11
+           and [t.strip() for t in page.locator('[data-grafik=traeger] .diagramm-legende span').all_inner_texts()] == ['Alte Herren', 'Aktive'])
+    feld = page.locator('[data-grafik=traeger] .saeule-feld').nth(5)
+    feld.scroll_into_view_if_needed()
+    feld.tap()
+    page.wait_for_timeout(150)
+    zeilen = page.locator('[data-grafik=traeger] .diagramm-tip').inner_text().splitlines()
+    pruefe('Struktur: Antippen zeigt Jahr, Alte Herren und Aktive und das Verhältnis', len(zeilen) == 3 and re.match(r'^20\d\d \(voraussichtlich\)$', zeilen[0]) is not None
+           and zeilen[1].startswith('Alte Herren ') and zeilen[2].endswith(' je Aktivem'), str(zeilen))
+    zeilen_w = page.locator('[data-grafik=wohnorte] .balken-zeile')
+    erste = zeilen_w.first.inner_text()
+    pruefe('Struktur: Wohnorte – größte Region zuerst, höchstens acht einzeln und der Rest zusammen',
+           erste.startswith(soll['region'][1]) and erste.strip().endswith(str(soll['region'][2])) and zeilen_w.count() == min(9, soll['regionen'])
+           and page.locator('[data-grafik=wohnorte] .balken-link').count() == min(8, soll['regionen']), erste)
+    if bilder:
+        page.locator('[data-grafik=wohnorte]').screenshot(path=str(bilder / 'handy-cockpit-wohnorte.png'))
+    # Tipp auf die Region: Mitglieder dort, die Reihe „Region“ offen, gleich bei der Liste
+    page.locator('[data-grafik=wohnorte] .balken-link').first.click()
+    page.wait_for_selector('[data-treffer] .person-row', timeout=10000)
+    page.wait_for_timeout(300)
+    hash_ = page.evaluate('() => location.hash')
+    knopf = page.locator('[data-merkmal=region]').inner_text()
+    oben = page.evaluate("() => Math.round(document.querySelector('[data-liste]').getBoundingClientRect().top)")
+    pruefe('Struktur: Tipp auf die Region zeigt ihre Mitglieder (Zahl wie im Cockpit, Reihe offen, bei der Liste)',
+           hash_ == f"#/mitglieder?region={soll['region'][0]}" and page.locator('[data-treffer] .person-row').count() == soll['region'][2]
+           and f"Region: {soll['region'][1]}" in knopf and page.locator('[aria-label="Regionen"] [data-chip=region]').count() == soll['regionen'] and -10 < oben < 200,
+           f'{hash_} {knopf} {oben}')
+    page.locator(f'[aria-label="Regionen"] [data-chip=region][data-wert="{soll["zweite"][0]}"]').click()
+    page.wait_for_timeout(200)
+    pruefe('Struktur: andere Region in der Reihe wählen', page.locator('[data-treffer] .person-row').count() == soll['zweite'][2]
+           and f"region={soll['zweite'][0]}" in page.evaluate('() => location.hash'))
+    page.click('[data-action=zuruecksetzen]')
+    page.wait_for_timeout(200)
+    pruefe('Struktur: „Filter zurücksetzen“ hebt die Region auf und klappt zu', page.locator('[data-merkmal=region]').inner_text().strip() == 'Region'
+           and page.locator('[aria-label="Regionen"]').count() == 0 and 'region=' not in page.evaluate('() => location.hash'))
+    # Tipp auf ein Berufsfeld: die Mitglieder mit ihrem Beruf unter dem Namen
+    oeffnen(page, '#/')
+    page.wait_for_selector('[data-grafik=berufe] .balken-link', timeout=10000)
+    page.locator('[data-grafik=berufe] .balken-link').first.click()
+    page.wait_for_selector('[data-treffer] .person-row', timeout=10000)
+    page.wait_for_timeout(300)
+    texte = page.locator('[data-treffer] .person-row').all_inner_texts()
+    gezeigt = sorted(b for b in set(soll['berufe']) if any(b in t for t in texte))
+    pruefe('Struktur: Tipp auf das Berufsfeld zeigt die Mitglieder mit ihrem Beruf', len(texte) == soll['beruf'][2]
+           and f"beruf={soll['beruf'][0]}" in page.evaluate('() => location.hash') and gezeigt == sorted(set(soll['berufe']))
+           and f"Beruf: {soll['beruf'][1]}" in page.locator('[data-merkmal=beruf]').inner_text(), f'{len(texte)} {gezeigt}')
+    pruefe('Struktur: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
+    # 375 px „Sehr groß“: Mitglieder mit offener Reihe „Region“ ohne Überstand
+    ctx, page, meldungen = neue_seite(browser, basis, 'klein', schrift='sehr-gross')
+    oeffnen(page, f"#/mitglieder?region={soll['region'][0]}&liste=1")
+    page.wait_for_selector('[aria-label="Regionen"]', timeout=10000)
+    u = ueberstand(page)
+    pruefe('375 px „Sehr groß“: Mitglieder mit Region ohne Überstand', u['breite'] <= u['fenster'] + 1 and not u['beispiele'], str(u))
+    if bilder:
+        page.screenshot(path=str(bilder / 'klein-sehr-gross-mitglieder-region.png'))
     ctx.close()
 
 
@@ -1164,6 +1249,7 @@ def main():
         mitglieder_pruefen(browser, basis, bilder)
         grafiken_pruefen(browser, basis, bilder)
         finanzen_pruefen(browser, basis, bilder)
+        struktur_pruefen(browser, basis, bilder)
         fenster_pruefen(browser, basis, bilder)
         anmeldeseite(browser, basis, bilder)
         konfig_anmeldung(browser, basis, bilder)

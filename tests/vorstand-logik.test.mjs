@@ -177,8 +177,16 @@ r = fl({ gruppe: 'Altherrenschaft', auswahl: 'geburtstag' });
 gleich('Filter kombiniert', ids(r), 'd');
 gleich('… Zahlen an den Chips berücksichtigen die übrigen Filter', [r.gruppen.find((g) => g.id === 'Aktivitas').anzahl, r.auswahl.find((a) => a.id === 'ohne-email').anzahl], [2, 0]);
 gleich('mit Suche: Kneipname, Telefonnummer ohne Leerzeichen, Beruf', [ids(fl({ suche: 'kranich' })), ids(fl({ suche: '01512345678' })), ids(fl({ gruppe: 'Altherrenschaft', suche: 'architekt' }))], ['c', 'b', 'd']);
-r = fl({ gruppe: 'Gibtsnicht', status: 'Fux', auswahl: 'unbekannt' });
-gleich('Unbekanntes aus der Adresse gilt als „alle“', [r.filter, ids(r)], [{ gruppe: '', status: '', auswahl: '', alter: '', aktiv: '', ahseit: '' }, 'abcde']);
+r = fl({ gruppe: 'Gibtsnicht', status: 'Fux', auswahl: 'unbekannt', region: 'atlantis', beruf: 'zauberei' });
+gleich('Unbekanntes aus der Adresse gilt als „alle“', [r.filter, ids(r)], [{ gruppe: '', status: '', auswahl: '', alter: '', aktiv: '', ahseit: '', region: '', beruf: '' }, 'abcde']);
+// Wohnregion und Berufsfeld (V22): dieselben wie in den Grafiken des Cockpits
+r = fl({});
+gleich('Region und Beruf als aufklappbare Reihen mit Zahlen', r.merkmale.map((m) => `${m.label}: ${m.chips.map((c) => `${c.label}:${c.anzahl}`).join(' ')}`),
+  ['Region: Braunschweig:3 Hamburg:1 Hannover:1', 'Beruf: Architektur:1']);
+gleich('… Region wählen (Braunschweig samt „braunschweig“)', [ids(fl({ region: 'braunschweig' })), fl({ region: 'braunschweig' }).merkmale[0].gewaehlt, fl({ region: 'braunschweig' }).filter.region], ['abd', 'Braunschweig', 'braunschweig']);
+gleich('… Beruf wählen, mit Gruppe kombiniert', [ids(fl({ beruf: 'architektur' })), ids(fl({ region: 'braunschweig', gruppe: 'Aktivitas' }))], ['d', 'ab']);
+gleich('… Zahlen an den Regionen berücksichtigen die übrigen Filter', fl({ gruppe: 'Altherrenschaft' }).merkmale[0].chips.map((c) => c.anzahl), [1, 0, 1]);
+pruefe('… ohne Orte und Berufe keine Reihen', mitgliederFiltern([{ id: 'n', name: 'N' }], {}, { statusGruppen: GRUPPEN }).merkmale.length === 0);
 gleich('… auch Status außerhalb der Gruppe und Eigenschaften von Objekten', [fl({ gruppe: 'Altherrenschaft', status: 'Fux' }).filter.status, fl({ gruppe: '__proto__' }).filter.gruppe, fl({ gruppe: 'toString' }).filter.gruppe], ['', '', '']);
 // Echte Verzeichnisse: Abkürzungen, Status ohne Gruppe, leere Status, Verstorbene
 pruefe('Abkürzungen zählen wie ausgeschrieben', ['AH', 'A.H.', 'a. h.', 'Alter Herr', 'alter  herr '].every((x) => statusSchluessel(x) === 'alter herr')

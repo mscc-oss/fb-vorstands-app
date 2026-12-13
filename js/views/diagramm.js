@@ -1,7 +1,8 @@
-// Säulendiagramme aus HTML und CSS (V20, V21) – ohne Bibliothek, für das Cockpit („Bund in Zahlen“) und die Finanzen.
-// Schmale Säulen, eine oder zwei Reihen nebeneinander, ruhiges Raster, beschriftete Achsen, Bezugslinien gestrichelt mit
-// Namen und Zahl. Der Wert einer Säule erscheint beim Antippen oder Zeigen; für Bildschirmleser zählt die Tabelle
-// („Zahlen“) unter jeder Grafik. Farben: Reihe 1 `--diagramm`, Reihe 2 `--diagramm-2` (hell und dunkel geprüft).
+// Diagramme aus HTML und CSS (V20–V22) – ohne Bibliothek, für das Cockpit („Bund in Zahlen“) und die Finanzen.
+// Säulen: schmal, eine oder zwei Reihen nebeneinander, ruhiges Raster, beschriftete Achsen, Bezugslinien gestrichelt mit
+// Namen und Zahl; der Wert einer Säule erscheint beim Antippen oder Zeigen, für Bildschirmleser zählt die Tabelle
+// („Zahlen“) unter jeder Grafik. Balken: waagerecht für Kategorien (Wohnregionen, Berufsfelder), Name und Zahl als Text,
+// auf Wunsch je Zeile ein Link. Farben: Reihe 1 `--diagramm`, Reihe 2 `--diagramm-2` (hell und dunkel geprüft).
 import { html, on } from '../ui.js';
 
 export const fmt = (x, stellen = 1) => (x == null ? '–' : Number(x).toLocaleString('de-DE', { maximumFractionDigits: stellen }));
@@ -54,12 +55,27 @@ export function saeulen({ werte, linien = [], marken = [], achse = [], titelX = 
   </div>`;
 }
 
-/** Die Zahlen einer Grafik als Tabelle zum Aufklappen – auch für Bildschirmleser */
-/** Tabelle unter einer Grafik; Zahlen brechen nie um, Kopf und erste Spalte schon. `hinweis` steht über der Tabelle (etwa die Einheit) */
+/** Tabelle unter einer Grafik zum Aufklappen, auch für Bildschirmleser; Zahlen brechen nie um, Kopf und erste Spalte schon. `hinweis` steht über der Tabelle (etwa die Einheit) */
 export const zahlenTabelle = (kopf, zeilen, { hinweis = '' } = {}) => html`<details class="diagramm-zahlen"><summary>Zahlen</summary>
   <table>${hinweis ? html`<caption>${hinweis}</caption>` : ''}<thead><tr>${kopf.map((k) => html`<th scope="col">${k}</th>`)}</tr></thead>
     <tbody>${zeilen.map((z) => html`<tr>${z.map((c, i) => (i ? html`<td>${c}</td>` : html`<th scope="row">${c}</th>`))}</tr>`)}</tbody></table>
 </details>`;
+
+/**
+ * Waagerechte Balken für Kategorien (V22): je Zeile der Name (darunter klein `unter`), Balken und Zahl; `blass` für Sammelzeilen
+ * wie „Sonstige“; mit `href` ist die ganze Zeile ein Link (etwa zur gefilterten Mitgliederliste), `aria` ist dann ihr Name.
+ * Namen und Zahlen stehen als Text da – die Zeilen sind zugleich die Tabelle der Grafik.
+ */
+export function balken(zeilen) {
+  const max = Math.max(1, ...zeilen.map((z) => z.wert));
+  return html`<ul class="balken balken-liste">${zeilen.map((z) => {
+    const inhalt = html`<span class="balken-name">${z.name}${z.unter ? html`<span class="balken-unter">${z.unter}</span>` : ''}</span>
+      <span class="balken-spur" aria-hidden="true"><i class="${z.blass ? 'blass' : 'ein'}" style="width:${prozent(z.wert / max)}"></i></span>
+      <span class="balken-wert balken-anzahl">${fmt(z.wert, 0)}</span>`;
+    return html`<li>${z.href ? html`<a class="balken-zeile balken-link" href="${z.href}" aria-label="${z.aria || z.name}">${inhalt}</a>`
+      : html`<div class="balken-zeile">${inhalt}</div>`}</li>`;
+  })}</ul>`;
+}
 
 /** Wert einer Säule beim Antippen (noch einmal: weg) und beim Zeigen mit der Maus; einmal je Bereich aufrufen */
 export function grafikenBedienen(root) {

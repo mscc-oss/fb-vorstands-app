@@ -1152,6 +1152,15 @@ button.card.event { width: 100%; text-align: left; font: inherit; color: inherit
 .balken-spur i.ein, .legende.ein { background: var(--diagramm); }
 .balken-spur i.aus, .legende.aus { background: var(--diagramm-2); }
 .balken-wert { font-size: .8125rem; color: var(--ink-2); text-align: right; min-width: 5.5rem; }
+/* Balken für Kategorien (V22): Liste, Zeilen als Links zur gefilterten Mitgliederliste */
+.balken-liste { list-style: none; padding: 0; margin: .25rem 0 0; }
+.balken-liste > li { min-width: 0; }
+.balken-link { color: inherit; text-decoration: none; border-radius: .5rem; padding: .3125rem .5rem; margin: -.3125rem -.5rem; }
+.balken-link:hover { background: var(--surface-2); }
+.balken-link:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.balken-unter { display: block; font-size: .75rem; font-weight: 400; color: var(--ink-3); }
+.balken-anzahl { min-width: 2rem; font-variant-numeric: tabular-nums; }
+.balken-spur i.blass { background: var(--ink-3); opacity: .5; }
 .legende { display: inline-block; width: .625rem; height: .625rem; border-radius: 2px; margin-right: .25rem; }
 
 /* Einrichtung: Ergebnis der Prüfung */

@@ -1,8 +1,10 @@
-// Bund in Zahlen (V20): Nachwuchs je Jahr, Altersstruktur mit der Lebenserwartung und Keilbedarf nach der Sterbetafel –
-// alles aus dem Adressverzeichnis, nur als Summen, ohne Namen. Verstorbene nimmt die Ansicht vorher heraus
-// (`ohneVerstorbene`), Austritte kennt das Verzeichnis nicht.
-import { heute, rezeptionsJahr, jahrAus, geburtstagInfo, statusSchluessel } from './logik.js';
+// Bund in Zahlen (V20): Nachwuchs je Jahr, Altersstruktur mit der Lebenserwartung und Keilbedarf nach der Sterbetafel;
+// dazu die Mitgliederstruktur (V22): Alte Herren je Aktivem, Wohnregionen und Berufsfelder – alles aus dem
+// Adressverzeichnis, nur als Summen, ohne Namen. Verstorbene nimmt die Ansicht vorher heraus (`ohneVerstorbene`),
+// Austritte kennt das Verzeichnis nicht.
+import { heute, rezeptionsJahr, jahrAus, geburtstagInfo, statusSchluessel, aktivJahr, ahJahr } from './logik.js';
 import { STERBETAFEL, sterbewahrscheinlichkeit, lebenserwartung } from './sterbetafel.js';
+import { regionen, berufsfelder } from './merkmale.js';
 
 const schnitt = (werte) => (werte.length ? werte.reduce((s, w) => s + w, 0) / werte.length : null);
 
@@ -106,10 +108,83 @@ export function bundBilanz(nachwuchs, bedarf) {
   return { jahr: bedarf.jahre.at(-1).jahr, heute: bedarf.bestand, spaeter, reicht: nachwuchs.schnitt >= bedarf.schnitt };
 }
 
+/** Name der Gruppe der Aktivitas in `statusGruppen` (die mit „Fux“ oder „Aktiver Bursche“), sonst '' */
+export function aktivGruppe(statusGruppen = {}) {
+  return Object.entries(statusGruppen).find(([, liste]) => (liste || []).some((s) => ['fux', 'aktiver bursche'].includes(statusSchluessel(s))))?.[0] || '';
+}
+
+const median = (werte) => {
+  const s = [...werte].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/**
+ * Alte Herren je Aktivem – heute und, wenn es so weitergeht, in den nächsten `jahre` Jahren (V22): Alte Herren versterben
+ * nach der Sterbetafel (wer kein Geburtsjahr hat, wird wie die übrigen hochgerechnet), Aktive werden nach der üblichen
+ * Aktivenzeit Alte Herren, und jedes Jahr kommen `rezeptionen` neue Aktive dazu (im Cockpit: der Schnitt der letzten zehn
+ * Jahre). Die Aktivenzeit ist der Median der Jahre von „aktiv“ bis „AH seit“ im Verzeichnis (bei mindestens fünf
+ * Angaben, sonst 5 Jahre). Aktive und Neue versterben in dieser Rechnung nicht (in ihrem Alter verschwindend selten),
+ * Austritte sind nicht eingerechnet. Ohne Gruppe der Alten Herren oder der Aktivitas in `statusGruppen`: `null`.
+ */
+export function traeger(personen, { statusGruppen = {}, rezeptionen = 0, jahre = 10, jetzt = heute(), tafel = STERBETAFEL } = {}) {
+  const gAh = ahGruppe(statusGruppen);
+  const gAktiv = aktivGruppe(statusGruppen);
+  if (!gAh || !gAktiv) return null;
+  const inGruppe = (g) => {
+    const s = new Set((statusGruppen[g] || []).map(statusSchluessel));
+    return personen.filter((p) => s.has(statusSchluessel(p.status)));
+  };
+  const ah = inGruppe(gAh);
+  const aktive = inGruppe(gAktiv);
+  const jahr = jetzt.getFullYear();
+  const dauern = personen.map((p) => {
+    const a = aktivJahr(p);
+    const h = ahJahr(p);
+    return a && h && h > a && h - a <= 15 ? h - a : null;
+  }).filter((d) => d != null);
+  const ausVerzeichnis = dauern.length >= 5;
+  const aktivenzeit = ausVerzeichnis ? Math.round(median(dauern)) : 5;
+  // Alte Herren, die im Jahr jahr + k (k = 1 … jahre) voraussichtlich noch leben – Rechnung wie beim Keilbedarf
+  const leben = Array(jahre + 1).fill(0);
+  const jahrgaenge = ah.map((p) => geburtsjahr(p, jetzt)).filter((j) => j != null && j > jahr - 120 && j <= jahr);
+  for (const gj of jahrgaenge) {
+    let l = 1;
+    for (let k = 1; k <= jahre; k++) {
+      const alter = jahr + k - gj - 1;
+      l *= 1 - (sterbewahrscheinlichkeit(alter, tafel) + sterbewahrscheinlichkeit(alter + 1, tafel)) / 2;
+      leben[k] += l;
+    }
+  }
+  const faktor = jahrgaenge.length ? ah.length / jahrgaenge.length : 1;
+  // wann die heutigen Aktiven Alte Herren werden: Aktivenzeit nach „aktiv“ (mindestens nächstes Jahr), ohne Angabe nach der halben
+  const wechsel = aktive.map((p) => {
+    const a = aktivJahr(p);
+    return a ? Math.max(1, a + aktivenzeit - jahr) : Math.ceil(aktivenzeit / 2);
+  });
+  const zeile = (k, ahZahl, aktivZahl) => ({ jahr: jahr + k, ah: ahZahl, aktive: aktivZahl, verhaeltnis: aktivZahl > 0 ? ahZahl / aktivZahl : null });
+  const reihe = [];
+  for (let k = 1; k <= jahre; k++) {
+    const gewechselt = wechsel.filter((w) => w <= k).length;
+    const ahK = (jahrgaenge.length ? leben[k] * faktor : ah.length) + gewechselt + rezeptionen * Math.max(0, k - aktivenzeit);
+    const aktivK = aktive.length - gewechselt + rezeptionen * Math.min(k, aktivenzeit);
+    reihe.push(zeile(k, ahK, aktivK));
+  }
+  return {
+    ahGruppe: gAh, aktivGruppe: gAktiv, heute: zeile(0, ah.length, aktive.length), jahre: reihe,
+    aktivenzeit, ausVerzeichnis, rezeptionen, ohneAlter: ah.length - jahrgaenge.length, tafel: tafel.zeitraum,
+  };
+}
+
 /** Alles für die Grafiken im Cockpit aus den (lebenden) Personen des Verzeichnisses */
 export function bundInZahlen(personen, { statusGruppen = {}, jetzt = heute(), tafel = STERBETAFEL } = {}) {
   const nachwuchs = nachwuchsJeJahr(personen, { jetzt });
   const alter = altersstruktur(personen, { statusGruppen, jetzt, tafel });
   const bedarf = keilbedarf(personen, { jetzt, tafel });
-  return { nachwuchs, alter, bedarf, bilanz: bundBilanz(nachwuchs, bedarf) };
+  return {
+    nachwuchs, alter, bedarf, bilanz: bundBilanz(nachwuchs, bedarf),
+    traeger: traeger(personen, { statusGruppen, rezeptionen: nachwuchs.schnitt ?? 0, jetzt, tafel }),
+    regionen: regionen(personen),
+    berufe: berufsfelder(personen),
+  };
 }
