@@ -11,7 +11,7 @@
 
 import { Tabelle } from '../vorstand/tabelle.js';
 import { adressenAusZeilen, adressBlatt } from '../vorstand/adressen.js';
-import { finanzenAusZeilen } from '../vorstand/finanzen.js';
+import { finanzenAusZeilen, FINANZ_BLAETTER } from '../vorstand/finanzen.js';
 import { naechsteFaelligkeit, alsDatum, alsIso, heute, topsVon, sitzungsBeschreibung } from '../vorstand/logik.js';
 import { ohneHilfsfelder, zimmerKopf } from '../vorstand/zimmer.js';
 import { istBlatt } from '../vorstand/schema.js';
@@ -669,10 +669,26 @@ export class VorstandBackend {
   async finanzen() {
     const id = this.cfg.finanzuebersicht;
     if (!id) return null;
-    const r = await this.anfrage('GET', `${SHEETS}/${enc(id)}/values:batchGet${query({
-      ranges: ["'Stand'!A1:Z", "'Kategorien'!A1:Z"], valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'FORMATTED_STRING',
+    const lesen = (blaetter) => this.anfrage('GET', `${SHEETS}/${enc(id)}/values:batchGet${query({
+      ranges: blaetter.map((b) => `'${b}'!A1:Z`), valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'FORMATTED_STRING',
     })}`);
-    return finanzenAusZeilen(r.valueRanges?.[0]?.values || [], r.valueRanges?.[1]?.values || []);
+    // alle drei Blätter mit einer Anfrage; fehlt eins (ältere Übersicht ohne „Jahre“, Verband nur mit Jahresabrechnung
+    // ohne „Stand“), die vorhandenen nachschlagen und nur diese lesen (V21)
+    let blaetter = Object.keys(FINANZ_BLAETTER);
+    let r;
+    try {
+      r = await lesen(blaetter);
+    } catch (e) {
+      if (e?.status !== 400 || !/parse range/i.test(String(e.message))) throw e;
+      const meta = await this.anfrage('GET', `${SHEETS}/${enc(id)}${query({ fields: 'sheets.properties.title' })}`);
+      const da = new Set((meta.sheets || []).map((s) => s.properties?.title));
+      blaetter = blaetter.filter((b) => da.has(b));
+      if (!blaetter.length) throw Object.assign(new Error('In der Finanzübersicht gibt es keines der Blätter „Stand“, „Kategorien“ oder „Jahre“.'), { code: 'not_configured' });
+      r = await lesen(blaetter);
+    }
+    const werte = (b) => r.valueRanges?.[blaetter.indexOf(b)]?.values || [];
+    return finanzenAusZeilen(blaetter.includes('Stand') ? werte('Stand') : [], blaetter.includes('Kategorien') ? werte('Kategorien') : [],
+      blaetter.includes('Jahre') ? werte('Jahre') : []);
   }
 
   /** Dateien im Ordner „protokolle“ oder „vertraege“ (neueste zuerst); null ohne Ordner */

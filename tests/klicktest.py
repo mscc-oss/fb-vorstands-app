@@ -732,6 +732,86 @@ def grafiken_pruefen(browser, basis, bilder):
     ctx.close()
 
 
+def finanzen_pruefen(browser, basis, bilder):
+    """Finanzen (V21): HBV aus den Jahresabrechnungen (Blatt „Jahre“), Verlauf der Jahre als Säulen mit zwei Reihen,
+    Zahlen wie in der Fachlogik, Antippen, Tabelle, Kachel im Cockpit; 375 px „Sehr groß“ und dunkel ohne Überstand"""
+    ctx, page, meldungen = neue_seite(browser, basis, 'handy')
+    vorjahr = page.evaluate('() => new Date().getFullYear() - 1')
+    kachel = page.locator('.kpi', has_text='Kasse HBV')
+    page.wait_for_selector('.kpi >> text=Kasse HBV', timeout=10000)
+    pruefe('Finanzen: Kachel „Kasse HBV“ im Cockpit mit Stand der Jahresabrechnung', f'Stand 31.12.{vorjahr}' in kachel.inner_text(), kachel.inner_text())
+    oeffnen(page, '#/finanzen')
+    page.wait_for_selector('[data-verlauf] .diagramm-bild', timeout=10000)
+    hbv = page.locator('[data-kasse=HBV]').inner_text()
+    pruefe('Finanzen: HBV aus der Jahresabrechnung – Stand 31.12., Guthaben, Ergebnis, Darlehen', 'Jahresabrechnung' in hbv and 'Guthaben am Jahresende' in hbv
+           and f'EINNAHMEN {vorjahr}' in hbv.upper() and 'DARLEHEN' in hbv.upper() and 'KASSENBUCH' not in hbv.upper(), hbv)
+    pruefe('Finanzen: AHV aus dem Kassenbuch – mit offenen Beiträgen', 'OFFENE BEITRÄGE' in page.locator('[data-kasse=AHV]').inner_text().upper())
+    figuren = page.evaluate("() => [...document.querySelectorAll('[data-verlauf] [data-grafik]')].map((f) => f.dataset.grafik).join()")
+    pruefe('Verlauf: je Verband Einnahmen/Ausgaben und Guthaben (HBV mit Darlehen)', figuren == 'ahv-ergebnis,ahv-vermoegen,hbv-ergebnis,hbv-vermoegen', figuren)
+    legende = lambda g: page.locator(f'[data-grafik={g}] .diagramm-legende').inner_text().split()
+    pruefe('Verlauf: zwei Reihen mit Legende, je Jahr nebeneinander', legende('hbv-ergebnis') == ['Einnahmen', 'Ausgaben'] and legende('hbv-vermoegen') == ['Guthaben', 'Darlehen']
+           and page.locator('[data-grafik=hbv-vermoegen] .saeule-feld.gruppe').count() == 3 and page.locator('[data-grafik=ahv-vermoegen] .diagramm-legende').count() == 0)
+    soll = page.evaluate("""async () => {
+      const { erzeugeDemo } = await import('./js/backend/demo.js');
+      const { verlaufVon } = await import('./js/vorstand/finanzen.js');
+      const { euro } = await import('./js/vorstand/logik.js');
+      const f = await erzeugeDemo({}).backend.finanzen();
+      const h = verlaufVon(f, 'HBV').at(-1);
+      const a = verlaufVon(f, 'AHV').filter((z) => !z.laufend).at(-1);
+      return { saldo: euro(h.saldo, { rund: true }), ergebnis: euro(a.ergebnis, { rund: true }) };
+    }""")
+    kz = lambda g: page.locator(f'[data-grafik={g}] .diagramm-kennzahl').inner_text()
+    pruefe('Verlauf: Kennzahlen wie in der Fachlogik (Saldo HBV, Ergebnis AHV)', kz('hbv-vermoegen').startswith(soll['saldo']) and kz('ahv-ergebnis').startswith(soll['ergebnis']), f"{soll} / {kz('hbv-vermoegen')}")
+    pruefe('Verlauf: AHV-Guthaben aus dem Kassenbuch zurückgerechnet, laufendes Jahr blass', 'zurückgerechnet' in page.locator('[data-grafik=ahv-vermoegen] .diagramm-fuss').inner_text()
+           and page.locator('[data-grafik=ahv-ergebnis] .saeule.blass').count() == 2)
+    feld = page.locator('[data-grafik=hbv-vermoegen] .saeule-feld').nth(1)
+    feld.scroll_into_view_if_needed()
+    feld.tap()
+    page.wait_for_timeout(150)
+    tip = page.locator('[data-grafik=hbv-vermoegen] .diagramm-tip')
+    zeilen = tip.inner_text().splitlines()
+    lage = page.evaluate("""() => { const t = document.querySelector('[data-grafik=hbv-vermoegen] .diagramm-tip').getBoundingClientRect();
+      const p = document.querySelector('[data-grafik=hbv-vermoegen] .diagramm-plot').getBoundingClientRect(); return t.left >= p.left - 1 && t.right <= p.right + 1; }""")
+    pruefe('Verlauf: Antippen zeigt Stichtag, Guthaben und Darlehen untereinander – in der Grafik', len(zeilen) == 3 and zeilen[0] == f'31.12.{vorjahr - 1}'
+           and zeilen[1].startswith('Guthaben') and zeilen[2].startswith('Darlehen') and lage, str(zeilen))
+    if bilder:
+        page.locator('[data-verlauf]').screenshot(path=str(bilder / 'handy-finanzen-verlauf.png'))
+    page.locator('[data-grafik=hbv-vermoegen] .diagramm-zahlen summary').click()
+    kopf = page.locator('[data-grafik=hbv-vermoegen] .diagramm-zahlen thead th').all_inner_texts()
+    erste = page.locator('[data-grafik=hbv-vermoegen] .diagramm-zahlen tbody th').first.inner_text()
+    pruefe('Verlauf: „Zahlen“ als Tabelle (Jahresende, Guthaben, Darlehen, Saldo; Beträge in Euro)', kopf == ['Jahresende', 'Guthaben', 'Darlehen', 'Saldo']
+           and page.locator('[data-grafik=hbv-vermoegen] .diagramm-zahlen tbody tr').count() == 3 and erste == str(vorjahr)
+           and page.locator('[data-grafik=hbv-vermoegen] .diagramm-zahlen caption').inner_text() == 'Beträge in Euro', f'{kopf} {erste}')
+    pruefe('Finanzen: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
+    for schrift, darstellung, name in [('sehr-gross', 'hell', 'klein-sehr-gross'), ('normal', 'dunkel', 'klein-dunkel')]:
+        ctx = browser.new_context(locale='de-DE', timezone_id='Europe/Berlin', **GERAETE['klein'])
+        ctx.add_init_script(f"localStorage.setItem('fbv.schrift', JSON.stringify('{schrift}')); localStorage.setItem('fbv.mode', JSON.stringify('demo'));"
+                            f"localStorage.setItem('fbv.darstellung', JSON.stringify('{darstellung}'));")
+        page = ctx.new_page()
+        page.goto(basis + '?nosw#/finanzen')
+        page.wait_for_selector('[data-verlauf] .diagramm-bild', timeout=15000)
+        feld = page.locator('[data-grafik=hbv-vermoegen] .saeule-feld').nth(1)
+        feld.scroll_into_view_if_needed()
+        feld.tap()
+        page.wait_for_timeout(150)
+        page.locator('[data-grafik=hbv-vermoegen] .diagramm-zahlen summary').click()
+        page.evaluate("() => document.querySelectorAll('[data-verlauf] details').forEach((d) => { d.open = true; })")
+        u = ueberstand(page)
+        pruefe(f'Finanzen bei 375 px ({name}): Verlauf mit Wert und Tabellen ohne seitlichen Überstand', u['breite'] <= u['fenster'] + 1 and not u['beispiele'], str(u))
+        umbruch = page.evaluate("""() => [...document.querySelectorAll('[data-verlauf] .diagramm-zahlen td')].filter((td) => {
+          const r = document.createRange(); r.selectNodeContents(td);
+          return new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size > 1 || td.scrollWidth > td.clientWidth + 1;
+        }).map((td) => td.textContent)""")
+        pruefe(f'Finanzen bei 375 px ({name}): Beträge in den Tabellen in einer Zeile', not umbruch, str(umbruch[:4]))
+        if darstellung == 'dunkel':
+            farbe = page.evaluate("() => getComputedStyle(document.querySelector('[data-verlauf] .saeule.reihe-2')).backgroundColor")
+            pruefe('Finanzen dunkel: eigene Farbe der zweiten Reihe', farbe == 'rgb(143, 108, 200)', farbe)
+        if bilder:
+            page.locator('[data-verlauf]').screenshot(path=str(bilder / f'{name}-finanzen-verlauf.png'))
+        ctx.close()
+
+
 def fenster_ueberstand(page):
     return page.evaluate("""() => {
       const vw = document.documentElement.clientWidth;
@@ -1083,6 +1163,7 @@ def main():
         ablaeufe(browser, basis, bilder)
         mitglieder_pruefen(browser, basis, bilder)
         grafiken_pruefen(browser, basis, bilder)
+        finanzen_pruefen(browser, basis, bilder)
         fenster_pruefen(browser, basis, bilder)
         anmeldeseite(browser, basis, bilder)
         konfig_anmeldung(browser, basis, bilder)

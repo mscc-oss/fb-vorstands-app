@@ -9,6 +9,7 @@ import {
   aufgabenSortieren, offen, istUeberfaellig, fristOffen, fristenSortieren, tageBis, sitzungenTeilen, topsVon, euro, alsDatum,
 } from '../vorstand/logik.js';
 import { zimmerKennzahlen, zimmerSortieren, zimmerStand, GAESTEZIMMER } from '../vorstand/zimmer.js';
+import { kassen } from '../vorstand/finanzen.js';
 import { fTime, fDateNoYear, semesterLabel, addDays } from '../lib/dates.js';
 
 function gruss() {
@@ -64,7 +65,9 @@ export default async function cockpit(ctx) {
     const fristenUeber = fristen.filter((f) => tageBis(f.faellig) < 0).length;
     const haus = zimmerKennzahlen(Zimmer);
     setHtml(el.querySelector('[data-hinweis]'), fehltBlattHinweis(app, daten._fehlend));
-    const kasse = (v) => finanzen?.verbaende?.find((x) => x.verband === v);
+    const alleKassen = finanzen ? kassen(finanzen) : [];
+    const kasse = (v) => alleKassen.find((x) => x.verband.toUpperCase() === v && x.kontostand != null);
+    const kasseSub = (k) => (k.quelle === 'jahresabschluss' ? `Stand 31.12.${k.jahr}` : k.offeneBeitraege ? `${k.offeneBeitraege} Beiträge offen` : '');
 
     setHtml(el.querySelector('[data-kpis]'), html`
       ${kpi('#/aufgaben', 'Meine Aufgaben', meine.length, ueber ? `${ueber} überfällig` : 'nichts überfällig', ueber ? 'red' : '')}
@@ -73,8 +76,7 @@ export default async function cockpit(ctx) {
       ${kpi('#/termine', 'Fristen 30 Tage', fristen.length, fristenUeber ? `${fristenUeber} überfällig` : 'alles im Plan', fristenUeber ? 'red' : '')}
       ${kpi('#/vermietungen', 'Zimmer belegt', haus.gesamt ? `${haus.belegt} / ${haus.gesamt}` : '–',
         haus.ohneNachmieter.length ? `${haus.ohneNachmieter.length} ohne Nachmieter` : haus.frei ? `${haus.frei} frei` : '', haus.ohneNachmieter.length ? 'gold' : '')}
-      ${['AHV', 'HBV'].map((v) => (kasse(v) ? kpi('#/finanzen', `Kasse ${v}`, euro(kasse(v).kontostand, { rund: true }),
-        kasse(v).offeneBeitraege ? `${kasse(v).offeneBeitraege} Beiträge offen` : '') : ''))}`);
+      ${['AHV', 'HBV'].map((v) => (kasse(v) ? kpi('#/finanzen', `Kasse ${v}`, euro(kasse(v).kontostand, { rund: true }), kasseSub(kasse(v))) : ''))}`);
 
     setHtml(el.querySelector('[data-meine]'), html`
       ${sectionTitle('Meine Aufgaben', { href: '#/aufgaben', label: 'Alle Aufgaben' })}

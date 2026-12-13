@@ -10,7 +10,7 @@ import * as auth from '../auth.js';
 import { BLAETTER, spaltenVon } from '../vorstand/schema.js';
 import { inEinrichtung, zielePruefen } from '../vorstand/waechter.js';
 import { adressenAusZeilen, adressBlatt } from '../vorstand/adressen.js';
-import { finanzenAusZeilen } from '../vorstand/finanzen.js';
+import { finanzenAusZeilen, FINANZ_BLAETTER, kassen } from '../vorstand/finanzen.js';
 import { query } from '../backend/backend.js';
 import { spalte } from '../vorstand/tabelle.js';
 import { eingabe, textfeld, DATEN_SCHLUESSEL } from './teile.js';
@@ -162,13 +162,20 @@ export async function pruefen(anfrage, w) {
 
   if (w.finanzuebersicht) {
     try {
-      const r = await anfrage('GET', `${SHEETS}/${enc(w.finanzuebersicht)}/values:batchGet${query({ ranges: ["'Stand'!A1:Z", "'Kategorien'!A1:Z"], valueRenderOption: 'UNFORMATTED_VALUE' })}`);
-      const f = finanzenAusZeilen(r.valueRanges?.[0]?.values || [], r.valueRanges?.[1]?.values || []);
-      add('Finanzübersicht', f.verbaende.length ? 'ok' : 'warn', f.verbaende.length
-        ? `${f.verbaende.map((v) => v.verband).join(' und ')}, ${f.kategorien.length} Zeilen nach Kategorien – wird nur gelesen.`
-        : 'Lesbar, aber noch leer – läuft das Skript in den Kassenbüchern schon?');
+      // „Stand“ und „Kategorien“ füllt das Skript, „Jahre“ trägt man aus der Jahresabrechnung ein (V21) – jedes ist freiwillig
+      const meta = await anfrage('GET', `${SHEETS}/${enc(w.finanzuebersicht)}${query({ fields: 'sheets.properties.title' })}`);
+      const da = new Set((meta.sheets || []).map((x) => x.properties?.title));
+      const blaetter = Object.keys(FINANZ_BLAETTER).filter((b) => da.has(b));
+      if (!blaetter.length) throw new Error('Keines der Blätter „Stand“, „Kategorien“ oder „Jahre“ gefunden.');
+      const r = await anfrage('GET', `${SHEETS}/${enc(w.finanzuebersicht)}/values:batchGet${query({ ranges: blaetter.map((b) => `'${b}'!A1:Z`), valueRenderOption: 'UNFORMATTED_VALUE' })}`);
+      const werte = (b) => (blaetter.includes(b) ? r.valueRanges?.[blaetter.indexOf(b)]?.values || [] : []);
+      const f = finanzenAusZeilen(werte('Stand'), werte('Kategorien'), werte('Jahre'));
+      const k = kassen(f);
+      add('Finanzübersicht', k.length ? 'ok' : 'warn', k.length
+        ? `${k.map((v) => `${v.verband} (${v.quelle === 'kassenbuch' ? 'Kassenbuch' : v.quelle === 'jahresabschluss' ? `Jahresabrechnung ${v.jahr}` : 'nur Kategorien'})`).join(', ')}, ${f.kategorien.length} Zeilen nach Kategorien, ${f.jahre.length} Jahresabschlüsse – wird nur gelesen.`
+        : 'Lesbar, aber noch leer – läuft das Skript in den Kassenbüchern schon, oder fehlen die Jahre aus der Jahresabrechnung?');
     } catch (e) {
-      add('Finanzübersicht', 'err', `${fehlerText(e)} Erwartet werden die Blätter „Stand“ und „Kategorien“.`);
+      add('Finanzübersicht', 'err', `${fehlerText(e)} Erwartet werden die Blätter „Stand“ und „Kategorien“ (vom Skript) und/oder „Jahre“ (aus der Jahresabrechnung).`);
     }
   } else add('Finanzübersicht', 'aus', 'Nicht eingetragen (freiwillig).');
 
@@ -305,7 +312,7 @@ export default async function einrichtung(ctx) {
         ${eingabe('verbindungskalender', 'Kalender der Verbindung', { wert: c.verbindungskalender })}
         ${eingabe('adressverzeichnis', 'Adressverzeichnis (Tabelle)', { wert: c.adressverzeichnis })}
         ${eingabe('adressenBlatt', 'Blatt im Adressverzeichnis', { wert: c.adressenBlatt, hint: 'leer = „Adressen“, sonst das erste Blatt' })}
-        ${eingabe('finanzuebersicht', 'Finanzübersicht (Tabelle)', { wert: c.finanzuebersicht, hint: 'Blätter „Stand“ und „Kategorien“, gefüllt von Finanzuebersicht.gs' })}
+        ${eingabe('finanzuebersicht', 'Finanzübersicht (Tabelle)', { wert: c.finanzuebersicht, hint: 'Blätter „Stand“ und „Kategorien“ (gefüllt von Finanzuebersicht.gs), „Jahre“ von Hand aus der Jahresabrechnung' })}
         ${eingabe('kassenbuchAhv', 'Kassenbuch AHV', { wert: kb('ahv'), hint: 'nur für den Link und die Prüfung – die App liest daraus keine Einzelbuchungen' })}
         ${eingabe('kassenbuchHbv', 'Kassenbuch HBV', { wert: kb('hbv') })}
         ${eingabe('ordnerProtokolle', 'Ordner „Protokolle“', { wert: c.ordner?.protokolle })}

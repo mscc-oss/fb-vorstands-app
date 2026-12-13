@@ -9,7 +9,7 @@ import {
   markiert, ohneVerstorbene,
 } from '../js/vorstand/logik.js';
 import { isoDate } from '../js/lib/dates.js';
-import { finanzenAusZeilen, kategorienVon, jahreVon } from '../js/vorstand/finanzen.js';
+import { finanzenAusZeilen, kategorienVon, jahreVon, kassen, verlaufVon, summenJahr } from '../js/vorstand/finanzen.js';
 import { adressenAusZeilen, adressBlatt, gesperrteSpalte, geburtsdatum, monatZuerst } from '../js/vorstand/adressen.js';
 
 let ok = 0;
@@ -52,6 +52,8 @@ gleich('Zahl englisch', zahl('1234.56'), 1234.56);
 gleich('Zahl mit Euro-Zeichen', zahl('350 €'), 350);
 gleich('Zahl leer', zahl(''), 0);
 pruefe('Euro-Format', euro(1234.5).includes('1.234,50'), euro(1234.5));
+gleich('Euro-Format: was auf null rundet, ohne Minus', [euro(-0.4, { rund: true }), euro(-0.004), euro(-0.6, { rund: true }), euro(-2250.8, { rund: true })].map((t) => t.replace(/\s/g, ' ')),
+  ['0 €', '0,00 €', '-1 €', '-2.251 €']);
 
 // ---- Mitglieder
 const z = mitgliederZaehlen([{ status: 'Fux' }, { status: 'Aktiver Bursch' }, { status: 'Alter Herr' }, { status: 'alter herr' }, { status: 'Hospitant' }],
@@ -79,6 +81,31 @@ const f = finanzenAusZeilen(
 gleich('Finanzübersicht: Kopfzeile in beliebiger Schreibweise', [f.verbaende[0].kontostand, f.verbaende[0].offeneBeitraege], [18432.17, 3]);
 gleich('Jahre', jahreVon(f), [2026, 2025]);
 gleich('Kategorien eines Jahres', kategorienVon(f, 'AHV', 2026).map((k) => k.kategorie), ['Beiträge', 'Porto']);
+// Verlauf der Jahre (V21): Blatt „Jahre“ von Hand aus der Jahresabrechnung (Verband ohne Kassenbuch in Google Tabellen)
+const fj = finanzenAusZeilen(
+  [['verband', 'stand', 'kontostand', 'einnahmenJahr', 'ausgabenJahr', 'offeneBeitraege', 'offenerBetrag'], ['AHV', '2026-12-09', 1000, 300, 100, 0, 0]],
+  [['verband', 'jahr', 'kategorie', 'einnahmen', 'ausgaben'],
+    ['AHV', 2026, 'Beiträge', 300, 0], ['AHV', 2026, 'Porto', 0, 100], ['AHV', 2025, 'Beiträge', 250, 0], ['AHV', 2025, 'Porto', 0, 50], ['AHV', 2023, 'Beiträge', 99, 0],
+    ['HBV', 2024, 'Miete', 500, 0], ['HBV', 2024, 'Energie', 0, 700]],
+  [['Verband', 'Jahr', 'Kontostand', 'Darlehen', 'Einnahmen', 'Ausgaben'],
+    ['HBV', 2023, '5.000,00', '0', 800, 900], ['HBV', '2024', 4800, 1000, '', ''], ['hbv', 2022, 5100, '', 700, 650]],
+);
+gleich('Jahre: Kopfzeile beliebig, leere Zellen bleiben leer, „0“ ist null Euro', fj.jahre.map((r) => [r.verband, r.jahr, r.kontostand, r.darlehen, r.einnahmen, r.ausgaben]),
+  [['HBV', 2023, 5000, 0, 800, 900], ['HBV', 2024, 4800, 1000, null, null], ['hbv', 2022, 5100, null, 700, 650]]);
+gleich('… Summen eines Jahres: aus „Jahre“, sonst aus den Kategorien, sonst leer', [summenJahr(fj, 'HBV', 2023), summenJahr(fj, 'HBV', 2024), summenJahr(fj, 'HBV', 2019)],
+  [{ einnahmen: 800, ausgaben: 900 }, { einnahmen: 500, ausgaben: 700 }, { einnahmen: null, ausgaben: null }]);
+const kf = kassen(fj);
+gleich('Kassen: erst „Stand“, dann die übrigen; ohne Stand das letzte Jahr (31.12.) mit Darlehen', kf.map((v) => [v.verband, v.quelle, v.stand, v.kontostand, v.darlehen, v.einnahmenJahr, v.ausgabenJahr]),
+  [['AHV', 'kassenbuch', '2026-12-09', 1000, null, 300, 100], ['HBV', 'jahresabschluss', '31.12.2024', 4800, 1000, 500, 700]]);
+gleich('… Verband nur mit Kategorien: ohne Kontostand', kassen(finanzenAusZeilen([], [['verband', 'jahr', 'kategorie', 'einnahmen', 'ausgaben'], ['AHV', 2025, 'X', 1, 0]])).map((v) => [v.quelle, v.kontostand]), [['kategorien', null]]);
+const J26 = new Date(2026, 11, 13);
+gleich('Verlauf aus der Jahresabrechnung: Ergebnis, Guthaben, Darlehen, Saldo', verlaufVon(fj, 'HBV', { jetzt: J26 }).map((z) => [z.jahr, z.einnahmen, z.ausgaben, z.ergebnis, z.kontostand, z.darlehen, z.saldo, z.laufend]),
+  [[2022, 700, 650, 50, 5100, null, 5100, false], [2023, 800, 900, -100, 5000, 0, 5000, false], [2024, 500, 700, -200, 4800, 1000, 3800, false]]);
+gleich('Verlauf aus dem Kassenbuch: Guthaben zurückgerechnet, laufendes Jahr bis heute, Lücke beendet das Rechnen',
+  verlaufVon(fj, 'AHV', { jetzt: J26 }).map((z) => [z.jahr, z.ergebnis, z.kontostand, z.laufend]), [[2023, 99, null, false], [2025, 200, 800, false], [2026, 200, 1000, true]]);
+gleich('… ohne Buchungen im laufenden Jahr: Stand von heute = Jahresende', verlaufVon(fj, 'AHV', { jetzt: new Date(2027, 0, 5) }).map((z) => [z.jahr, z.kontostand]),
+  [[2023, null], [2025, 800], [2026, 1000]]);
+gleich('… Jahre nach heute zählen nicht', verlaufVon(fj, 'AHV', { jetzt: new Date(2025, 5, 1) }).map((z) => z.jahr), [2023, 2025]);
 
 // ---- Adressverzeichnis
 const a = adressenAusZeilen([

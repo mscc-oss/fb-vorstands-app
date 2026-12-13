@@ -251,12 +251,13 @@ export function demoDaten(jetzt = new Date()) {
   });
 
   /* ------------------------------------------------------------ Finanzübersicht (nur Summen) */
+  // AHV mit Kassenbuch in Google Tabellen (das Skript schreibt „Stand“ und „Kategorien“), HBV ohne: seine Zahlen stehen
+  // von Hand aus den Jahresabrechnungen in „Jahre“ und „Kategorien“ (V21). Alle Beträge sind erfunden.
   const finanzen = {
     _titel: 'Finanzübersicht (Demo)',
     Stand: [
       ['verband', 'stand', 'kontostand', 'einnahmenJahr', 'ausgabenJahr', 'offeneBeitraege', 'offenerBetrag'],
       ['AHV', tag(-1), 18432.17, 12840, 9315.4, 7, 840],
-      ['HBV', tag(-1), 41208.55, 23400, 17950.8, 2, 300],
     ],
     Kategorien: [
       ['verband', 'jahr', 'kategorie', 'einnahmen', 'ausgaben'],
@@ -265,10 +266,25 @@ export function demoDaten(jetzt = new Date()) {
       ['AHV', jahr, 'Verwaltung', 0, 685.4],
       ['AHV', jahr - 1, 'Mitgliedsbeiträge', 11880, 0], ['AHV', jahr - 1, 'Spenden', 2450, 0], ['AHV', jahr - 1, 'Zuschuss Aktivitas', 0, 3000],
       ['AHV', jahr - 1, 'Stiftungsfest', 0, 4120], ['AHV', jahr - 1, 'Beitrag Deutsche Sängerschaft', 0, 2010], ['AHV', jahr - 1, 'Bundesbote (Druck und Porto)', 0, 780],
-      ['HBV', jahr, 'Mieteinnahmen', 19800, 0], ['HBV', jahr, 'Umlagen', 3600, 0], ['HBV', jahr, 'Instandhaltung', 0, 7340.8], ['HBV', jahr, 'Energie', 0, 4810],
-      ['HBV', jahr, 'Versicherung', 0, 1650], ['HBV', jahr, 'Grundsteuer und Abgaben', 0, 1150], ['HBV', jahr, 'Zinsen und Tilgung', 0, 3000],
-      ['HBV', jahr - 1, 'Mieteinnahmen', 19200, 0], ['HBV', jahr - 1, 'Umlagen', 3500, 0], ['HBV', jahr - 1, 'Instandhaltung', 0, 12480],
-      ['HBV', jahr - 1, 'Energie', 0, 5120], ['HBV', jahr - 1, 'Versicherung', 0, 1610], ['HBV', jahr - 1, 'Zinsen und Tilgung', 0, 3000],
+      ['AHV', jahr - 2, 'Mitgliedsbeiträge', 11520, 0], ['AHV', jahr - 2, 'Spenden', 1800, 0], ['AHV', jahr - 2, 'Zuschuss Aktivitas', 0, 3000],
+      ['AHV', jahr - 2, 'Stiftungsfest', 0, 3650], ['AHV', jahr - 2, 'Beitrag Deutsche Sängerschaft', 0, 1950], ['AHV', jahr - 2, 'Bundesbote (Druck und Porto)', 0, 760],
+      ['AHV', jahr - 2, 'Verwaltung', 0, 610],
+      ['HBV', jahr - 1, 'Mieteinnahmen', 19800, 0], ['HBV', jahr - 1, 'Umlagen', 3600, 0], ['HBV', jahr - 1, 'Spenden', 4200, 0],
+      ['HBV', jahr - 1, 'Instandhaltung', 0, 7340.8], ['HBV', jahr - 1, 'Energie', 0, 9810], ['HBV', jahr - 1, 'Hausreinigung', 0, 8800],
+      ['HBV', jahr - 1, 'Versicherung', 0, 1650], ['HBV', jahr - 1, 'Grundsteuer und Abgaben', 0, 1150], ['HBV', jahr - 1, 'Zinsen', 0, 1100],
+      ['HBV', jahr - 2, 'Mieteinnahmen', 19200, 0], ['HBV', jahr - 2, 'Umlagen', 3500, 0], ['HBV', jahr - 2, 'Spenden', 6000, 0],
+      ['HBV', jahr - 2, 'Instandhaltung', 0, 12480], ['HBV', jahr - 2, 'Energie', 0, 10120], ['HBV', jahr - 2, 'Hausreinigung', 0, 8600],
+      ['HBV', jahr - 2, 'Versicherung', 0, 1610], ['HBV', jahr - 2, 'Grundsteuer und Abgaben', 0, 1150], ['HBV', jahr - 2, 'Zinsen', 0, 900],
+      ['HBV', jahr - 3, 'Mieteinnahmen', 18600, 0], ['HBV', jahr - 3, 'Umlagen', 3400, 0], ['HBV', jahr - 3, 'Spenden', 2500, 0],
+      ['HBV', jahr - 3, 'Instandhaltung', 0, 6200], ['HBV', jahr - 3, 'Energie', 0, 9800], ['HBV', jahr - 3, 'Hausreinigung', 0, 8400],
+      ['HBV', jahr - 3, 'Versicherung', 0, 1580], ['HBV', jahr - 3, 'Grundsteuer und Abgaben', 0, 1120],
+    ],
+    // Stand am 31.12. aus der Jahresabrechnung; Einnahmen und Ausgaben leer = Summe der Kategorien
+    Jahre: [
+      ['verband', 'jahr', 'kontostand', 'darlehen', 'einnahmen', 'ausgaben'],
+      ['HBV', jahr - 3, 32150.4, 0, '', ''],
+      ['HBV', jahr - 2, 40990.4, 15000, '', ''],
+      ['HBV', jahr - 1, 36739.6, 13000, '', ''],
     ],
   };
 
@@ -294,7 +310,7 @@ export function demoDaten(jetzt = new Date()) {
     adressverzeichnis: 'demo-adressen',
     adressenBlatt: '',
     finanzuebersicht: 'demo-finanzen',
-    finanzen: { ahv: { kassenbuch: 'demo-kassenbuch-ahv' }, hbv: { kassenbuch: 'demo-kassenbuch-hbv' } },
+    finanzen: { ahv: { kassenbuch: 'demo-kassenbuch-ahv' } }, // der HBV führt seine Kasse nicht in Google Tabellen (V21)
     ordner: { protokolle: 'demo-ordner-protokolle', vertraege: 'demo-ordner-vertraege' },
     protokollDoc: 'demo-protokoll',
     rollen: Object.fromEntries(DEMO_VORSTAND.map(([k, , amt]) => [mail(k), amt])),
