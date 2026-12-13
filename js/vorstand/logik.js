@@ -268,7 +268,7 @@ export function jahrAus(v, jetzt = heute()) {
   const s = String(v ?? '');
   const voll = s.match(/(?:^|\D)((?:19|20)\d{2})(?!\d)/);
   if (voll) return Number(voll[1]);
-  const kurz = s.match(/\b(?:WS|SS|WiSe|SoSe|SoS|WiS)\.?\s*(\d{2})(?:\/\d{2})?\b/i) || s.match(/\b\d{1,2}\.\d{1,2}\.(\d{2})\b/);
+  const kurz = s.match(/\b(?:WS|SS|WiSe|SoSe|SoS|WiS)\.?\s*(\d{2})(?:\/\d{2})?\b/i) || s.match(/\b\d{1,2}[./]\d{1,2}[./](\d{2})\b/);
   if (!kurz) return null;
   const yy = Number(kurz[1]);
   return yy <= (jetzt.getFullYear() % 100) + 1 ? 2000 + yy : 1900 + yy;

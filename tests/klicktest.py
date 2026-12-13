@@ -518,6 +518,8 @@ def mitglieder_pruefen(browser, basis, bilder):
     for teil in ['v/o', 'Kontakt', 'Mobil', 'Telefon', 'E-Mail', 'Anschrift', 'Persönliches', 'Geburtstag', 'Jahre', 'Rezeption',
                  'im Bund', 'Aktiv', 'AH seit', 'Jahren Alter Herr', 'Beruf / Studium', 'Schriftwart']:
         pruefe(f'Mitglied: Fenster zeigt „{teil}“', teil.lower() in text.lower())  # Überschriften in Großbuchstaben
+    pruefe('Mitglied: Geburtsdatum aus „Gebdatum“ (3/12/1956 wie in Google Tabellen) deutsch mit Alter, nicht unter „Weitere Angaben“',
+           re.search(r'\d{2}\.\d{2}\.\d{4} · \d+ Jahre', text) is not None and 'gebdatum' not in text.lower(), text[:300])
     links = page.evaluate("() => [...document.querySelectorAll('.modal a')].map((a) => a.getAttribute('href'))")
     pruefe('Mitglied: Anrufen, E-Mail und Karte als Links', any(h.startswith('tel:') for h in links) and any(h.startswith('mailto:') for h in links)
            and any('maps' in h for h in links), str(links))
