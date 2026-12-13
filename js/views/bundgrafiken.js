@@ -1,11 +1,12 @@
-// Bund in Zahlen (V20): drei Grafiken im Cockpit – Nachwuchs je Jahr, Altersstruktur mit der Lebenserwartung und
-// Keilbedarf nach der Sterbetafel. Säulen aus HTML und CSS (keine Bibliothek); Bezugslinien gestrichelt mit Namen und
-// Zahl; der Wert einer Säule erscheint beim Antippen oder Zeigen, alle Zahlen stehen außerdem in einer Tabelle („Zahlen“).
+// Bund in Zahlen im Cockpit: Nachwuchs je Jahr, Altersstruktur mit der Lebenserwartung und Keilbedarf nach der
+// Sterbetafel (V20), dazu die Mitgliederstruktur (V22): Alte Herren je Aktivem, Wohnorte und Berufe – ein Tipp auf eine
+// Region oder ein Berufsfeld zeigt die Mitglieder dort. Säulen und Balken aus HTML und CSS (keine Bibliothek); der Wert
+// einer Säule erscheint beim Antippen oder Zeigen, die Zahlen stehen außerdem in einer Tabelle („Zahlen“).
 // Nur Summen aus dem Adressverzeichnis, keine Namen; Verstorbene zählen nicht mit.
 import { html } from '../ui.js';
 import { ohneVerstorbene } from '../vorstand/logik.js';
 import { bundInZahlen } from '../vorstand/bund.js';
-import { fmt, saeulen, zahlenTabelle } from './diagramm.js';
+import { fmt, saeulen, zahlenTabelle, balken } from './diagramm.js';
 
 export { grafikenBedienen } from './diagramm.js';
 
@@ -21,7 +22,7 @@ function karte({ id, titel, kennzahl, unter, bild, fuss, kopf, zeilen }) {
     </div>
     ${bild}
     <figcaption class="diagramm-fuss">${fuss}</figcaption>
-    ${zahlenTabelle(kopf, zeilen)}
+    ${kopf ? zahlenTabelle(kopf, zeilen) : ''}
   </figure>`;
 }
 
@@ -111,12 +112,93 @@ function bedarfKarte(k, n, bilanz) {
   });
 }
 
-/** Die drei Grafiken aus dem Adressverzeichnis (Verstorbene zählen nicht mit) */
+const ganz = (x) => Math.round(x).toLocaleString('de-DE');
+const satz = (teile) => teile.filter(Boolean).join(', ');
+
+function traegerKarte(t) {
+  const titel = 'Alte Herren je Aktivem';
+  if (!t) return leer('traeger', titel, 'Dafür braucht es in der Konfiguration (statusGruppen) eine Gruppe mit „Alter Herr“ und eine mit „Fux“ oder „Aktiver Bursche“.');
+  if (!t.heute.aktive) return leer('traeger', titel, 'Im Adressverzeichnis steht niemand mit einem Status der Aktivitas.');
+  const alle = [t.heute, ...t.jahre];
+  const letzte = t.jahre.at(-1);
+  const je = (z) => (z.verhaeltnis == null ? '–' : fmt(z.verhaeltnis));
+  return karte({
+    id: 'traeger',
+    titel,
+    kennzahl: html`${fmt(t.heute.verhaeltnis)} <span>Alte Herren je Aktivem</span>`,
+    unter: `heute ${t.heute.ah} Alte Herren, ${t.heute.aktive} Aktive · ${letzte.jahr} voraussichtlich ${je(letzte)}`,
+    bild: saeulen({
+      werte: alle.map((z, i) => ({ teile: [z.ah, z.aktive],
+        tip: `${i ? `${z.jahr} (voraussichtlich)` : 'heute'}\nAlte Herren ${ganz(z.ah)} · Aktive ${ganz(z.aktive)}\n${je(z)} je Aktivem` })),
+      reihen: ['Alte Herren', 'Aktive'],
+      achse: alle.map((z, i) => ({ pos: (i + 0.5) / alle.length, text: i === 0 ? 'heute' : i % 5 === 0 ? String(z.jahr) : '' })).filter((a) => a.text),
+      titelY: 'Mitglieder',
+      ganz: true,
+      titelX: 'Jahr',
+    }),
+    fuss: html`Heute nach dem Status im Verzeichnis. Danach, wenn es so weitergeht: im Jahr ${fmt(t.rezeptionen)} Rezeptionen (Ø der letzten
+      zehn Jahre), nach ${t.aktivenzeit} Jahren aktiv Alter Herr (${t.ausVerzeichnis ? 'so lange wie meist im Verzeichnis' : 'angenommen'}),
+      Sterbefälle nach der Sterbetafel ${t.tafel}; Austritte nicht eingerechnet. Je mehr Alte Herren auf einen Aktiven kommen, desto mehr
+      Schultern tragen ihn – steigt die Zahl aber, weil die Aktivitas schrumpft, fehlt Nachwuchs (siehe Keilbedarf).${
+      t.ohneAlter ? ` ${t.ohneAlter} Alte Herren ohne Geburtsjahr hochgerechnet.` : ''}`,
+    kopf: ['Jahr', 'Alte Herren', 'Aktive', 'je Aktivem'],
+    zeilen: alle.map((z, i) => [i ? String(z.jahr) : 'heute', ganz(z.ah), ganz(z.aktive), je(z)]),
+  });
+}
+
+/** Regionen als Balken; die größten acht einzeln, der Rest zusammen */
+function wohnorteKarte(rg) {
+  const titel = 'Wohnorte';
+  if (!rg.liste.length) return leer('wohnorte', titel, 'Im Adressverzeichnis stehen keine Postleitzahlen oder Orte.');
+  const oben = rg.liste.slice(0, 8);
+  const rest = rg.liste.slice(8);
+  const top = rg.liste[0];
+  const orte = (r) => (r.raum ? `${r.orte.slice(0, 3).map((o) => `${o.ort} ${o.anzahl}`).join(' · ')}${r.orte.length > 3 ? ' …' : ''}` : '');
+  return karte({
+    id: 'wohnorte',
+    titel,
+    kennzahl: html`${top.anzahl} <span>${top.anzahl === 1 ? 'wohnt' : 'wohnen'} ${top.raum ? 'im' : 'in'} ${top.label}</span>`,
+    unter: `${Math.round((100 * top.anzahl) / rg.mitAnschrift)} % aller mit Anschrift · ${rg.liste.length} ${rg.liste.length === 1 ? 'Region' : 'Regionen'}`,
+    bild: balken([
+      ...oben.map((r) => ({ name: r.label, unter: orte(r), wert: r.anzahl, href: `#/mitglieder?region=${encodeURIComponent(r.id)}&liste=1`,
+        aria: `${r.label}: ${r.anzahl} – Mitglieder zeigen` })),
+      ...(rest.length ? [{ name: `übrige ${rest.length} ${rest.length === 1 ? 'Region' : 'Regionen'}`, wert: rest.reduce((s, r) => s + r.anzahl, 0), blass: true,
+        unter: `${rest.slice(0, 4).map((r) => r.label).join(', ')}${rest.length > 4 ? ' …' : ''}` }] : []),
+    ]),
+    fuss: html`Nach Postleitzahl: Orte mit denselben ersten zwei Ziffern zählen zusammen, benannt nach dem häufigsten Ort; ohne deutsche
+      Postleitzahl zählt der Ort. Antippen zeigt die Mitglieder dort – etwa für einen Stammtisch.${rg.ohneAnschrift ? ` ${rg.ohneAnschrift} ohne Anschrift.` : ''}`,
+  });
+}
+
+/** Berufsfelder als Balken, „Sonstige“ am Ende */
+function berufeKarte(bf) {
+  const titel = 'Berufe';
+  if (!bf.mitFach) {
+    return leer('berufe', titel, bf.ohneFach ? 'Aus den Angaben zum Beruf lässt sich kein Berufsfeld ablesen.'
+      : 'Im Adressverzeichnis steht bei niemandem ein Beruf (Spalte „Beruf“ oder „Studium“).');
+  }
+  const top = bf.liste[0];
+  const felder = bf.liste.filter((f) => f.id !== 'sonstige').length;
+  const fehlt = satz([bf.ohneAngabe ? `${bf.ohneAngabe} ohne Angabe` : '', bf.ohneFach ? `${bf.ohneFach} ohne Fach („Rentner“, „Student“ …)` : '']);
+  return karte({
+    id: 'berufe',
+    titel,
+    kennzahl: html`${top.anzahl} <span>${top.label}</span>`,
+    unter: `${bf.mitFach} mit Berufsangabe · ${felder} ${felder === 1 ? 'Berufsfeld' : 'Berufsfelder'}`,
+    bild: balken(bf.liste.map((f) => ({ name: f.label, wert: f.anzahl, blass: f.id === 'sonstige', href: `#/mitglieder?beruf=${f.id}&liste=1`,
+      aria: `${f.label}: ${f.anzahl} – Mitglieder zeigen` }))),
+    fuss: html`Berufsfeld aus dem Text der Spalte „Beruf“ geschätzt (Stichwörter wie „Ing.“, „Jurist“, „Lehrer“); Studierende zählen nach ihrem
+      Fach. Antippen zeigt die Mitglieder – etwa um Mentoren für ein Studienfach zu finden.${fehlt ? ` ${fehlt}.` : ''}`,
+  });
+}
+
+/** Die Grafiken aus dem Adressverzeichnis (Verstorbene zählen nicht mit) */
 export function bundGrafiken(liste, { statusGruppen = {}, jetzt } = {}) {
   const { personen } = ohneVerstorbene(liste || []);
   const z = bundInZahlen(personen, { statusGruppen, ...(jetzt ? { jetzt } : {}) });
-  return html`<div class="bund-grafiken">${nachwuchsKarte(z.nachwuchs, z.bedarf)}${alterKarte(z.alter)}${bedarfKarte(z.bedarf, z.nachwuchs, z.bilanz)}</div>`;
+  return html`<div class="bund-grafiken">${nachwuchsKarte(z.nachwuchs, z.bedarf)}${alterKarte(z.alter)}${bedarfKarte(z.bedarf, z.nachwuchs, z.bilanz)}${
+    traegerKarte(z.traeger)}${wohnorteKarte(z.regionen)}${berufeKarte(z.berufe)}</div>`;
 }
 
 /** Platzhalter, solange das Verzeichnis lädt – gleich hoch, damit nichts springt */
-export const grafikenPlatzhalter = () => html`<div class="bund-grafiken">${[1, 2, 3].map(() => html`<div class="card skeleton diagramm-platz"></div>`)}</div>`;
+export const grafikenPlatzhalter = () => html`<div class="bund-grafiken">${[1, 2, 3, 4, 5, 6].map(() => html`<div class="card skeleton diagramm-platz"></div>`)}</div>`;

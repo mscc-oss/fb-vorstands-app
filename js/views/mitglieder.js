@@ -1,6 +1,7 @@
 // Mitglieder: Zahlen nach Status, runde Geburtstage, Bundesjubiläen, Verzeichnis mit vorgefertigten Filtern und Suche –
 // alles aus dem Adressverzeichnis, nur lesen. Ein Tipp auf eine Person zeigt alle ihre Angaben (V19); Bank- und
-// Beitragsdaten liest die App gar nicht erst (V6). Die Filter stehen in der Adresse (#/mitglieder?gruppe=…&auswahl=…).
+// Beitragsdaten liest die App gar nicht erst (V6). Die Filter stehen in der Adresse (#/mitglieder?gruppe=…&auswahl=…), auch
+// Wohnregion und Berufsfeld (V22, ?region=…&beruf=…) – dorthin führen die Grafiken im Cockpit; `liste=1` springt zur Liste.
 // Verstorbene (Spalte „verstorben“ mit „x“ oder Status wie „verstorben“) erscheinen nirgends; die erste Kachel nennt ihre Zahl.
 import { html, setHtml, icon, hero, sectionTitle, skeletonList, errorBox, emptyState, on, openModal, avatar, copyText } from '../ui.js';
 import { fehltHinweis } from './teile.js';
@@ -116,9 +117,12 @@ export default async function mitglieder(ctx) {
   let personen = [];
   let suche = '';
   // vorgefertigte Filter aus der Adresse; Unbekanntes verwirft mitgliederFiltern
-  const LEER = { gruppe: '', status: '', auswahl: '', alter: '', aktiv: '', ahseit: '' };
+  const LEER = { gruppe: '', status: '', auswahl: '', alter: '', aktiv: '', ahseit: '', region: '', beruf: '' };
   let filter = Object.fromEntries(Object.keys(LEER).map((k) => [k, query[k] || '']));
-  let offen = ''; // welche Dekaden-Reihe aufgeklappt ist (Alter, aktiv, AH seit) – nur auf dem Bildschirm
+  // welche Reihe aufgeklappt ist (Dekaden für Alter, aktiv, AH seit; Region, Beruf) – nur auf dem Bildschirm; aus dem Cockpit
+  // kommend die gewählte Region oder das Berufsfeld, damit man gleich daneben weiterschauen kann
+  let offen = query.region ? 'region' : query.beruf ? 'beruf' : '';
+  let zurListe = !!query.liste;
   const statusGruppen = app.cfg.statusGruppen || {};
 
   /** Filter in die Adresse schreiben, ohne die Seite neu aufzubauen (Neuladen und Zurück behalten ihn) */
@@ -142,9 +146,12 @@ export default async function mitglieder(ctx) {
       <div class="chips chips-sm" role="group" aria-label="Gruppe">${r.gruppen.map((g) => chip('gruppe', g.id, g.id === filter.gruppe, g.label, g.anzahl))}</div>
       ${r.status.length ? html`<div class="chips chips-sm" role="group" aria-label="Status">${r.status.map((x) => chip('status', x.id, x.id === filter.status, x.label, x.anzahl))}</div>` : ''}
       <div class="chips chips-sm" role="group" aria-label="Auswahl">${r.auswahl.map((a) => chip('auswahl', a.id, a.id === filter.auswahl, a.label, a.anzahl))}</div>
-      ${r.dekaden.length ? html`<div class="chips chips-sm" role="group" aria-label="Dekaden">${r.dekaden.map((d) => html`<button type="button" class="chip chip-dekade"
-        data-dekaden="${d.id}" aria-expanded="${offen === d.id}" aria-pressed="${!!d.gewaehlt}">${d.gewaehlt ? `${d.label}: ${d.gewaehlt}` : d.label}${icon('chevronDown', 'icon-sm')}</button>`)}</div>` : ''}
+      ${r.dekaden.length || r.merkmale.length ? html`<div class="chips chips-sm" role="group" aria-label="Weitere Filter">${r.dekaden.map((d) => html`<button type="button" class="chip chip-dekade"
+        data-dekaden="${d.id}" aria-expanded="${offen === d.id}" aria-pressed="${!!d.gewaehlt}">${d.gewaehlt ? `${d.label}: ${d.gewaehlt}` : d.label}${icon('chevronDown', 'icon-sm')}</button>`)}${
+        r.merkmale.map((m) => html`<button type="button" class="chip chip-dekade" data-merkmal="${m.id}" aria-expanded="${offen === m.id}" aria-pressed="${!!m.gewaehlt}">${
+          m.gewaehlt ? `${m.label}: ${m.gewaehlt}` : m.label}${icon('chevronDown', 'icon-sm')}</button>`)}</div>` : ''}
       ${r.dekaden.filter((d) => d.id === offen).map((d) => html`<div class="chips chips-sm" role="group" aria-label="${d.label} nach Dekaden">${d.chips.map((c) => chip(d.id, c.id, c.id === filter[d.id], c.label, c.anzahl))}</div>`)}
+      ${r.merkmale.filter((m) => m.id === offen).map((m) => html`<div class="chips chips-sm" role="group" aria-label="${m.reihe}">${m.chips.map((c) => chip(m.id, c.id, c.id === filter[m.id], c.label, c.anzahl))}</div>`)}
       ${app.isAdmin() && r.unbekannt.length ? html`<p class="small muted mitglieder-hinweis">Diese Status gehören zu keiner Gruppe und stehen unter „Sonstige“:
         ${r.unbekannt.map((w) => `„${w.label}“ (${w.anzahl})`).join(', ')}. Wer zu einer Gruppe gehört, kommt in <code>config_vorstand.json</code> unter
         <code>statusGruppen</code> dazu – dann zählt er auch in den Kacheln oben.</p>` : ''}`);
@@ -163,7 +170,7 @@ export default async function mitglieder(ctx) {
     const n = r.treffer.length;
     setHtml(box, n ? html`<p class="small muted mitglieder-anzahl">${gefiltert ? `${n} von ${personen.length}` : `${n} ${n === 1 ? 'Person' : 'Personen'}`}${zuruecksetzen}</p>
       <div class="card menu-list">${r.treffer.slice(0, MAX).map((p) => personZeile(p,
-      [[vulgo(p), p.status, p.ort].filter(Boolean).join(' · '), jahreZeile(p), zusatz(p, filter.auswahl)],
+      [[vulgo(p), p.status, p.ort].filter(Boolean).join(' · '), jahreZeile(p), filter.beruf ? p.beruf : '', zusatz(p, filter.auswahl)],
       html`<div class="person-actions">
         ${p.email ? html`<a class="btn btn-ghost btn-icon btn-sm" href="mailto:${p.email}" aria-label="E-Mail an ${p.name}">${icon('mail')}</a>` : ''}
         ${p.mobil || p.telefon ? html`<a class="btn btn-ghost btn-icon btn-sm" href="tel:${ziffern(p.mobil || p.telefon)}" aria-label="${p.name} anrufen">${icon('phone')}</a>` : ''}
@@ -214,13 +221,19 @@ export default async function mitglieder(ctx) {
         <div data-treffer></div>
       </section>`);
     trefferZeichnen();
+    // aus dem Cockpit (Region, Berufsfeld): gleich zur Liste – einmal, nicht bei jeder Aktualisierung
+    if (zurListe) {
+      zurListe = false;
+      requestAnimationFrame(() => el.querySelector('[data-liste]')?.scrollIntoView({ block: 'start' }));
+    }
   };
 
   on(el, 'input', '[data-suche]', (e, input) => { suche = input.value; trefferZeichnen(); });
   // Chips: antippen wählt, noch einmal antippen hebt auf; „Alle“ hebt die Gruppe auf
-  // Dekaden: Reihe auf- und zuklappen (immer nur eine)
-  on(el, 'click', '[data-dekaden]', (e, b) => {
-    offen = offen === b.dataset.dekaden ? '' : b.dataset.dekaden;
+  // Dekaden, Region, Beruf: Reihe auf- und zuklappen (immer nur eine)
+  on(el, 'click', '[data-dekaden], [data-merkmal]', (e, b) => {
+    const reihe = b.dataset.dekaden || b.dataset.merkmal;
+    offen = offen === reihe ? '' : reihe;
     trefferZeichnen();
   });
   on(el, 'click', '[data-chip]', (e, b) => {

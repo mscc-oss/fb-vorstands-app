@@ -2,6 +2,7 @@
 // Alles hier ist rein (gleiche Eingabe → gleiches Ergebnis) und wird in tests/vorstand-logik.test.mjs geprüft.
 import { parseFlexibleDate, isoDate, startOfDay, addDays, nextBirthday } from '../lib/dates.js';
 import { norm } from '../lib/text.js';
+import { regionen, berufsfelder } from './merkmale.js';
 
 /** Datum aus „2026-12-20“, „2026-12-20T19:30“, „20.12.2026“ (von Hand in Google Tabellen) – sonst null */
 export function alsDatum(v) {
@@ -369,18 +370,21 @@ export const MITGLIEDER_AUSWAHL = [
 /**
  * Mitgliederliste mit vorgefertigten Filtern: Gruppe (Name aus `statusGruppen`; '_ohne' = „Sonstige“, Status leer oder in
  * keiner Gruppe), Status (in einer Gruppe deren Status, bei „Sonstige“ die Status wie im Verzeichnis, '_leer' = ohne
- * Angabe), eine Auswahl (MITGLIEDER_AUSWAHL) und Suchwörter. Unbekannte Werte gelten als „alle“. Gruppen ohne Mitglieder
- * erscheinen nicht. Liefert die Treffer (nach Name; bei „Geburtstag“ nach dem nächsten Geburtstag, bei „Jubiläum“ nach den
- * Jahren), den wirksamen Filter, je Chip die Zahl der Treffer, wenn man ihn wählte (die übrigen Filter bleiben dabei), und
- * `unbekannt`: Status, die zu keiner Gruppe gehören (für den Hinweis an Admins).
+ * Angabe), eine Auswahl (MITGLIEDER_AUSWAHL), Dekaden, Wohnregion und Berufsfeld (V22, `regionen` und `berufsfelder` aus
+ * merkmale.js – dieselben wie in den Grafiken des Cockpits) und Suchwörter. Unbekannte Werte gelten als „alle“. Gruppen
+ * ohne Mitglieder erscheinen nicht. Liefert die Treffer (nach Name; bei „Geburtstag“ nach dem nächsten Geburtstag, bei
+ * „Jubiläum“ nach den Jahren), den wirksamen Filter, je Chip die Zahl der Treffer, wenn man ihn wählte (die übrigen Filter
+ * bleiben dabei), und `unbekannt`: Status, die zu keiner Gruppe gehören (für den Hinweis an Admins).
  */
 export function mitgliederFiltern(personen, filter = {}, { statusGruppen = {}, jetzt = heute() } = {}) {
   const k = { jetzt, jahr: jetzt.getFullYear(), ort: hauptort(personen) };
   const auswahlen = MITGLIEDER_AUSWAHL.filter((a) => !a.nurMit || a.nurMit(k));
+  const reg = regionen(personen);
+  const felder = berufsfelder(personen);
   const liste = personen.map((p) => ({
     p, gruppe: gruppeVon(p, statusGruppen), status: statusSchluessel(p.status), text: norm(mitgliedSuchtext(p)),
     geburtstag: geburtstagInfo(p.geburtstag, jetzt), rezeption: rezeptionsJahr(p.rezeption) ?? jahrAus(p.aktiv), verstorben: verstorben(p),
-    aktivJahr: aktivJahr(p), ahJahr: ahJahr(p),
+    aktivJahr: aktivJahr(p), ahJahr: ahJahr(p), region: reg.von.get(p) || '', beruf: felder.von.get(p) || '',
   }));
   for (const x of liste) {
     x.dekade = Object.fromEntries(MITGLIEDER_DEKADEN.map((d) => {
@@ -401,9 +405,18 @@ export function mitgliederFiltern(personen, filter = {}, { statusGruppen = {}, j
   const schluesselVon = (id) => (id === '_leer' ? '' : statusSchluessel(id));
   const status = statusChips.find((c) => filter.status && schluesselVon(c.id) === schluesselVon(filter.status))?.id || '';
   const auswahl = auswahlen.some((a) => a.id === filter.auswahl) ? filter.auswahl : '';
-  const f = { gruppe, status, auswahl, suche: String(filter.suche || ''), ...Object.fromEntries(MITGLIEDER_DEKADEN.map((d) => [d.id, dekade(d.id)])) };
+  // Wohnregion und Berufsfeld (V22): nur, was es gibt
+  const merkmale = [
+    { id: 'region', label: 'Region', reihe: 'Regionen', liste: reg.liste },
+    { id: 'beruf', label: 'Beruf', reihe: 'Berufsfelder', liste: felder.liste },
+  ].filter((m) => m.liste.length);
+  const merkmal = (id) => merkmale.find((m) => m.id === id)?.liste.find((e) => e.id === String(filter[id] || ''))?.id || '';
+  const f = { gruppe, status, auswahl, suche: String(filter.suche || ''), ...Object.fromEntries(MITGLIEDER_DEKADEN.map((d) => [d.id, dekade(d.id)])),
+    region: merkmal('region'), beruf: merkmal('beruf') };
   const passt = (x, g) => {
     if (MITGLIEDER_DEKADEN.some((d) => g[d.id] && x.dekade[d.id] !== Number(g[d.id]))) return false;
+    if (g.region && x.region !== g.region) return false;
+    if (g.beruf && x.beruf !== g.beruf) return false;
     if (g.gruppe && (g.gruppe === '_ohne' ? x.gruppe : x.gruppe !== g.gruppe)) return false;
     if (g.status && x.status !== schluesselVon(g.status)) return false;
     if (g.auswahl && !auswahlen.find((a) => a.id === g.auswahl).test(x, k)) return false;
@@ -414,7 +427,7 @@ export function mitgliederFiltern(personen, filter = {}, { statusGruppen = {}, j
   const reihenfolge = auswahl === 'geburtstag' ? (a, b) => a.geburtstag.inTagen - b.geburtstag.inTagen || nachName(a, b)
     : auswahl === 'jubilaeum' ? (a, b) => a.rezeption - b.rezeption || nachName(a, b) : nachName;
   return {
-    filter: { gruppe, status, auswahl, ...Object.fromEntries(MITGLIEDER_DEKADEN.map((d) => [d.id, f[d.id]])) },
+    filter: { gruppe, status, auswahl, ...Object.fromEntries(MITGLIEDER_DEKADEN.map((d) => [d.id, f[d.id]])), region: f.region, beruf: f.beruf },
     treffer: liste.filter((x) => passt(x, f)).sort(reihenfolge).map((x) => x.p),
     gruppen: [
       { id: '', label: 'Alle', anzahl: zahl({ gruppe: '', status: '' }) },
@@ -429,6 +442,10 @@ export function mitgliederFiltern(personen, filter = {}, { statusGruppen = {}, j
       chips: dekadenDa[d.id].map((w) => ({ id: String(w), label: d.chip(w), anzahl: zahl({ [d.id]: String(w) }) })),
     })),
     auswahl: auswahlen.map((a) => ({ id: a.id, label: a.label(k), anzahl: zahl({ auswahl: a.id }) })),
+    merkmale: merkmale.map((m) => ({
+      id: m.id, label: m.label, reihe: m.reihe, gewaehlt: m.liste.find((e) => e.id === f[m.id])?.label || '',
+      chips: m.liste.map((e) => ({ id: e.id, label: e.label, anzahl: zahl({ [m.id]: e.id }) })),
+    })),
   };
 }
 
