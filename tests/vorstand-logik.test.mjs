@@ -6,6 +6,7 @@ import {
   topsAusText, textAusTops, mitStandardpunkten, offenePunkte, sitzungVorschlag, beschlussAngenommen, STANDARDPUNKTE,
   beschlussbuch, sitzungsBeschreibung, tagesordnungZeilen, geburtstagInfo, bundesjahre,
   mitgliederFiltern, gruppeVon, hauptort, mitgliedSuchtext, statusSchluessel, verstorben, statusWerte, jahrAus, aktivJahr, ahJahr,
+  markiert, ohneVerstorbene,
 } from '../js/vorstand/logik.js';
 import { finanzenAusZeilen, kategorienVon, jahreVon } from '../js/vorstand/finanzen.js';
 import { adressenAusZeilen, adressBlatt, gesperrteSpalte } from '../js/vorstand/adressen.js';
@@ -183,6 +184,30 @@ gleich('Jubiläum ohne Verstorbene', ids(fe({ auswahl: 'jubilaeum' })), '1');
 gleich('runde Geburtstage und Jubiläen ohne Verstorbene', [rundeGeburtstage(echt, { jetzt: new Date(2026, 11, 12), tage: 30 }).map((g) => g.person.id),
   jubilaeen(echt, 2026).map((j) => j.person.id)], [['1'], ['1']]);
 gleich('Status-Werte zusammengefasst', statusWerte(echt).map((w) => `${w.label}:${w.anzahl}`), ['AH:3', 'Konkneipant:2', 'aB:1', 'ohne Angabe:1', 'verstorben:1']);
+// Spalte „verstorben“ mit „x“: diese Personen zeigt die Mitglieder-Seite gar nicht
+pruefe('Markierung gesetzt: x, X, ja, †, Datum, Jahr, Häkchen', ['x', 'X', ' x ', 'ja', 'Ja', '†', '03.05.2024', 2019, true, 'TRUE', 'true'].every(markiert));
+pruefe('… nicht gesetzt: leer, nein, 0, -, FALSE, leeres Häkchen', !['', ' ', 'nein', 'Nein', 'n', '0', 0, '-', '–', 'FALSE', 'false', false, null, undefined, 'lebt', '?'].some(markiert));
+const tote = adressenAusZeilen([
+  ['Name', 'Status', 'Ort', '', 'verstorben'],
+  ['A', 'AH', 'Braunschweig', '', 'x'],
+  ['B', 'AH', 'Hannover', 'Notiz ohne Überschrift', ''],
+  ['C', 'AH', 'Celle', '', 'nein'],
+  ['D', 'Fux', 'Braunschweig', '', 'X'],
+  ['E', 'AH', 'Celle', '', true],
+  ['F', 'AH', 'Celle', '', false],
+]);
+gleich('Spalte „verstorben“ erkannt, Spalte ohne Überschrift nicht', tote.map((p) => p.verstorben), ['x', '', 'nein', 'X', 'true', 'false']);
+gleich('… verstorben nur mit gesetzter Markierung (auch Häkchen)', tote.filter(verstorben).map((p) => p.name), ['A', 'D', 'E']);
+pruefe('… nicht unter „Weitere Angaben“', tote.every((p) => !p.weitere.length));
+gleich('Überschriften „†“, „Sterbedatum“, „gest.“, „Verstorben?“', ['†', 'Sterbedatum', 'gest.', 'Verstorben?'].map((k) => adressenAusZeilen([['Name', 'Status', k], ['A', 'AH', '12.03.2019']])[0].verstorben),
+  ['12.03.2019', '12.03.2019', '12.03.2019', '12.03.2019']);
+pruefe('Weitere Spalte wie „Sterbedatum 2“ zählt nur mit Wert, nicht mit „nein“', verstorben({ status: 'AH', weitere: [{ feld: 'Sterbedatum 2', wert: '2019' }] })
+  && !verstorben({ status: 'AH', weitere: [{ feld: 'Sterbedatum 2', wert: 'nein' }] }) && !verstorben({ status: 'AH', verstorben: '-' }));
+const ov = ohneVerstorbene(echt);
+gleich('Verstorbene ausblenden: übrige Personen und wie viele', [ov.personen.map((p) => p.id).join(''), ov.verstorbene], ['123458', 2]);
+gleich('… Kacheln und „Sonstige“ danach ohne sie', [mitgliederZaehlen(ov.personen, GRUPPEN).ohneStatus.map((w) => `${w.label}:${w.anzahl}`),
+  mitgliederFiltern(ov.personen, { gruppe: '_ohne' }, { statusGruppen: GRUPPEN }).status.map((x) => x.label)], [['Konkneipant:2', 'ohne Angabe:1'], ['Konkneipant', 'ohne Angabe']]);
+gleich('… leere Liste', ohneVerstorbene(), { personen: [], verstorbene: 0 });
 
 // „aktiv“ und „AH seit“: Jahre aus allem, was in Verzeichnissen steht; Dekaden-Filter für Alter, aktiv und AH seit
 gleich('Jahr aus Jahreszahl, Datum, Zeitraum, Semester, Datum mit zweistelligem Jahr, Zahl und Tageszahl',

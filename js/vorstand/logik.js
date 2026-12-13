@@ -186,10 +186,30 @@ export function statusSchluessel(s) {
   return STATUS_KURZ[k.replace(/ /g, '')] || k;
 }
 
-/** Verstorben? Status („verstorben“, „†“ …) oder eine Spalte wie „Todestag“, „Sterbedatum“ mit Wert – keine Glückwünsche */
+// Was in einer Markierungs-Spalte „nicht gesetzt“ heißt; alles andere („x“, „ja“, „†“, ein Datum …) zählt als gesetzt
+const NICHT_GESETZT = new Set(['', 'nein', 'n', 'no', 'false', 'falsch', 'unwahr', '0', '-', '–', '—', '?', 'lebt', 'lebend']);
+
+/** Ist eine Markierung gesetzt? „x“, „ja“, Häkchen, ein Datum – nicht aber leer, „nein“, „0“, „-“ oder ein leeres Häkchen */
+export function markiert(v) {
+  if (v === true) return true;
+  if (v == null || v === false) return false;
+  return !NICHT_GESETZT.has(norm(v).replace(/\s+/g, ' '));
+}
+
+/**
+ * Verstorben? Markiert in der Spalte „verstorben“ (oder „†“, „Todestag“, „Sterbedatum“ …), ein Status wie „verstorben“
+ * oder „†“, oder eine weitere Spalte wie „Sterbedatum 2019“ mit Wert. Die Mitglieder-Seite zeigt sie nicht (V19).
+ */
 export function verstorben(p) {
+  if (markiert(p?.verstorben)) return true;
   if (/verstorben|gestorben|verst\b|†/.test(norm(p?.status))) return true;
-  return (p?.weitere || []).some((w) => w.wert && /sterbe|todes|verstorben|gestorben/.test(norm(w.feld)));
+  return (p?.weitere || []).some((w) => markiert(w.wert) && /sterbe|todes|verstorben|gestorben|†/.test(norm(w.feld)));
+}
+
+/** Verstorbene aus der Mitgliederliste nehmen: { personen: alle übrigen, verstorbene: wie viele ausgeblendet sind } */
+export function ohneVerstorbene(personen = []) {
+  const lebende = personen.filter((p) => !verstorben(p));
+  return { personen: lebende, verstorbene: personen.length - lebende.length };
 }
 
 /** Status, wie sie im Verzeichnis stehen, mit Anzahl (gleiche Schreibweisen zusammen; leer = „ohne Angabe“) */

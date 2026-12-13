@@ -195,9 +195,10 @@ export function demoDaten(jetzt = new Date()) {
     const d = addDays(h, inTagen);
     return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear() - alter}`;
   };
-  // Spalten wie in einem echten Verzeichnis, dazu zwei, die die App nicht kennt (erscheinen unter „Weitere Angaben“)
+  // Spalten wie in einem echten Verzeichnis, dazu eine, die die App nicht kennt (erscheint unter „Weitere Angaben“), und
+  // „verstorben“ mit „x“ – diese Personen zeigt die App nicht
   const adressen = [['Nachname', 'Vorname', 'Titel', 'Kneipname', 'Status', 'Straße', 'PLZ', 'Ort', 'E-Mail', 'Telefon', 'Mobil', 'Geburtsdatum', 'Rezeption',
-    'aktiv', 'Beruf', 'AH seit', 'Bemerkung']];
+    'aktiv', 'Beruf', 'AH seit', 'Bemerkung', 'verstorben']];
   const KNEIPNAMEN = ['Faust', 'Rabe', 'Kiesel', 'Lotse', 'Anker', 'Falke', 'Zirkel', 'Funke', 'Pfeil', 'Dachs', 'Kranich', 'Lupe', 'Hecht', 'Bär', 'Mops', 'Fips', 'Gral'];
   const STUDIUM = ['Maschinenbau', 'Informatik', 'Bauingenieurwesen', 'Elektrotechnik', 'Wirtschaftsingenieurwesen', 'Physik', 'Architektur'];
   const BERUFE = ['Bauingenieur', 'Lehrer', 'Arzt', 'Rechtsanwalt', 'Elektroingenieur', 'Apotheker', 'Architekt', 'Kaufmann', 'Physiker', 'Ingenieur im Ruhestand'];
@@ -227,9 +228,9 @@ export function demoDaten(jetzt = new Date()) {
     const email = `${vor}.${nach}`.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
     // ohne zusätzliche Zufallszahlen, damit die übrigen Demo-Daten gleich bleiben
     const titel = !aktiv && rnd() < 0.25 ? 'Dr.' : '';
-    // Status, wie sie in echten Verzeichnissen stehen: eine Abkürzung („AH“), einer ohne Gruppe in der Konfiguration, ein
-    // Verstorbener (mit Geburtstag in einer Woche – die App gratuliert ihm nicht)
-    const geschrieben = { 29: 'AH', 33: 'Konkneipant', 38: 'verstorben' }[i] || status;
+    // Status, wie sie in echten Verzeichnissen stehen: eine Abkürzung („AH“), zwei ohne Gruppe in der Konfiguration, ein
+    // Verstorbener nur über den Status (mit Geburtstag in einer Woche – die App zeigt ihn nirgends), einer mit „x“ in „verstorben“
+    const geschrieben = { 3: 'Spefux', 29: 'AH', 33: 'Konkneipant', 38: 'verstorben' }[i] || status;
     const geburtAngabe = i === 38 ? geb(77, 7) : geburt;
     // einige ohne E-Mail oder Anschrift – wie in jedem echten Verzeichnis (Filter „Ohne E-Mail“, „Ohne Anschrift“)
     const ohneMail = i % 13 === 5;
@@ -241,7 +242,7 @@ export function demoDaten(jetzt = new Date()) {
       i % 2 ? `WS ${String(rez).slice(2)}/${String((Number(rez) + 1) % 100).padStart(2, '0')}` : `SS ${String(rez).slice(2)}`,
       aktiv ? `Student ${STUDIUM[i % STUDIUM.length]}` : BERUFE[i % BERUFE.length],
       ['Alter Herr', 'Ehrenmitglied'].includes(status) ? String(Number(rez) + 5) : '',
-      i % 11 === 3 ? 'Post bitte nur per E-Mail' : '']);
+      i % 11 === 3 ? 'Post bitte nur per E-Mail' : '', i === 40 ? 'x' : '']);
   });
 
   /* ------------------------------------------------------------ Finanzübersicht (nur Summen) */
