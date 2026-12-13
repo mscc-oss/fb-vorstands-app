@@ -1286,6 +1286,8 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
 .diagramm-kennzahl span { font-size: .875rem; color: var(--ink-2); }
 .diagramm-unter { margin: .125rem 0 0; font-size: .8125rem; color: var(--ink-2); overflow-wrap: anywhere; }
 .diagramm-bild { display: grid; grid-template-columns: 2rem minmax(0, 1fr); margin-top: .25rem; }
+.diagramm-titel-y { grid-column: 1 / -1; font-size: .75rem; color: var(--ink-2); margin-bottom: .5rem; overflow-wrap: anywhere; }
+.diagramm-titel-x { grid-column: 2; text-align: center; font-size: .75rem; color: var(--ink-2); margin-top: .125rem; overflow-wrap: anywhere; }
 .diagramm-marken { grid-column: 2; display: grid; gap: .125rem; margin-bottom: .25rem; }
 .diagramm-marke-text { position: relative; height: 1.0625rem; }
 .diagramm-marke-text span { position: absolute; top: 0; white-space: nowrap; font-size: .6875rem; color: var(--ink-2); padding: 0 .25rem; }

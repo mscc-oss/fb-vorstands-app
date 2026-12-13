@@ -682,6 +682,8 @@ def grafiken_pruefen(browser, basis, bilder):
            and page.locator('[data-grafik=nachwuchs] .saeule.blass').count() == 1 and saeulen('keilbedarf').count() == 10)
     text = page.locator('[data-bund]').inner_text()
     pruefe('Grafiken: Bezugslinien und Marken mit Namen und Zahl', all(t in text for t in ['Bedarf ', 'Ø gekeilt ', 'Ø AH ', 'Lebenserwartung 78,8', 'Bleibt es dabei, sind es']), text[:200])
+    titel = page.evaluate("() => [...document.querySelectorAll('[data-bund] figure.diagramm')].map((f) => [f.querySelector('.diagramm-titel-y')?.textContent, f.querySelector('.diagramm-titel-x')?.textContent])")
+    pruefe('Grafiken: Achsen beschriftet', titel == [['Rezeptionen', 'Jahr der Rezeption'], ['Mitglieder', 'Alter in Jahren'], ['Rezeptionen nötig', 'Jahr']], str(titel))
     feld = saeulen('nachwuchs').nth(13)
     feld.scroll_into_view_if_needed()
     feld.tap()

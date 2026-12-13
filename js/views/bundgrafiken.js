@@ -19,13 +19,15 @@ export function skala(max) {
 
 /**
  * Säulendiagramm. `werte` [{ wert, tip, blass }], waagerechte Bezugslinien `linien` [{ wert, text }], senkrechte `marken`
- * [{ pos 0…1, text }] und Beschriftungen der Achse `achse` [{ pos 0…1, text }]. Für Bildschirmleser zählt die Tabelle.
+ * [{ pos 0…1, text }], Beschriftungen der Achse `achse` [{ pos 0…1, text }] und die Achsentitel `titelY` (über der
+ * senkrechten Achse: was gezählt wird) und `titelX` (unter der waagerechten). Für Bildschirmleser zählt die Tabelle.
  */
-function saeulen({ werte, linien = [], marken = [], achse = [] }) {
+function saeulen({ werte, linien = [], marken = [], achse = [], titelX = '', titelY = '' }) {
   const { oben, ticks } = skala(Math.max(0, ...werte.map((w) => w.wert), ...linien.map((l) => l.wert)) || 1);
   // liegen zwei Linien dicht beieinander, steht der Name der unteren links statt rechts
   const sortiert = [...linien].sort((a, b) => b.wert - a.wert).map((l, i, alle) => ({ ...l, links: i > 0 && (alle[i - 1].wert - l.wert) / oben < 0.16 }));
   return html`<div class="diagramm-bild" aria-hidden="true">
+    ${titelY ? html`<div class="diagramm-titel-y">${titelY}</div>` : ''}
     ${marken.length ? html`<div class="diagramm-marken">${marken.map((m) => html`<div class="diagramm-marke-text"><span style="${
       m.pos > 0.5 ? `right:${prozent(1 - m.pos)}` : `left:${prozent(m.pos)}`}">${m.text}</span></div>`)}</div>` : ''}
     <div class="diagramm-ticks">${ticks.map((t) => html`<span style="bottom:${prozent(t / oben)}">${fmt(t)}</span>`)}</div>
@@ -38,6 +40,7 @@ function saeulen({ werte, linien = [], marken = [], achse = [] }) {
       <span class="diagramm-tip" hidden></span>
     </div>
     <div class="diagramm-achse">${achse.map((a) => html`<span style="left:${prozent(a.pos)}">${a.text}</span>`)}</div>
+    ${titelX ? html`<div class="diagramm-titel-x">${titelX}</div>` : ''}
   </div>`;
 }
 
@@ -74,6 +77,8 @@ function nachwuchsKarte(n, bedarf) {
       werte: n.jahre.map((j) => ({ wert: j.anzahl, blass: j.laufend, tip: `${j.jahr}${j.laufend ? ' bis heute' : ''}: ${mehrzahl(j.anzahl, 'Rezeption', 'Rezeptionen')}` })),
       linien: [{ wert: n.schnitt, text: `Ø ${fmt(n.schnitt)}` }, ...(bedarf.schnitt != null ? [{ wert: bedarf.schnitt, text: `Bedarf ${fmt(bedarf.schnitt)}` }] : [])],
       achse: n.jahre.map((j, i) => ({ pos: (i + 0.5) / n.jahre.length, text: i === 0 || (letzte - i) % 5 === 0 ? String(j.jahr) : '' })).filter((a) => a.text),
+      titelY: 'Rezeptionen',
+      titelX: 'Jahr der Rezeption',
     }),
     fuss: html`Gezählt nach dem Jahr der Rezeption (ersatzweise „aktiv“) – nur wer heute im Verzeichnis steht, Ausgetretene fehlen.${
       bedarf.schnitt != null ? ' „Bedarf“: siehe Keilbedarf.' : ''}${n.ohneJahr ? ` ${n.ohneJahr} ohne Jahr.` : ''}`,
@@ -100,6 +105,8 @@ function alterKarte(a) {
       werte: dekaden.map((d) => ({ wert: d.anzahl, tip: `${d.von}–${d.bis} Jahre: ${d.anzahl}` })),
       marken: [...(ah != null ? [{ pos: pos(a.ahSchnitt), text: `Ø AH ${ah}` }] : []), { pos: pos(a.lebenserwartung), text: `Lebenserwartung ${fmt(a.lebenserwartung)}` }],
       achse: [...dekaden.map((d, i) => ({ pos: i / dekaden.length, text: String(d.von) })), { pos: 1, text: String(dekaden.at(-1).bis + 1) }],
+      titelY: 'Mitglieder',
+      titelX: 'Alter in Jahren',
     }),
     fuss: html`Männer in Deutschland werden im Schnitt ${fmt(a.lebenserwartung)} Jahre alt${ah != null
       ? `, wer heute ${ah} ist, im Schnitt etwa ${fmt(a.ahErreicht, 0)}` : ''} (Sterbetafel ${a.tafel} des Statistischen Bundesamts).${
@@ -127,6 +134,8 @@ function bedarfKarte(k, n, bilanz) {
       werte: k.jahre.map((j) => ({ wert: j.erwartet, tip: `${j.jahr}: ${fmt(j.erwartet)} nötig` })),
       linien: n.schnitt != null ? [{ wert: n.schnitt, text: `Ø gekeilt ${fmt(n.schnitt)}` }] : [],
       achse: k.jahre.map((j, i) => ({ pos: (i + 0.5) / k.jahre.length, text: i % 3 === 0 ? String(j.jahr) : '' })).filter((a) => a.text),
+      titelY: 'Rezeptionen nötig',
+      titelX: 'Jahr',
     }),
     fuss: html`${bilanz ? html`<strong>${bilanzSatz(bilanz)}</strong> ` : ''}Die Säulen zeigen, wie viele Mitglieder nach der Sterbetafel ${k.tafel}
       für Männer (Statistisches Bundesamt) im Jahr voraussichtlich versterben – so viele Rezeptionen braucht es, damit der Bund
