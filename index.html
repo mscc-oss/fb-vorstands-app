@@ -25,9 +25,15 @@
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
+  <!-- Startbild (V23): einmal je Sitzung wie ein Film-Intro; ohne JavaScript unsichtbar (js/boot.js schaltet es ein) -->
+  <div id="intro" class="intro" aria-hidden="true">
+    <div class="intro-licht"></div>
+    <div class="intro-wappen"><img src="assets/wappen.webp" alt="" width="480" height="453" fetchpriority="high"></div>
+    <div class="intro-streif"></div>
+  </div>
   <div id="app">
-    <div class="center-load" style="min-height:100vh;align-items:center">
-      <img src="assets/wappen-klein.webp" alt="" width="120" fetchpriority="high" style="opacity:.9">
+    <div class="center-load start-platz">
+      <img class="start-wappen" src="assets/wappen.webp" alt="" width="480" height="453">
     </div>
   </div>
   <!-- Startmodule vorab laden (tools/update_sw.py) -->
