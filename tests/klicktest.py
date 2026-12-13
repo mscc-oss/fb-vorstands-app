@@ -920,7 +920,8 @@ def intro_pruefen(browser, basis, bilder):
     name = page.evaluate("() => getComputedStyle(document.querySelector('.intro-wappen')).animationName")
     page.wait_for_function(weg, timeout=8000)
     dauer = time.monotonic() - t0
-    pruefe('Startbild bei „Bewegung reduzieren“: nur einblenden, geht ohne Mindestzeit', name == 'intro-ein' and dauer < 3.5, f'{name} {dauer:.2f} s')
+    # nur ein- und ausblenden – nie der Auftritt aus der Tiefe oder der Flug hinein (die App ist oft so schnell, dass es schon ausblendet)
+    pruefe('Startbild bei „Bewegung reduzieren“: nur ein- und ausblenden, geht ohne Mindestzeit', name in ('intro-ein', 'intro-aus') and dauer < 3.5, f'{name} {dauer:.2f} s')
     ctx.close()
 
 
