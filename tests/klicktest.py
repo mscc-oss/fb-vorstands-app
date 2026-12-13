@@ -652,6 +652,82 @@ def mitglieder_pruefen(browser, basis, bilder):
     ctx.close()
 
 
+def grafiken_pruefen(browser, basis, bilder):
+    """Cockpit „Bund in Zahlen“ (V20): drei Grafiken, Zahlen wie in der Fachlogik, Antippen zeigt den Wert, Tabelle,
+    ohne Verstorbene, kein Überstand – Handy, 375 px „Sehr groß“, dunkel, Computer"""
+    ctx, page, meldungen = neue_seite(browser, basis, 'handy')
+    page.wait_for_selector('[data-bund] .diagramm-bild', timeout=15000)
+    karten = page.locator('[data-bund] figure.diagramm')
+    pruefe('Grafiken: drei Karten unter den bisherigen Inhalten', karten.count() == 3
+           and page.evaluate("() => [...document.querySelectorAll('[data-bund] [data-grafik]')].map((f) => f.dataset.grafik).join()") == 'nachwuchs,alter,keilbedarf'
+           and page.evaluate("() => !!document.querySelector('[data-haus] .belegung-mini') && !!document.querySelector('[data-kpis] .kpi')"))
+    soll = page.evaluate("""async () => {
+      const { erzeugeDemo } = await import('./js/backend/demo.js');
+      const { ohneVerstorbene } = await import('./js/vorstand/logik.js');
+      const { bundInZahlen } = await import('./js/vorstand/bund.js');
+      const { config } = await import('./js/config.js');
+      const p = ohneVerstorbene(await erzeugeDemo({}).backend.mitglieder()).personen;
+      const z = bundInZahlen(p, { statusGruppen: config.statusGruppen });
+      const f = (x) => x.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+      return { n: f(z.nachwuchs.schnitt), alter: String(Math.round(z.alter.schnitt)), bedarf: f(z.bedarf.schnitt), bestand: p.length, jahre: z.nachwuchs.jahre.length };
+    }""")
+    kennzahl = lambda g: page.locator(f'[data-grafik={g}] .diagramm-kennzahl').inner_text()
+    pruefe('Grafiken: Kennzahlen wie in der Fachlogik (Nachwuchs, Alter, Keilbedarf)', kennzahl('nachwuchs').startswith(f"Ø {soll['n']} ")
+           and kennzahl('alter').startswith(f"Ø {soll['alter']} ") and kennzahl('keilbedarf').startswith(f"Ø {soll['bedarf']} "), f'{soll} / {kennzahl("nachwuchs")}')
+    pruefe('Grafiken: Keilbedarf ohne Verstorbene (so viele wie auf der Mitglieder-Seite)', f"um die {soll['bestand']} im Verzeichnis" in page.locator('[data-grafik=keilbedarf] .diagramm-unter').inner_text())
+    saeulen = lambda g: page.locator(f'[data-grafik={g}] .saeule-feld')
+    pruefe('Grafiken: 15 Jahre Nachwuchs, das laufende blass; zehn Jahre Keilbedarf', saeulen('nachwuchs').count() == soll['jahre'] == 15
+           and page.locator('[data-grafik=nachwuchs] .saeule.blass').count() == 1 and saeulen('keilbedarf').count() == 10)
+    text = page.locator('[data-bund]').inner_text()
+    pruefe('Grafiken: Bezugslinien und Marken mit Namen und Zahl', all(t in text for t in ['Bedarf ', 'Ø gekeilt ', 'Ø AH ', 'Lebenserwartung 78,8', 'Bleibt es dabei, sind es']), text[:200])
+    feld = saeulen('nachwuchs').nth(13)
+    feld.scroll_into_view_if_needed()
+    feld.tap()
+    page.wait_for_timeout(150)
+    tip = page.locator('[data-grafik=nachwuchs] .diagramm-tip')
+    pruefe('Grafiken: Antippen zeigt den Wert der Säule', tip.is_visible() and re.match(r'^\d{4}: \d+ Rezeption(en)?$', tip.inner_text()) is not None, tip.inner_text())
+    lage = page.evaluate("""() => { const t = document.querySelector('[data-grafik=nachwuchs] .diagramm-tip').getBoundingClientRect();
+      const p = document.querySelector('[data-grafik=nachwuchs] .diagramm-plot').getBoundingClientRect(); return t.left >= p.left - 1 && t.right <= p.right + 1; }""")
+    pruefe('Grafiken: der Wert bleibt in der Grafik', lage)
+    if bilder:
+        page.locator('[data-bund]').screenshot(path=str(bilder / 'handy-cockpit-grafiken.png'))
+    feld.tap()
+    page.wait_for_timeout(150)
+    pruefe('Grafiken: noch einmal antippen blendet den Wert aus', not tip.is_visible())
+    page.locator('[data-grafik=alter] .diagramm-zahlen summary').click()
+    zeilen = page.locator('[data-grafik=alter] .diagramm-zahlen tbody tr')
+    pruefe('Grafiken: „Zahlen“ zeigt die Tabelle (Jahrzehnte, Schnitte, Lebenserwartung)', zeilen.count() >= 6 and 'Lebenserwartung Männer' in zeilen.last.inner_text())
+    pruefe('Grafiken: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
+    # 375 px „Sehr groß“ und dunkel: nichts steht über, die Säulen haben ihre eigene dunkle Farbe
+    for schrift, darstellung, name in [('sehr-gross', 'hell', 'klein-sehr-gross'), ('normal', 'dunkel', 'klein-dunkel')]:
+        ctx = browser.new_context(locale='de-DE', timezone_id='Europe/Berlin', **GERAETE['klein'])
+        ctx.add_init_script(f"localStorage.setItem('fbv.schrift', JSON.stringify('{schrift}')); localStorage.setItem('fbv.mode', JSON.stringify('demo'));"
+                            f"localStorage.setItem('fbv.darstellung', JSON.stringify('{darstellung}'));")
+        page = ctx.new_page()
+        page.goto(basis + '?nosw#/')
+        page.wait_for_selector('[data-bund] .diagramm-bild', timeout=15000)
+        u = page.evaluate("""() => { const vw = document.documentElement.clientWidth;
+          const bad = [...document.querySelectorAll('[data-bund] *')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && (b.right > vw + 1 || b.left < -1); });
+          return { breite: document.documentElement.scrollWidth, fenster: vw, beispiele: bad.slice(0, 3).map((e) => e.className) }; }""")
+        pruefe(f'Grafiken bei 375 px ({name}): kein seitlicher Überstand', u['breite'] <= u['fenster'] + 1 and not u['beispiele'], str(u))
+        if darstellung == 'dunkel':
+            farbe = page.evaluate("() => getComputedStyle(document.querySelector('[data-bund] .saeule')).backgroundColor")
+            pruefe('Grafiken dunkel: eigene Säulenfarbe', farbe == 'rgb(122, 168, 36)', farbe)
+        if bilder:
+            page.locator('[data-bund]').screenshot(path=str(bilder / f'{name}-cockpit-grafiken.png'))
+        ctx.close()
+    # Computer: drei Karten nebeneinander
+    ctx, page, meldungen = neue_seite(browser, basis, 'computer')
+    page.wait_for_selector('[data-bund] .diagramm-bild', timeout=15000)
+    oben = page.evaluate("() => [...document.querySelectorAll('[data-bund] figure.diagramm')].map((f) => Math.round(f.getBoundingClientRect().top))")
+    pruefe('Grafiken am Computer: drei Karten nebeneinander', len(oben) == 3 and len(set(oben)) == 1, str(oben))
+    page.locator('[data-grafik=keilbedarf] .saeule-feld').nth(2).hover()
+    page.wait_for_timeout(150)
+    pruefe('Grafiken am Computer: Zeigen mit der Maus nennt den Wert', re.match(r'^20\d\d: [\d,]+ nötig$', page.locator('[data-grafik=keilbedarf] .diagramm-tip').inner_text()) is not None)
+    ctx.close()
+
+
 def fenster_ueberstand(page):
     return page.evaluate("""() => {
       const vw = document.documentElement.clientWidth;
@@ -1002,6 +1078,7 @@ def main():
         seiten_pruefen(browser, basis, 'tablet', 'sehr-gross', bilder)
         ablaeufe(browser, basis, bilder)
         mitglieder_pruefen(browser, basis, bilder)
+        grafiken_pruefen(browser, basis, bilder)
         fenster_pruefen(browser, basis, bilder)
         anmeldeseite(browser, basis, bilder)
         konfig_anmeldung(browser, basis, bilder)

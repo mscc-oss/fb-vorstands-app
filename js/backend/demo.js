@@ -224,7 +224,10 @@ export function demoDaten(jetzt = new Date()) {
     const [plz, ort] = aktiv ? ORTE[0] : ORTE[Math.floor(rnd() * ORTE.length)];
     const f = fest[i] || {};
     const geburt = f.geburt || `${String(1 + Math.floor(rnd() * 28)).padStart(2, '0')}.${String(1 + Math.floor(rnd() * 12)).padStart(2, '0')}.${jahr - alter}`;
-    const rez = f.rezeption || String(jahr - Math.max(0, alter - 20 - Math.floor(rnd() * 3)));
+    const rezZufall = f.rezeption || String(jahr - Math.max(0, alter - 20 - Math.floor(rnd() * 3)));
+    // Aktivitas mit 18 bis 20 rezipiert, also über die letzten Jahre verteilt – für die Grafik „Nachwuchs“ im Cockpit;
+    // die Zufallszahl oben wird trotzdem gezogen, damit die übrigen Demo-Daten gleich bleiben
+    const rez = aktiv && !f.rezeption ? String(jahr - Math.max(0, alter - 18 - (i % 3))) : rezZufall;
     const email = `${vor}.${nach}`.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
     // ohne zusätzliche Zufallszahlen, damit die übrigen Demo-Daten gleich bleiben
     const titel = !aktiv && rnd() < 0.25 ? 'Dr.' : '';
