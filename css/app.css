@@ -57,6 +57,7 @@
   --gold-soft: #faf3dc;
   --red: #a3341b;
   --red-soft: #f8e8e4;
+  --diagramm: #46700f; /* Säulen der Grafiken (V20): 3:1 gegen die Fläche */
   --radius: 6px;
   --radius-lg: 10px;
   --shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 2px 10px rgba(0, 0, 0, .04);
@@ -963,6 +964,7 @@ html[data-theme="dunkel"] {
   --gold-ink: #e6c660;
   --gold-soft: #332a0f;
   --red-soft: #3a1b14;
+  --diagramm: #7aa824;
   --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 2px 10px rgba(0, 0, 0, .3);
   --shadow-lg: 0 12px 40px rgba(0, 0, 0, .6);
 }
@@ -1163,7 +1165,7 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
   body { background: #fff; }
   .main { padding: 0; max-width: none; }
   .protokoll { border: 0; box-shadow: none; padding: 0; max-width: none; }
-  html[data-theme="dunkel"] { color-scheme: light; --bg: #fff; --surface: #fff; --surface-2: #f8f8f8; --ink: #111; --ink-2: #474747; --ink-3: #767676; --line: #e2e2e2; --line-2: #cfcfcf; --green-soft: #eef5e1; }
+  html[data-theme="dunkel"] { color-scheme: light; --bg: #fff; --surface: #fff; --surface-2: #f8f8f8; --ink: #111; --ink-2: #474747; --ink-3: #767676; --line: #e2e2e2; --line-2: #cfcfcf; --green-soft: #eef5e1; --diagramm: #46700f; }
 }
 
 /* ---- Wenige Klicks (V15): Schnelleingabe, Aufgaben-Fenster, Protokoll-Fenster */
@@ -1273,3 +1275,45 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
 .chip-dekade .icon { margin-left: .25rem; transition: transform .15s; }
 .chip-dekade[aria-expanded="true"] .icon { transform: rotate(180deg); }
 .chip-dekade[aria-expanded="true"]:not([aria-pressed="true"]) { border-color: var(--ink-3); }
+
+/* Cockpit: Bund in Zahlen – drei Grafiken aus HTML und CSS (V20) */
+.bund-grafiken { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: .75rem; }
+.bund-grafiken > .card + .card { margin-top: 0; }
+.diagramm-platz { min-height: 17rem; }
+.diagramm { margin: 0; display: flex; flex-direction: column; gap: .625rem; min-width: 0; }
+.diagramm-kopf h3 { margin: 0; font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); }
+.diagramm-kennzahl { margin: .125rem 0 0; font-size: 1.5rem; font-weight: 400; line-height: 1.2; overflow-wrap: anywhere; }
+.diagramm-kennzahl span { font-size: .875rem; color: var(--ink-2); }
+.diagramm-unter { margin: .125rem 0 0; font-size: .8125rem; color: var(--ink-2); overflow-wrap: anywhere; }
+.diagramm-bild { display: grid; grid-template-columns: 2rem minmax(0, 1fr); margin-top: .25rem; }
+.diagramm-marken { grid-column: 2; display: grid; gap: .125rem; margin-bottom: .25rem; }
+.diagramm-marke-text { position: relative; height: 1.0625rem; }
+.diagramm-marke-text span { position: absolute; top: 0; white-space: nowrap; font-size: .6875rem; color: var(--ink-2); padding: 0 .25rem; }
+.diagramm-ticks { grid-column: 1; position: relative; height: 7.5rem; }
+.diagramm-ticks span { position: absolute; right: .375rem; transform: translateY(50%); font-size: .6875rem; line-height: 1; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.diagramm-plot { grid-column: 2; position: relative; height: 7.5rem; }
+.diagramm-raster { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
+.diagramm-raster:first-child { border-top-color: var(--line-2); }
+.diagramm-saeulen { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+.saeule-feld { position: relative; display: flex; align-items: flex-end; justify-content: center; height: 100%; cursor: pointer; border-radius: 4px 4px 0 0; }
+.saeule-feld.aktiv { background: var(--surface-2); }
+.saeule { display: block; width: min(1.5rem, 70%); background: var(--diagramm); border-radius: 4px 4px 0 0; }
+.saeule.blass { opacity: .45; }
+.saeule-feld.aktiv .saeule { opacity: 1; filter: brightness(1.12); }
+.diagramm-bezug { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--ink-2); pointer-events: none; }
+.diagramm-bezug span { position: absolute; right: 0; bottom: .1875rem; font-size: .6875rem; line-height: 1.2; color: var(--ink-2); background: var(--surface); padding: 0 .25rem; border-radius: 3px; white-space: nowrap; }
+.diagramm-bezug.links span { right: auto; left: 0; }
+.diagramm-marke { position: absolute; top: -.25rem; bottom: 0; border-left: 1.5px dashed var(--ink-2); pointer-events: none; }
+.diagramm-tip { position: absolute; top: .125rem; transform: translateX(-50%); z-index: 2; background: var(--ink); color: var(--surface); font-size: .75rem; font-weight: 600; line-height: 1.3; padding: .25rem .5rem; border-radius: 4px; white-space: nowrap; pointer-events: none; box-shadow: var(--shadow); }
+.diagramm-tip[hidden] { display: none; }
+.diagramm-achse { grid-column: 2; position: relative; height: 1.125rem; margin-top: .25rem; }
+.diagramm-achse span { position: absolute; top: 0; transform: translateX(-50%); font-size: .6875rem; line-height: 1; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.diagramm-fuss { font-size: .75rem; line-height: 1.45; color: var(--ink-3); overflow-wrap: anywhere; }
+.diagramm-fuss strong { color: var(--ink); font-weight: 600; }
+.diagramm-zahlen { font-size: .8125rem; margin-top: auto; }
+.diagramm-zahlen summary { cursor: pointer; color: var(--ink-2); width: max-content; max-width: 100%; }
+.diagramm-zahlen table { width: 100%; border-collapse: collapse; margin-top: .375rem; font-variant-numeric: tabular-nums; }
+.diagramm-zahlen th, .diagramm-zahlen td { padding: .1875rem .25rem; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; }
+.diagramm-zahlen :is(th, td):first-child { text-align: left; }
+.diagramm-zahlen thead th { color: var(--ink-3); font-size: .75rem; }
+.diagramm-leer { margin: 0; font-size: .875rem; color: var(--ink-3); }

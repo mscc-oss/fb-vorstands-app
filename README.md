@@ -13,7 +13,7 @@ Die App für den Vorstand: **Aufgaben, Vorstandssitzungen mit Tagesordnung, geme
 
 | Bereich | Umsetzung |
 |---|---|
-| **Cockpit** | Startseite: meine Aufgaben, nächste Sitzung, Fristen der nächsten 30 Tage (überfällige rot), belegte und freie Zimmer, anstehende Auszüge ohne Nachmieter, Kassenstände AHV/HBV, nächste Termine |
+| **Cockpit** | Startseite: meine Aufgaben, nächste Sitzung, Fristen der nächsten 30 Tage (überfällige rot), belegte und freie Zimmer, anstehende Auszüge ohne Nachmieter, Kassenstände AHV/HBV, nächste Termine; darunter **Bund in Zahlen**: Nachwuchs je Jahr, Altersstruktur mit der Lebenserwartung und der Keilbedarf nach der Sterbetafel des Statistischen Bundesamts als Grafiken |
 | **Aufgaben** | Wer macht was bis wann: Titel, Beschreibung, verantwortlich, Bereich (Aktivitas, AHV, HBV, Haus, Allgemein), Fälligkeit, Priorität. Mehrere Aufgaben in einem Fenster anlegen. Filter „meine“, „offen“, „erledigt“ und nach Bereich; gruppiert nach überfällig, nächste 7 Tage, später und ohne Datum. Abhaken mit einem Tipp |
 | **Sitzungen** | Neue Sitzung samt Tagesordnung in einem Fenster – Datum, Uhrzeit und Ort vorgeschlagen, Standardpunkte und offene Punkte der letzten Sitzung mit einem Klick; trägt sich gleich in den Vorstandskalender ein, mit der Tagesordnung und Links zur Sitzung und zum Protokoll-Dokument im Termin. Einladung per E-Mail an die Gruppe, Punkte einreichen ohne Dialog (auch im Cockpit), Reihenfolge und Dauer; Stand von „geplant“ bis „protokolliert“ |
 | **Protokoll** | Notizen schreiben alle gemeinsam in **ein fortlaufendes Google-Dokument** – wie die Besprechungsnotizen im Google Kalender: Für jede Sitzung hängt die App unten einen Abschnitt an (Überschrift, Tagesordnung, Anwesend, Notizen, Ergebnisse). In der App in einem Fenster: Anwesenheit, je TOP Ergebnis, Beschlüsse mit Abstimmung und Aufgaben, spontane Punkte – ein Speichern, und die App trägt alles in den Abschnitt ein; Ungespeichertes bleibt als Entwurf auf dem Gerät. Dazu die Druckansicht zum Drucken oder als PDF, als Text kopieren |
@@ -66,7 +66,7 @@ Dieselben Tests laufen bei jedem Pull Request automatisch (GitHub Actions); ver�
 
 - [docs/EINRICHTUNG.md](docs/EINRICHTUNG.md) – Einrichtung, Amtswechsel, Fehlerbehebung (für Admins)
 - [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) – Aufbau, Datenmodell, Wächter, Schnittstellen, Tests, offene Punkte
-- [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) – Entwicklungsentscheidungen V1–V19 mit Begründung
+- [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) – Entwicklungsentscheidungen V1–V20 mit Begründung
 - [docs/LOESUNGSVORSCHLAG.md](docs/LOESUNGSVORSCHLAG.md) – Lösungsvorschlag für den Vorstand mit offenen Fragen
 - [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) – verbindliche Kurzregeln für KI-Assistenten
 - [apps-script/Finanzuebersicht.gs](apps-script/Finanzuebersicht.gs) – für die Kassenwarte: schreibt täglich die Summen in die Finanzübersicht
@@ -74,7 +74,7 @@ Dieselben Tests laufen bei jedem Pull Request automatisch (GitHub Actions); ver�
 
 ## Technik in Kürze
 
-Progressive Web App ohne Build-Schritt und ohne eigenen Server · Google Sheets, Calendar, Drive (nur lesen) und People API · OAuth 2.0 · Schreibschutz im Code · ein Backend für Google und Demo, die Demo läuft gegen einen Nachbau der Google-APIs mit demselben Wächter · startet aus dem Speicher und ist offline lesbar (Service Worker, V18) · Schriften lokal (DSGVO) · automatische Tests: 633 Prüfungen mit Node, 339 im Klicktest. Entstanden aus der Mitglieder-App der Frankonia-Brunonia.
+Progressive Web App ohne Build-Schritt und ohne eigenen Server · Google Sheets, Calendar, Drive (nur lesen) und People API · OAuth 2.0 · Schreibschutz im Code · ein Backend für Google und Demo, die Demo läuft gegen einen Nachbau der Google-APIs mit demselben Wächter · startet aus dem Speicher und ist offline lesbar (Service Worker, V18) · Schriften lokal (DSGVO) · automatische Tests: 664 Prüfungen mit Node, 354 im Klicktest. Entstanden aus der Mitglieder-App der Frankonia-Brunonia.
 
 ## Lizenzen
 

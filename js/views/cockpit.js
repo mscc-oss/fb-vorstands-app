@@ -1,4 +1,5 @@
-// Cockpit: der Überblick für den Vorstand – eigene Aufgaben, nächste Sitzung, Fristen, Haus, Kassen, Termine
+// Cockpit: der Überblick für den Vorstand – eigene Aufgaben, nächste Sitzung, Fristen, Haus, Kassen, Termine und darunter
+// „Bund in Zahlen“: Nachwuchs, Altersstruktur und Keilbedarf als Grafiken (V20, erst geladen, wenn das Verzeichnis da ist)
 import { html, setHtml, icon, sectionTitle, skeletonList, errorBox, emptyState, on, showError } from '../ui.js';
 import {
   datenLaden, personenLaden, aufgabeZeile, aufgabenBedienen, aufgabenFenster, nameVon, datumBlock, faelligMeta, fehltBlattHinweis,
@@ -40,7 +41,8 @@ export default async function cockpit(ctx) {
     <div class="grid-2">
       <section data-haus></section>
       <section data-termine></section>
-    </div>`);
+    </div>
+    <section class="bund" data-bund></section>`);
 
   let daten = null;
   let personen = [];
@@ -137,6 +139,7 @@ export default async function cockpit(ctx) {
     .catch((e) => {
       if (ctx.alive()) setHtml(el.querySelector('[data-termine]'), html`${sectionTitle('Termine')}${errorBox(e, { retry: false })}`);
     });
+  bundLaden(ctx);
   try {
     await datenLaden(app, (d) => { daten = d; zeichnen(); });
   } catch (e) {
@@ -144,4 +147,26 @@ export default async function cockpit(ctx) {
   }
   on(el, 'click', '[data-action=retry]', () => app.refresh());
   on(el, 'click', '[data-action=relogin]', () => app.relogin());
+}
+
+/** „Bund in Zahlen“: drei Grafiken aus dem Adressverzeichnis – gleicher Zwischenspeicher wie die Mitglieder-Seite */
+function bundLaden(ctx) {
+  const { el, app } = ctx;
+  const box = el.querySelector('[data-bund]');
+  if (!box || !app.cfg.adressverzeichnis) return;
+  const titel = sectionTitle('Bund in Zahlen', { href: '#/mitglieder', label: 'Mitglieder' });
+  let gezeichnet = false;
+  let bedient = false;
+  import('./bundgrafiken.js').then((g) => {
+    if (!gezeichnet && ctx.alive()) setHtml(box, html`${titel}${g.grafikenPlatzhalter()}`);
+    return app.load('mitglieder', () => app.backend.mitglieder(), (liste) => {
+      if (!ctx.alive()) return;
+      setHtml(box, html`${titel}${g.bundGrafiken(liste, { statusGruppen: app.cfg.statusGruppen || {} })}`);
+      gezeichnet = true;
+      if (!bedient) g.grafikenBedienen(box);
+      bedient = true;
+    }, { maxAge: 30 * 60_000 });
+  }).catch((e) => {
+    if (!gezeichnet && ctx.alive()) setHtml(box, html`${titel}${errorBox(e, { retry: false })}`);
+  });
 }

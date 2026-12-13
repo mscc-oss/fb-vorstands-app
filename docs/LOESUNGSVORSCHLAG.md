@@ -10,7 +10,7 @@ Eine App, mit der der Vorstand seine Aufgaben managt und den Überblick über de
 
 | Bereich | Was die App leistet |
 |---|---|
-| **Cockpit** | Startseite: meine offenen Aufgaben, nächste Vorstandssitzung mit Tagesordnung, Fristen der nächsten 30 Tage, Kassenstände AHV/HBV, belegte und freie Zimmer, nächste Termine |
+| **Cockpit** | Startseite: meine offenen Aufgaben, nächste Vorstandssitzung mit Tagesordnung, Fristen der nächsten 30 Tage, Kassenstände AHV/HBV, belegte und freie Zimmer, nächste Termine; dazu „Bund in Zahlen“ als Grafiken: Nachwuchs je Jahr, Altersstruktur mit der Lebenserwartung, Keilbedarf nach der Sterbetafel des Statistischen Bundesamts |
 | **Mitglieder** | Zahlen nach Status (Aktivitas, Altherrenschaft …), runde Geburtstage und Bundesjubiläen, Suche im Adressverzeichnis mit vorgefertigten Filtern (Gruppe, Geburtstag bald, Jubiläum, am Ort, ohne E-Mail oder Anschrift, Dekaden für Alter, aktiv und AH seit); je Person alle Angaben – Kontakt, Anschrift, Geburtstag, Rezeption, aktiv, AH seit, Kneipname, Beruf und weitere Spalten, ohne Bank- und Beitragsdaten; Verstorbene (Spalte „verstorben“ mit „x“) ausgeblendet – nur lesend |
 | **Finanzen AHV/HBV** | Kontostand, Einnahmen und Ausgaben nach Kategorie und Jahr, Zahl und Summe der offenen Beiträge – aus einer Finanzübersicht, die ein kleines Skript täglich aus den Kassenbüchern erzeugt; nur lesend |
 | **Aufgaben** | Wer macht was bis wann; Liste nach Fälligkeit, Filter nach Bereich, „meine“ und „erledigt“; mehrere Aufgaben in einem Fenster, direkt aus dem Protokoll anlegen |
@@ -37,7 +37,7 @@ Annahme zu den Kürzeln: **AHV** = Altherrenverband, **HBV** = Hausbauverein (bi
 
 **V7 · Online schreiben, offline lesen.** Gelesenes wird zwischengespeichert, Änderungen gehen nur online hinaus. So gibt es keine Konflikte durch spät nachgereichte Offline-Änderungen.
 
-Bei der Umsetzung kamen hinzu: **V8** ein Backend für Google und Demo, **V9** Zugang über die private Konfiguration, **V10** die Einrichtung legt höchstens eine Tabelle an, **V11** Sitzungen und Fristen in Tabelle und Kalender zugleich, **V12** Zimmerliste statt einzelner Mietverhältnisse, **V13** Updates ohne Ausfall (Zwischenspeicher, fehlende Blätter), **V14** eine fehlerhafte Konfiguration sperrt niemanden aus, **V15** wenige Klicks (Zusammengehöriges in einem Fenster), **V16** ein fortlaufendes Protokoll-Dokument für die gemeinsamen Notizen, **V17** automatische Tests vor jeder Veröffentlichung, **V18** schneller Start aus dem Speicher und weniger Wege übers Netz beim Speichern, **V19** alle Angaben je Mitglied ohne Bank- und Beitragsdaten – siehe [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md).
+Bei der Umsetzung kamen hinzu: **V8** ein Backend für Google und Demo, **V9** Zugang über die private Konfiguration, **V10** die Einrichtung legt höchstens eine Tabelle an, **V11** Sitzungen und Fristen in Tabelle und Kalender zugleich, **V12** Zimmerliste statt einzelner Mietverhältnisse, **V13** Updates ohne Ausfall (Zwischenspeicher, fehlende Blätter), **V14** eine fehlerhafte Konfiguration sperrt niemanden aus, **V15** wenige Klicks (Zusammengehöriges in einem Fenster), **V16** ein fortlaufendes Protokoll-Dokument für die gemeinsamen Notizen, **V17** automatische Tests vor jeder Veröffentlichung, **V18** schneller Start aus dem Speicher und weniger Wege übers Netz beim Speichern, **V19** alle Angaben je Mitglied ohne Bank- und Beitragsdaten, **V20** Bund in Zahlen im Cockpit (Nachwuchs, Altersstruktur, Keilbedarf nach der Sterbetafel) – siehe [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md).
 
 ## 3. Aufbau
 
@@ -135,7 +135,7 @@ Erlaubt ist nur, was hier steht – alles andere wird vor dem Absenden blockiert
 4. **Google Drive:** nichts – weder anlegen noch ändern, kopieren oder freigeben.
 5. **Konfiguration:** Ist eine Nur-lesen-Ressource (Adressverzeichnis, Kassenbücher, Finanzübersicht, Verbindungskalender) als Ziel eingetragen, startet die App nicht.
 
-Getestet ohne Browser mit Node (`tests/*.test.mjs`, 633 Prüfungen, darunter jede Wächter-Regel erlaubt und gesperrt) und im Browser mit einem Klicktest über alle Seiten und Abläufe auf Handy, Tablet und Computer (339 Prüfungen, keine einzige blockierte Anfrage, dazu der Service Worker wie veröffentlicht). Beides läuft bei jedem Pull Request automatisch; veröffentlicht wird nur, wenn alles grün ist (V17).
+Getestet ohne Browser mit Node (`tests/*.test.mjs`, 664 Prüfungen, darunter jede Wächter-Regel erlaubt und gesperrt) und im Browser mit einem Klicktest über alle Seiten und Abläufe auf Handy, Tablet und Computer (354 Prüfungen, keine einzige blockierte Anfrage, dazu der Service Worker wie veröffentlicht). Beides läuft bei jedem Pull Request automatisch; veröffentlicht wird nur, wenn alles grün ist (V17).
 
 ## 6. Datenschutz
 
@@ -145,7 +145,7 @@ Der Vorstand verarbeitet diese Daten ohnehin; neu ist nur der Ort. Zu ergänzen 
 
 | Schritt | Inhalt | Stand |
 |---|---|---|
-| **0 Grundlage** | Ausmisten, neues `AGENTS.md`, Entscheidungen V1–V19, Zugangsprüfung, Demo-Daten; Schema, Wächter und Tabellen-Schicht | umgesetzt |
+| **0 Grundlage** | Ausmisten, neues `AGENTS.md`, Entscheidungen V1–V20, Zugangsprüfung, Demo-Daten; Schema, Wächter und Tabellen-Schicht | umgesetzt |
 | **1 Aufgaben + Sitzungen** | Aufgaben, Tagesordnung, Ergebnisse und Beschlüsse je TOP, gemeinsame Notizen im fortlaufenden Protokoll-Dokument (V16), Protokoll als Druckansicht | umgesetzt |
 | **2 Termine & Fristen** | Vorstandskalender, wiederkehrende Fristen, Erinnerung im Cockpit | umgesetzt |
 | **3 Mitglieder + Finanzen** | Kennzahlen und alle Angaben je Person aus dem Adressverzeichnis (V19); `Finanzuebersicht.gs` in den Kassenbüchern, Übersicht in der App | umgesetzt |
