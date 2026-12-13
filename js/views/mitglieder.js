@@ -1,9 +1,10 @@
 // Mitglieder: Zahlen nach Status, runde Geburtstage, Bundesjubiläen, Verzeichnis mit vorgefertigten Filtern und Suche –
 // alles aus dem Adressverzeichnis, nur lesen. Ein Tipp auf eine Person zeigt alle ihre Angaben (V19); Bank- und
 // Beitragsdaten liest die App gar nicht erst (V6). Die Filter stehen in der Adresse (#/mitglieder?gruppe=…&auswahl=…).
+// Verstorbene (Spalte „verstorben“ mit „x“ oder Status wie „verstorben“) erscheinen nirgends; die erste Kachel nennt ihre Zahl.
 import { html, setHtml, icon, hero, sectionTitle, skeletonList, errorBox, emptyState, on, openModal, avatar, copyText } from '../ui.js';
 import { fehltHinweis } from './teile.js';
-import { mitgliederZaehlen, rundeGeburtstage, jubilaeen, alsDatum, geburtstagInfo, bundesjahre, mitgliederFiltern, jahrAus, aktivJahr, ahJahr } from '../vorstand/logik.js';
+import { mitgliederZaehlen, rundeGeburtstage, jubilaeen, alsDatum, geburtstagInfo, bundesjahre, mitgliederFiltern, jahrAus, aktivJahr, ahJahr, ohneVerstorbene } from '../vorstand/logik.js';
 import { fDateNoYear, fDateShort, fDayMonth, relDay } from '../lib/dates.js';
 
 const name = (p) => html`${p.nachname || p.name}${p.vorname ? html`<span class="vorname">, ${p.titel ? `${p.titel} ` : ''}${p.vorname}</span>` : ''}`;
@@ -173,14 +174,17 @@ export default async function mitglieder(ctx) {
 
   const zeichnen = (liste) => {
     if (!ctx.alive()) return;
-    personen = liste || [];
+    const { personen: lebende, verstorbene } = ohneVerstorbene(liste || []);
+    personen = lebende;
+    const ohneTote = verstorbene ? `ohne ${verstorbene} ${verstorbene === 1 ? 'Verstorbenen' : 'Verstorbene'}` : '';
     const z = mitgliederZaehlen(personen, app.cfg.statusGruppen || {});
     const geburtstage = rundeGeburtstage(personen, { tage: 90 });
     const jahr = new Date().getFullYear();
     const jubi = jubilaeen(personen, jahr);
     setHtml(el.querySelector('[data-inhalt]'), html`
       <div class="kpis">
-        <button type="button" class="card kpi kpi-knopf" data-kpi-gruppe="" aria-label="Alle ${z.gesamt} im Verzeichnis zeigen"><span class="kpi-label">Im Verzeichnis</span><span class="kpi-wert">${z.gesamt}</span></button>
+        <button type="button" class="card kpi kpi-knopf" data-kpi-gruppe="" aria-label="Alle ${z.gesamt} im Verzeichnis zeigen${ohneTote ? ` (${ohneTote})` : ''}"><span class="kpi-label">Im Verzeichnis</span><span class="kpi-wert">${z.gesamt}</span>
+          ${ohneTote ? html`<span class="kpi-sub" data-verstorbene>${ohneTote}</span>` : ''}</button>
         ${z.gruppen.filter((g) => g.anzahl).map((g) => html`<button type="button" class="card kpi kpi-knopf" data-kpi-gruppe="${g.name}" aria-label="${g.name} zeigen"><span class="kpi-label">${g.name}</span><span class="kpi-wert">${g.anzahl}</span>
           <span class="kpi-sub">${g.status.filter((s) => s.anzahl).map((s) => `${s.anzahl} ${s.name}`).join(' · ')}</span></button>`)}
         ${z.ohne.length ? html`<button type="button" class="card kpi kpi-knopf" data-kpi-gruppe="_ohne" aria-label="Sonstige zeigen"><span class="kpi-label">Sonstige</span><span class="kpi-wert">${z.ohne.length}</span>

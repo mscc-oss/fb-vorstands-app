@@ -540,6 +540,25 @@ def mitglieder_pruefen(browser, basis, bilder):
     page.wait_for_timeout(150)
     anzahl = lambda: page.locator('[data-treffer] .person-open').count()
     alle = anzahl()
+    # Verstorbene (Spalte „verstorben“ mit „x“ oder Status „verstorben“) erscheinen nirgends; die erste Kachel nennt ihre Zahl
+    tote = page.evaluate("""async () => {
+      const { erzeugeDemo } = await import('./js/backend/demo.js');
+      const { verstorben } = await import('./js/vorstand/logik.js');
+      return (await erzeugeDemo({}).backend.mitglieder()).filter(verstorben).map((p) => ({ id: p.id, telefon: p.telefon.replace(/\\D/g, '') }));
+    }""")
+    kachel = page.locator('[data-kpi-gruppe=""] [data-verstorbene]')
+    pruefe('Verstorbene: Kachel „Im Verzeichnis“ nennt, wie viele ausgeblendet sind', len(tote) == 2 and kachel.count() == 1
+           and kachel.inner_text() == 'ohne 2 Verstorbene' and page.locator('[data-kpi-gruppe=""] .kpi-wert').inner_text() == str(alle)
+           and page.get_attribute('[data-kpi-gruppe=""]', 'aria-label') == f'Alle {alle} im Verzeichnis zeigen (ohne 2 Verstorbene)', str(tote))
+    pruefe('Verstorbene: weder in der Liste noch bei Geburtstagen und Jubiläen', page.locator('[data-person]').count() > alle
+           and all(page.locator(f'[data-person="{t["id"]}"]').count() == 0 for t in tote))
+    for t in tote:
+        page.fill('[data-suche]', t['telefon'])
+        page.wait_for_timeout(150)
+        pruefe('Verstorbene: die Suche findet sie nicht', len(t['telefon']) > 6 and anzahl() == 0
+               and page.locator('[data-treffer]', has_text='Niemand gefunden').count() == 1, t['telefon'])
+    page.fill('[data-suche]', '')
+    page.wait_for_timeout(150)
     chip = lambda art, label: page.locator(f'[data-chip={art}]', has_text=label).first
     zahl_am_chip = lambda art, label: int(chip(art, label).locator('.count').inner_text())
     ah = zahl_am_chip('gruppe', 'Altherrenschaft')
@@ -567,8 +586,8 @@ def mitglieder_pruefen(browser, basis, bilder):
     chip('auswahl', 'Geburtstag in 30 Tagen').click()  # noch einmal: aufheben
     chip('gruppe', 'Sonstige').click()
     page.wait_for_timeout(150)
-    pruefe('Filter: „Sonstige“ zeigt die Status wie im Verzeichnis', page.locator('[data-chip=status]', has_text='Konkneipant').count() == 1
-           and page.locator('[data-chip=status]', has_text='verstorben').count() == 1)
+    pruefe('Filter: „Sonstige“ zeigt die Status wie im Verzeichnis – ohne Verstorbene', page.locator('[data-chip=status]', has_text='Konkneipant').count() == 1
+           and page.locator('[data-chip=status]', has_text='Spefux').count() == 1 and page.locator('[data-chip=status]', has_text='verstorben').count() == 0)
     chip('status', 'Konkneipant').click()
     page.wait_for_timeout(150)
     pruefe('Filter: nach einem Status ohne Gruppe filtern', anzahl() == 1 and 'Konkneipant' in page.locator('[data-treffer] .person-open').first.inner_text())

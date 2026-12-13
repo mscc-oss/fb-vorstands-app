@@ -25,9 +25,13 @@ const FELDER = [
   { key: 'aktiv', names: ['aktiv', 'aktiv seit', 'aktiv ab', 'aktiv von', 'Aktivzeit', 'Aktivenzeit', 'aktiviert', 'Aktivierung'] },
   { key: 'ahSeit', names: ['AH seit', 'AH ab', 'Alter Herr seit', 'AH-Datum', 'Philistrierung', 'philistriert', 'philistriert am', 'Philistrierungsdatum', 'Philister seit'] },
   { key: 'beruf', names: ['Beruf', 'Studium', 'Studium/Beruf', 'Tätigkeit'] },
+  // Markierung für Verstorbene („x“, „ja“, ein Datum) – sie erscheinen in der App nicht (V19)
+  { key: 'verstorben', names: ['verstorben', 'verstorben am', '†', 'gestorben', 'gestorben am', 'gest.', 'verst.', 'tot', 'Todestag', 'Todesdatum',
+    'Todesjahr', 'Sterbedatum', 'Sterbetag', 'Sterbejahr'] },
 ];
 
-const schluessel = (s) => norm(s).replace(/[^a-z0-9]/g, '');
+// „†“ bleibt erhalten, damit eine Spalte „†“ nicht wie eine ohne Überschrift aussieht
+const schluessel = (s) => norm(s).replace(/[^a-z0-9†]/g, '');
 
 // Bank- und Beitragsdaten einzelner Personen gehören nicht in die App (V6) – solche Spalten fallen ganz weg
 const GESPERRT = /iban|bic|swift|bank|konto|blz|lastschrift|sepa|mandat|einzugserm|beitrag|zahlung|saldo|schulden|rueckstand|mahnung|kreditkarte/;
@@ -43,7 +47,7 @@ function kopfZuordnen(kopf) {
   const used = new Set();
   for (const f of FELDER) {
     const wanted = f.names.map(schluessel);
-    const idx = kopf.findIndex((h, i) => !used.has(i) && wanted.includes(schluessel(h)));
+    const idx = kopf.findIndex((h, i) => !used.has(i) && schluessel(h) && wanted.includes(schluessel(h)));
     if (idx >= 0) { map[f.key] = idx; used.add(idx); }
   }
   return map;
@@ -77,7 +81,8 @@ function akadTitel(v) {
 
 /**
  * Zeilen des Adressverzeichnisses → Personen { id, name, vorname, nachname, status, ort, email, geburtstag, rezeption, …,
- * weitere: [{ feld, wert }] } – `weitere` sind alle übrigen Spalten mit ihrer Überschrift, ohne Bank- und Beitragsdaten.
+ * verstorben, weitere: [{ feld, wert }] } – `verstorben` ist der Wert der Markierungs-Spalte wie geschrieben (ob er zählt,
+ * entscheidet `verstorben()` in logik.js), `weitere` sind alle übrigen Spalten mit ihrer Überschrift, ohne Bank- und Beitragsdaten.
  */
 export function adressenAusZeilen(zeilen) {
   const kz = kopfZeileFinden(zeilen);
@@ -139,6 +144,7 @@ export function adressenAusZeilen(zeilen) {
       aktiv: get('aktiv'),
       ahSeit: get('ahSeit'),
       beruf: get('beruf'),
+      verstorben: get('verstorben'),
       weitere: uebrige.map((j) => ({ feld: kopf[j], wert: alsText(r[j]) })).filter((x) => x.wert),
     });
   });

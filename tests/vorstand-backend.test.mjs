@@ -8,6 +8,7 @@ import { isoDate } from '../js/lib/dates.js';
 import { merge } from '../js/config.js';
 import { zimmerAusTabelle } from '../js/vorstand/zimmer.js';
 import { spaltenVon } from '../js/vorstand/schema.js';
+import { verstorben, ohneVerstorbene } from '../js/vorstand/logik.js';
 
 let ok = 0;
 let fehler = 0;
@@ -30,6 +31,8 @@ pruefe('Mitglieder mit allen Angaben: Anschrift, Geburtstag, Rezeption, Kneipnam
   && m.filter((p) => p.strasse && p.plz && p.ort && p.email).length >= 35 && m.some((p) => p.kneipname) && m.some((p) => p.mobil));
 pruefe('… einige ohne E-Mail oder Anschrift (für die Filter)', m.some((p) => !p.email) && m.some((p) => !p.strasse));
 pruefe('… „aktiv“ und „AH seit“ und weitere Spalten mit ihrer Überschrift', m.every((p) => p.aktiv) && m.some((p) => p.ahSeit) && m.some((p) => p.weitere.some((w) => w.feld === 'Bemerkung')));
+pruefe('… Verstorbene: einer mit „x“ in der Spalte „verstorben“, einer über den Status – beide ausgeblendet',
+  m.filter(verstorben).map((p) => p.verstorben || p.status).sort().join() === 'verstorben,x' && ohneVerstorbene(m).personen.length === m.length - 2);
 const f = await backend.finanzen();
 gleich('Finanzübersicht: AHV und HBV', f.verbaende.map((v) => v.verband), ['AHV', 'HBV']);
 gleich('Verträge aus dem Ordner', (await backend.dateien('vertraege')).length, 4);
