@@ -116,6 +116,19 @@ const a = adressenAusZeilen([
 ]);
 gleich('Adressen: Kopfzeile gefunden, Felder zugeordnet', a.map((p) => [p.nachname, p.vorname, p.status, p.plz, p.ort, p.geburtstag, p.email]),
   [['Müller', 'Hans', 'Alter Herr', '38106', 'Braunschweig', '1955-03-12', 'hans@example.org']]);
+// Anschrift wie im echten Verzeichnis: „Strasse1“, „Strasse2“, „PLZ “ (mit Leerzeichen), „Ort“; PLZ als Zahl
+const zwei = adressenAusZeilen([
+  ['Name', 'Status', 'Strasse1', 'Strasse2', 'PLZ ', 'Ort'],
+  ['Anton Adler', 'AH', 'Hauptstraße 5', '', '38100', 'Braunschweig'],
+  ['Bruno Berg', 'AH', 'Lindenweg', '12a', 38106, 'Braunschweig'],
+  ['Carl Christ', 'Fux', 'Am Markt 1', 'Zimmer 4', '38100', 'Braunschweig'],
+  ['Dieter Dach', 'AH', 'Elbweg', '3-5', '20095', 'Hamburg'],
+]);
+gleich('Anschrift aus „Strasse1“/„Strasse2“: Hausnummer hinter die Straße, sonst eigene Zeile; „PLZ “ und Zahlen', zwei.map((p) => [p.strasse, p.zusatz, p.plz, p.ort]),
+  [['Hauptstraße 5', '', '38100', 'Braunschweig'], ['Lindenweg 12a', '', '38106', 'Braunschweig'], ['Am Markt 1', 'Zimmer 4', '38100', 'Braunschweig'], ['Elbweg 3-5', '', '20095', 'Hamburg']]);
+gleich('… nicht unter „Weitere Angaben“, auch als „Straße 1“/„Straße 2“, Zusatz in der Suche', [zwei.flatMap((p) => p.weitere), adressenAusZeilen([['Name', 'Straße 1', 'Straße 2'], ['E', 'Weg 1', 'c/o Beispiel']]).map((p) => [p.strasse, p.zusatz]),
+  mitgliedSuchtext(zwei[2]).includes('Zimmer 4')], [[], [['Weg 1', 'c/o Beispiel']], true]);
+gleich('… „Ohne Anschrift“ nur, wer wirklich keine hat', mitgliederFiltern(zwei.map((p, i) => ({ ...p, id: String(i) })), { auswahl: 'ohne-anschrift' }, { statusGruppen: {} }).treffer.length, 0);
 // Alle Angaben je Person (V19): unbekannte Spalten mit ihrer Überschrift, Bank- und Beitragsdaten nie
 const voll = adressenAusZeilen([
   ['Nachname', 'Vorname', 'Kneipname', 'Mobil', 'Beruf', 'Philistrierung', 'Leibbursch', 'IBAN', 'BIC', 'Bankverbindung', 'Kontoinhaber',

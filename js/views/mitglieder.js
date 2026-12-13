@@ -13,7 +13,9 @@ const vollerName = (p) => [p.titel, p.vorname, p.nachname].filter(Boolean).join(
 const vulgo = (p) => (p.kneipname ? `v/o ${p.kneipname}` : '');
 const ziffern = (s) => String(s || '').replace(/[^\d+]/g, '');
 const plzOrt = (p) => [p.plz, p.ort].filter(Boolean).join(' ');
-const anschrift = (p) => [p.strasse, plzOrt(p)].filter(Boolean);
+// Anschrift in Zeilen: Straße, Zusatz („Zimmer 4“, „c/o …“), PLZ Ort; für die Karte ohne den Zusatz
+const anschrift = (p) => [p.strasse, p.zusatz, plzOrt(p)].filter(Boolean);
+const kartenAdresse = (p) => [p.strasse, plzOrt(p)].filter(Boolean).join(', ');
 
 /** Karten-App: auf Apple-Geräten Apple Karten, sonst Google Maps */
 const kartenLink = (adresse) => `${/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent)
@@ -79,7 +81,7 @@ export function mitgliedFenster(p) {
     <div class="mitglied-aktionen">
       ${nummer ? html`<a class="btn btn-sm" href="tel:${ziffern(nummer)}">${icon('phone', 'icon-sm')}Anrufen</a>` : ''}
       ${p.email ? html`<a class="btn btn-sm" href="mailto:${p.email}">${icon('mail', 'icon-sm')}E-Mail</a>` : ''}
-      ${adresse.length ? html`<a class="btn btn-sm" href="${kartenLink(adresse.join(', '))}" target="_blank" rel="noopener">${icon('pin', 'icon-sm')}Karte</a>
+      ${adresse.length ? html`<a class="btn btn-sm" href="${kartenLink(kartenAdresse(p))}" target="_blank" rel="noopener">${icon('pin', 'icon-sm')}Karte</a>
         <button type="button" class="btn btn-sm" data-action="anschrift-kopieren">${icon('copy', 'icon-sm')}Anschrift kopieren</button>` : ''}
     </div>
     ${gruppe('Kontakt', [
