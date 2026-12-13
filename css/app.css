@@ -528,6 +528,9 @@ img.avatar { background: #e5e5e5; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 .center-load { display: flex; justify-content: center; padding: 2.5rem 0; color: var(--ink-3); }
+/* Platzhalter beim Start ohne Startbild (neu geladen): Wappen nach der Größe des Bildschirms */
+.start-platz { min-height: 100vh; min-height: 100svh; align-items: center; padding: 0; }
+.start-wappen { width: min(48vw, 34vh, 22rem); height: auto; opacity: .9; }
 
 /* ---------- Termine ---------- */
 .month-label {
@@ -1339,3 +1342,72 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
 .diagramm-zahlen :is(th, td):first-child { text-align: left; }
 .diagramm-zahlen thead th { color: var(--ink-3); font-size: .75rem; }
 .diagramm-leer { margin: 0; font-size: .875rem; color: var(--ink-3); }
+
+/* --------------------------------------------------------------------------------------------------------------------
+   Startbild (V23): das Wappen wie ein Film-Intro – dunkler Grund, das Wappen kommt aus der Tiefe ins Licht, ein Glanz zieht
+   darüber, ein Lichtstreif wie im Kino, dann fliegt man hinein in die App. Größe nach dem Bildschirm (die kürzere Seite
+   zählt), höchstens 30rem. Nur sichtbar, wenn js/boot.js es einschaltet (html.intro-an); Ablauf und Zeiten dort.
+   -------------------------------------------------------------------------------------------------------------------- */
+.intro { display: none; }
+html.intro-an .intro {
+  --wappen: min(64vw, 44vh, 30rem);
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; overflow: hidden;
+  background: #0b0b0b; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+@supports (height: 1svh) { html.intro-an .intro { --wappen: min(64vw, 44svh, 30rem); } }
+html.intro-an, html.intro-an body { overflow: hidden; }
+.intro-wappen { position: relative; width: var(--wappen); aspect-ratio: 480 / 453; opacity: 0; will-change: transform, opacity, filter; }
+.intro-wappen img { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 0 .75rem rgba(255, 255, 255, .3)); }
+/* Glanz: ein Lichtstreif zieht über das Wappen – nur dort, wo das Wappen ist */
+.intro-wappen::after {
+  content: ''; position: absolute; inset: 0; opacity: 0; mix-blend-mode: screen;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, .9) 50%, transparent 62%) 130% 0 / 260% 100% no-repeat;
+  -webkit-mask: url(../assets/wappen.webp) center / contain no-repeat; mask: url(../assets/wappen.webp) center / contain no-repeat;
+}
+/* Licht hinter dem Wappen, im Grün des Wappens – macht dessen Schwarz auf dem dunklen Grund sichtbar */
+.intro-licht, .intro-streif { position: absolute; inset: 0; margin: auto; }
+.intro-licht {
+  width: calc(var(--wappen) * 2); height: calc(var(--wappen) * 2); border-radius: 50%; opacity: 0;
+  background: radial-gradient(closest-side, rgba(214, 240, 170, .34), rgba(122, 168, 36, .14) 46%, transparent 74%);
+}
+/* waagerechter Lichtstreif wie im Kino */
+.intro-streif {
+  width: min(150vw, calc(var(--wappen) * 3.4)); height: 2px; opacity: 0; transform: scaleX(0);
+  background: linear-gradient(90deg, transparent, rgba(236, 250, 210, .95) 50%, transparent);
+}
+.intro.laeuft .intro-wappen { animation: intro-auftritt 1.1s cubic-bezier(.16, 1, .3, 1) forwards, intro-schweben 5s ease-out 1.1s forwards; }
+.intro.laeuft .intro-wappen::after { animation: intro-glanz .9s ease-in-out .55s forwards; }
+.intro.laeuft .intro-licht { animation: intro-licht 1.4s cubic-bezier(.16, 1, .3, 1) .1s forwards; }
+.intro.laeuft .intro-streif { animation: intro-streif 1s ease-out .7s forwards; }
+/* Abgang: hinein ins Wappen, der dunkle Grund blendet aus; Antippen geht schon durch zur App */
+.intro.weg { pointer-events: none; animation: intro-aus .55s ease-in .1s forwards; }
+.intro.weg .intro-wappen { animation: intro-flug .6s cubic-bezier(.7, 0, .84, 0) forwards; }
+.intro.weg .intro-licht, .intro.weg .intro-streif { animation: intro-aus .3s ease-in forwards; }
+@keyframes intro-auftritt {
+  from { opacity: 0; transform: scale(.74); filter: brightness(.2) blur(.5rem); }
+  55% { opacity: 1; filter: brightness(1.3) blur(0); }
+  to { opacity: 1; transform: scale(1); filter: brightness(1) blur(0); }
+}
+@keyframes intro-schweben { from { opacity: 1; transform: scale(1); } to { opacity: 1; transform: scale(1.07); } }
+@keyframes intro-glanz {
+  from { opacity: 0; background-position: 130% 0; }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  to { opacity: 0; background-position: -30% 0; }
+}
+@keyframes intro-licht { from { opacity: 0; transform: scale(.5); } 60% { opacity: 1; } to { opacity: .8; transform: scale(1); } }
+@keyframes intro-streif { from { opacity: 0; transform: scaleX(0); } 35% { opacity: .9; transform: scaleX(1); } to { opacity: 0; transform: scaleX(1.2); } }
+@keyframes intro-flug {
+  from { opacity: 1; transform: scale(1.05); filter: brightness(1) blur(0); }
+  to { opacity: 0; transform: scale(9); filter: brightness(1.7) blur(.375rem); }
+}
+@keyframes intro-aus { to { opacity: 0; } }
+@keyframes intro-ein { from { opacity: 0; } to { opacity: 1; } }
+/* „Bewegung reduzieren“: nur ruhig ein- und ausblenden */
+@media (prefers-reduced-motion: reduce) {
+  .intro.laeuft .intro-wappen, .intro.laeuft .intro-licht { animation: intro-ein .3s ease-out forwards; }
+  .intro.laeuft .intro-wappen::after, .intro.laeuft .intro-streif { animation: none; }
+  .intro.weg { animation: intro-aus .3s ease-out forwards; }
+  .intro.weg .intro-wappen, .intro.weg .intro-licht { animation: intro-aus .25s ease-out forwards; }
+}
+

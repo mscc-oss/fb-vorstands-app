@@ -247,6 +247,7 @@ async function boot() {
   auth.setUnauthorizedHandler(onUnauthorized);
   renderShell();
   const ersteAnzeige = startRouter(app);
+  Promise.resolve(ersteAnzeige).catch(() => {}).then(() => window.fbvIntro?.fertig()); // Startbild darf gehen (V23, js/boot.js)
   watchConnection();
   watchVisibility();
   // Service Worker erst nach der ersten Anzeige: Beim allerersten Besuch lädt er die ganze App in seinen Speicher und

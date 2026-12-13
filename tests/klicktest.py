@@ -14,6 +14,7 @@ Benötigt: pip install playwright; Chrome oder `playwright install chromium`.
 """
 import argparse
 import json
+import time
 import re
 import contextlib
 import shutil
@@ -73,8 +74,19 @@ def server():
             httpd.shutdown()
 
 
+# Das Startbild (V23) läuft einmal je Sitzung und fängt Antippen ab – in allen übrigen Prüfungen ist es aus
+OHNE_INTRO = "try { sessionStorage.setItem('fbv.intro', '1'); } catch (e) {}"
+
+
+def kontext(browser, **optionen):
+    """Neuer Browser-Kontext ohne Startbild"""
+    ctx = browser.new_context(**optionen)
+    ctx.add_init_script(OHNE_INTRO)
+    return ctx
+
+
 def neue_seite(browser, basis, geraet, schrift='normal', demo=True):
-    ctx = browser.new_context(locale='de-DE', timezone_id='Europe/Berlin', **GERAETE[geraet])
+    ctx = kontext(browser, locale='de-DE', timezone_id='Europe/Berlin', **GERAETE[geraet])
     skript = f"localStorage.setItem('fbv.schrift', JSON.stringify('{schrift}'));"
     if demo:
         skript += "localStorage.setItem('fbv.mode', JSON.stringify('demo'));"
@@ -718,7 +730,7 @@ def grafiken_pruefen(browser, basis, bilder):
     ctx.close()
     # 375 px „Sehr groß“ und dunkel: nichts steht über, die Säulen haben ihre eigene dunkle Farbe
     for schrift, darstellung, name in [('sehr-gross', 'hell', 'klein-sehr-gross'), ('normal', 'dunkel', 'klein-dunkel')]:
-        ctx = browser.new_context(locale='de-DE', timezone_id='Europe/Berlin', **GERAETE['klein'])
+        ctx = kontext(browser, locale='de-DE', timezone_id='Europe/Berlin', **GERAETE['klein'])
         ctx.add_init_script(f"localStorage.setItem('fbv.schrift', JSON.stringify('{schrift}')); localStorage.setItem('fbv.mode', JSON.stringify('demo'));"
                             f"localStorage.setItem('fbv.darstellung', JSON.stringify('{darstellung}'));")
         page = ctx.new_page()
@@ -829,6 +841,89 @@ def struktur_pruefen(browser, basis, bilder):
     ctx.close()
 
 
+def intro_pruefen(browser, basis, bilder):
+    """Startbild (V23): Wappen nach der Größe des Bildschirms wie ein Film-Intro, einmal je Sitzung, geht nach der ersten Seite
+    (frühestens nach dem Auftritt, spätestens nach 4 s), Antippen verkürzt, ruhig bei „Bewegung reduzieren“, Browser-Leiste
+    währenddessen dunkel, ohne seitlichen Überstand"""
+    def oeffne(geraet, schrift='normal', darstellung='hell', **optionen):
+        ctx = browser.new_context(locale='de-DE', timezone_id='Europe/Berlin', **GERAETE[geraet], **optionen)
+        ctx.add_init_script(f"localStorage.setItem('fbv.schrift', JSON.stringify('{schrift}')); localStorage.setItem('fbv.mode', JSON.stringify('demo'));"
+                            f"localStorage.setItem('fbv.darstellung', JSON.stringify('{darstellung}'));")
+        page = ctx.new_page()
+        meldungen = []
+        page.on('console', lambda m: meldungen.append(m.text) if m.type == 'error' else None)
+        page.on('pageerror', lambda e: meldungen.append(str(e)))
+        t0 = time.monotonic()
+        page.goto(basis + '?nosw#/', wait_until='domcontentloaded')
+        return ctx, page, meldungen, t0
+    leiste = "() => document.querySelector('meta[name=theme-color]').getAttribute('content')"
+    soll = "() => Math.round(Math.min(innerWidth * .64, innerHeight * .44, 30 * parseFloat(getComputedStyle(document.documentElement).fontSize)))"
+    weg = "() => !document.getElementById('intro')"
+
+    # Handy: ganzer Ablauf
+    ctx, page, meldungen, t0 = oeffne('handy')
+    pruefe('Startbild: läuft beim ersten Öffnen, Browser-Leiste dunkel', page.evaluate("() => document.documentElement.classList.contains('intro-an')")
+           and page.evaluate(leiste) == '#0b0b0b', page.evaluate(leiste))
+    page.wait_for_selector('#intro.laeuft', timeout=5000)
+    groesse = [page.evaluate("() => document.querySelector('.intro-wappen').offsetWidth"), page.evaluate(soll)]
+    pruefe('Startbild: Wappen nach der Größe des Bildschirms (Handy)', abs(groesse[0] - groesse[1]) <= 2, str(groesse))
+    if bilder:
+        page.wait_for_timeout(800)
+        page.screenshot(path=str(bilder / 'handy-startbild.png'))
+    page.wait_for_function(weg, timeout=8000)
+    dauer = time.monotonic() - t0
+    pruefe('Startbild: geht nach der ersten Seite – frühestens nach dem Auftritt, spätestens nach gut 4 s', 1.5 <= dauer <= 6
+           and page.locator('.main .view').count() == 1, f'{dauer:.2f} s')
+    pruefe('Startbild: danach Browser-Leiste wieder in der Farbe der Darstellung, Seite scrollt', page.evaluate(leiste) == '#f3f3f3'
+           and not page.evaluate("() => document.documentElement.classList.contains('intro-an')"), page.evaluate(leiste))
+    page.reload(wait_until='domcontentloaded')
+    pruefe('Startbild: nur einmal je Sitzung – Neu laden zeigt es nicht', page.evaluate(
+        "() => !document.documentElement.classList.contains('intro-an') && getComputedStyle(document.getElementById('intro')).display === 'none'"))
+    page.wait_for_selector('.main .view', timeout=10000)
+    pruefe('Startbild: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
+
+    # Antippen verkürzt
+    ctx, page, meldungen, t0 = oeffne('handy')
+    page.wait_for_selector('#intro.laeuft', timeout=5000)
+    page.wait_for_selector('.main .view', state='attached', timeout=10000)
+    t1 = time.monotonic()
+    page.touchscreen.tap(195, 420)
+    page.wait_for_selector('#intro.weg', state='attached', timeout=3000)
+    pruefe('Startbild: Antippen verkürzt (geht gleich)', time.monotonic() - t1 < 1.2, f'{time.monotonic() - t1:.2f} s')
+    ctx.close()
+
+    # Computer, dunkel: Größe nach der Höhe, danach dunkle Leiste
+    ctx, page, meldungen, t0 = oeffne('computer', darstellung='dunkel')
+    page.wait_for_selector('#intro.laeuft', timeout=5000)
+    groesse = [page.evaluate("() => document.querySelector('.intro-wappen').offsetWidth"), page.evaluate(soll)]
+    pruefe('Startbild: Wappen nach der Größe des Bildschirms (Computer, nach der Höhe)', abs(groesse[0] - groesse[1]) <= 2 and groesse[0] < 500, str(groesse))
+    page.wait_for_function(weg, timeout=8000)
+    pruefe('Startbild: danach dunkle Browser-Leiste in dunkler Darstellung', page.evaluate(leiste) == '#141414', page.evaluate(leiste))
+    ctx.close()
+
+    # 375 px „Sehr groß“: Größe, kein Überstand – auch beim Flug hinein
+    ctx, page, meldungen, t0 = oeffne('klein', schrift='sehr-gross')
+    page.wait_for_selector('#intro.laeuft', timeout=5000)
+    groesse = [page.evaluate("() => document.querySelector('.intro-wappen').offsetWidth"), page.evaluate(soll)]
+    breiten = [page.evaluate('() => [document.documentElement.scrollWidth, innerWidth]')]
+    page.wait_for_selector('#intro.weg', state='attached', timeout=8000)
+    page.wait_for_timeout(350)
+    breiten.append(page.evaluate('() => [document.documentElement.scrollWidth, innerWidth]'))
+    pruefe('Startbild bei 375 px „Sehr groß“: Wappen passt, kein seitlicher Überstand', abs(groesse[0] - groesse[1]) <= 2 and groesse[0] <= 375
+           and all(b[0] <= b[1] for b in breiten), f'{groesse} {breiten}')
+    ctx.close()
+
+    # „Bewegung reduzieren“: nur ein- und ausblenden, ohne Mindestzeit
+    ctx, page, meldungen, t0 = oeffne('handy', reduced_motion='reduce')
+    page.wait_for_selector('#intro.laeuft', timeout=5000)
+    name = page.evaluate("() => getComputedStyle(document.querySelector('.intro-wappen')).animationName")
+    page.wait_for_function(weg, timeout=8000)
+    dauer = time.monotonic() - t0
+    pruefe('Startbild bei „Bewegung reduzieren“: nur einblenden, geht ohne Mindestzeit', name == 'intro-ein' and dauer < 3.5, f'{name} {dauer:.2f} s')
+    ctx.close()
+
+
 def finanzen_pruefen(browser, basis, bilder):
     """Finanzen (V21): HBV aus den Jahresabrechnungen (Blatt „Jahre“), Verlauf der Jahre als Säulen mit zwei Reihen,
     Zahlen wie in der Fachlogik, Antippen, Tabelle, Kachel im Cockpit; 375 px „Sehr groß“ und dunkel ohne Überstand"""
@@ -882,7 +977,7 @@ def finanzen_pruefen(browser, basis, bilder):
     pruefe('Finanzen: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
     ctx.close()
     for schrift, darstellung, name in [('sehr-gross', 'hell', 'klein-sehr-gross'), ('normal', 'dunkel', 'klein-dunkel')]:
-        ctx = browser.new_context(locale='de-DE', timezone_id='Europe/Berlin', **GERAETE['klein'])
+        ctx = kontext(browser, locale='de-DE', timezone_id='Europe/Berlin', **GERAETE['klein'])
         ctx.add_init_script(f"localStorage.setItem('fbv.schrift', JSON.stringify('{schrift}')); localStorage.setItem('fbv.mode', JSON.stringify('demo'));"
                             f"localStorage.setItem('fbv.darstellung', JSON.stringify('{darstellung}'));")
         page = ctx.new_page()
@@ -1051,7 +1146,7 @@ def google_antwort(route):
 
 def google_seite(browser, basis, vorab=None):
     hd = re.search(r"workspaceDomain:\s*'([^']*)'", (ROOT / 'config.js').read_text(encoding='utf8'))
-    ctx = browser.new_context(locale='de-DE', timezone_id='Europe/Berlin', **GERAETE['handy'])
+    ctx = kontext(browser, locale='de-DE', timezone_id='Europe/Berlin', **GERAETE['handy'])
     # eigene Ausgangslage: eine privateConfigId aus dem echten config.js gilt hier nicht
     oeffentlich = re.sub(r"privateConfigId:\s*'[^']*'", "privateConfigId: ''", (ROOT / 'config.js').read_text(encoding='utf8'))
     ctx.route(lambda url: urlparse(url).path == '/config.js',
@@ -1192,7 +1287,7 @@ def versionswechsel(browser):
     with socketserver.ThreadingTCPServer(('127.0.0.1', 0), partial(WiePages, directory=str(ziel))) as httpd:
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         basis = f'http://127.0.0.1:{httpd.server_address[1]}/'
-        ctx = browser.new_context(**GERAETE['handy'], locale='de-DE')
+        ctx = kontext(browser, **GERAETE['handy'], locale='de-DE')
         ctx.add_init_script("localStorage.setItem('fbv.mode', JSON.stringify('demo'));")
         try:
             page = ctx.new_page()
@@ -1262,6 +1357,7 @@ def main():
         grafiken_pruefen(browser, basis, bilder)
         finanzen_pruefen(browser, basis, bilder)
         struktur_pruefen(browser, basis, bilder)
+        intro_pruefen(browser, basis, bilder)
         fenster_pruefen(browser, basis, bilder)
         anmeldeseite(browser, basis, bilder)
         konfig_anmeldung(browser, basis, bilder)

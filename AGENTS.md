@@ -1,6 +1,6 @@
 # Leitfaden für KI-Assistenten und Entwickler
 
-Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt gegen Google Workspace läuft. Sie ist aus der Mitglieder-App entstanden, schreibt aber – eng begrenzt – in eine Tabelle, einen Kalender und ihre Abschnitte im Protokoll-Dokument. Ausführlich: [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) (Aufbau, Datenmodell, Wächter, Tests) und [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) (warum es so ist, V1–V22). Diese Datei ist die verbindliche Kurzfassung.
+Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt gegen Google Workspace läuft. Sie ist aus der Mitglieder-App entstanden, schreibt aber – eng begrenzt – in eine Tabelle, einen Kalender und ihre Abschnitte im Protokoll-Dokument. Ausführlich: [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) (Aufbau, Datenmodell, Wächter, Tests) und [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) (warum es so ist, V1–V23). Diese Datei ist die verbindliche Kurzfassung.
 
 ## Unverhandelbare Regeln
 
@@ -31,7 +31,7 @@ Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt ge
 
 ## Wo finde ich was?
 
-- Start, Anmeldung, Zugangsprüfung, Navigation: `js/app.js`, `js/router.js`, `js/auth.js`, `js/views/login.js`
+- Start, Anmeldung, Zugangsprüfung, Navigation: `js/app.js`, `js/router.js`, `js/auth.js`, `js/views/login.js`; Startbild (V23): `#intro` in `index.html`, Ablauf in `js/boot.js`, Gestaltung in `css/app.css`
 - Konfiguration: `config.js` (öffentlich), `js/config.js` (Standardwerte, Zusammenführen, Admins und Ämter), private Konfiguration laden und prüfen: `js/lib/konfiguration.js`, Vorlage `config_vorstand.beispiel.json`
 - Fachlicher Kern ohne Oberfläche: `js/vorstand/` – `schema.js` (Datenmodell), `waechter.js` (Schreibregeln), `tabelle.js` (Tabellen-Schicht), `logik.js` (Fälligkeiten, Zählungen, Jubiläen), `zimmer.js` (Zimmer, Kennzahlen, Übernahme der bisherigen Zimmerliste), `finanzen.js` (Finanzübersicht: Kassen, Verlauf der Jahre, V21), `adressen.js` (Adressverzeichnis lesen), `bund.js` (Nachwuchs, Altersstruktur, Keilbedarf, V20; Alte Herren je Aktivem, V22), `merkmale.js` (Wohnregion und Berufsfeld je Person, V22), `sterbetafel.js` (Sterbetafel des Statistischen Bundesamts), `protokolldok.js` (Abschnitte und Bereiche im Protokoll-Dokument, V16), `nachbau.js` (Google-Nachbau für Demo und Tests)
 - Backend: `js/backend/backend.js`; Demo-Daten: `js/backend/demo.js`

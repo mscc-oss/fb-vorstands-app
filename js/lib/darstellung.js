@@ -33,7 +33,8 @@ export function anwenden(wahl = getDarstellung()) {
   const root = document.documentElement;
   if (dunkel) root.setAttribute('data-theme', 'dunkel');
   else root.removeAttribute('data-theme');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dunkel ? LEISTENFARBE.dunkel : LEISTENFARBE.hell);
+  // während des Startbilds (V23) bleibt die Leiste dunkel – js/boot.js setzt sie danach nach dieser Darstellung
+  if (!root.classList.contains('intro-an')) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dunkel ? LEISTENFARBE.dunkel : LEISTENFARBE.hell);
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', dunkel ? 'dark' : 'light');
   return dunkel;
 }
