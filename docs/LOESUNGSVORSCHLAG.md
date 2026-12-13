@@ -135,7 +135,7 @@ Erlaubt ist nur, was hier steht – alles andere wird vor dem Absenden blockiert
 4. **Google Drive:** nichts – weder anlegen noch ändern, kopieren oder freigeben.
 5. **Konfiguration:** Ist eine Nur-lesen-Ressource (Adressverzeichnis, Kassenbücher, Finanzübersicht, Verbindungskalender) als Ziel eingetragen, startet die App nicht.
 
-Getestet ohne Browser mit Node (`tests/*.test.mjs`, 664 Prüfungen, darunter jede Wächter-Regel erlaubt und gesperrt) und im Browser mit einem Klicktest über alle Seiten und Abläufe auf Handy, Tablet und Computer (354 Prüfungen, keine einzige blockierte Anfrage, dazu der Service Worker wie veröffentlicht). Beides läuft bei jedem Pull Request automatisch; veröffentlicht wird nur, wenn alles grün ist (V17).
+Getestet ohne Browser mit Node (`tests/*.test.mjs`, 673 Prüfungen, darunter jede Wächter-Regel erlaubt und gesperrt) und im Browser mit einem Klicktest über alle Seiten und Abläufe auf Handy, Tablet und Computer (355 Prüfungen, keine einzige blockierte Anfrage, dazu der Service Worker wie veröffentlicht). Beides läuft bei jedem Pull Request automatisch; veröffentlicht wird nur, wenn alles grün ist (V17).
 
 ## 6. Datenschutz
 

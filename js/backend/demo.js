@@ -196,8 +196,10 @@ export function demoDaten(jetzt = new Date()) {
     return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear() - alter}`;
   };
   // Spalten wie in einem echten Verzeichnis, dazu eine, die die App nicht kennt (erscheint unter „Weitere Angaben“), und
-  // „verstorben“ mit „x“ – diese Personen zeigt die App nicht
-  const adressen = [['Nachname', 'Vorname', 'Titel', 'Kneipname', 'Status', 'Straße', 'PLZ', 'Ort', 'E-Mail', 'Telefon', 'Mobil', 'Geburtsdatum', 'Rezeption',
+  // „verstorben“ mit „x“ – diese Personen zeigt die App nicht. Das Geburtsdatum heißt „Gebdatum“ und steht so, wie Google
+  // Tabellen in amerikanischer Einstellung schreibt („3/12/1956“, Monat zuerst) – wie im echten Verzeichnis
+  const usDatum = (s) => s.replace(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/, (_, t, m, j) => `${Number(m)}/${Number(t)}/${j}`);
+  const adressen = [['Nachname', 'Vorname', 'Titel', 'Kneipname', 'Status', 'Straße', 'PLZ', 'Ort', 'E-Mail', 'Telefon', 'Mobil', 'Gebdatum', 'Rezeption',
     'aktiv', 'Beruf', 'AH seit', 'Bemerkung', 'verstorben']];
   const KNEIPNAMEN = ['Faust', 'Rabe', 'Kiesel', 'Lotse', 'Anker', 'Falke', 'Zirkel', 'Funke', 'Pfeil', 'Dachs', 'Kranich', 'Lupe', 'Hecht', 'Bär', 'Mops', 'Fips', 'Gral'];
   const STUDIUM = ['Maschinenbau', 'Informatik', 'Bauingenieurwesen', 'Elektrotechnik', 'Wirtschaftsingenieurwesen', 'Physik', 'Architektur'];
@@ -234,7 +236,7 @@ export function demoDaten(jetzt = new Date()) {
     // Status, wie sie in echten Verzeichnissen stehen: eine Abkürzung („AH“), zwei ohne Gruppe in der Konfiguration, ein
     // Verstorbener nur über den Status (mit Geburtstag in einer Woche – die App zeigt ihn nirgends), einer mit „x“ in „verstorben“
     const geschrieben = { 3: 'Spefux', 29: 'AH', 33: 'Konkneipant', 38: 'verstorben' }[i] || status;
-    const geburtAngabe = i === 38 ? geb(77, 7) : geburt;
+    const geburtAngabe = usDatum(i === 38 ? geb(77, 7) : geburt);
     // einige ohne E-Mail oder Anschrift – wie in jedem echten Verzeichnis (Filter „Ohne E-Mail“, „Ohne Anschrift“)
     const ohneMail = i % 13 === 5;
     const ohneAnschrift = i % 17 === 9;

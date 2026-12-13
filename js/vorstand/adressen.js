@@ -20,10 +20,15 @@ const FELDER = [
   { key: 'telefon', names: ['Telefon', 'Tel', 'Tel.', 'Festnetz', 'Telefon privat'] },
   { key: 'mobil', names: ['Mobil', 'Handy', 'Mobiltelefon', 'Mobilnummer'] },
   { key: 'email', names: ['E-Mail', 'Email', 'Mail', 'E-Mail-Adresse'] },
-  { key: 'geburtstag', names: ['Geburtstag', 'Geburtsdatum', 'Geb.', 'Geboren'] },
-  { key: 'rezeption', names: ['Rezeption', 'Aufnahme', 'Eintritt', 'Rezipiert'] },
+  // Geburtsdatum in den Schreibweisen echter Verzeichnisse („Gebdatum“, „Geb.-Datum“, „geboren am“ …); `muster` fängt Zusätze
+  // wie „Geburtsdatum (TT.MM.JJJJ)“ – aber nicht „Geburtsort“ oder „Geburtsname“
+  { key: 'geburtstag', names: ['Geburtstag', 'Geburtsdatum', 'Geb.', 'Geboren', 'Gebdatum', 'Geb.-Datum', 'Gebdat', 'Geb. am', 'geboren am', 'Geb.-Tag',
+    'Birthday', 'Birthdate', 'Date of birth'], muster: /^(geburtsdatum|geburtstag|gebdat|geborenam|birthday|birthdate|dateofbirth)/ },
+  { key: 'rezeption', names: ['Rezeption', 'Aufnahme', 'Eintritt', 'Rezipiert', 'Rezdatum', 'Rez.-Datum', 'Rez.', 'Rezeptionsdatum', 'rezipiert am',
+    'Aufnahmedatum', 'Eintrittsdatum', 'Mitglied seit'], muster: /^(rezeption|rezdat|rezipiert)/ },
   { key: 'aktiv', names: ['aktiv', 'aktiv seit', 'aktiv ab', 'aktiv von', 'Aktivzeit', 'Aktivenzeit', 'aktiviert', 'Aktivierung'] },
-  { key: 'ahSeit', names: ['AH seit', 'AH ab', 'Alter Herr seit', 'AH-Datum', 'Philistrierung', 'philistriert', 'philistriert am', 'Philistrierungsdatum', 'Philister seit'] },
+  { key: 'ahSeit', names: ['AH seit', 'AH ab', 'Alter Herr seit', 'AH-Datum', 'Philistrierung', 'philistriert', 'philistriert am', 'Philistrierungsdatum', 'Philister seit',
+    'Phil.-Datum', 'Phildatum'], muster: /^(philistr|phildat)/ },
   { key: 'beruf', names: ['Beruf', 'Studium', 'Studium/Beruf', 'Tätigkeit'] },
   // Markierung für Verstorbene („x“, „ja“, ein Datum) – sie erscheinen in der App nicht (V19)
   { key: 'verstorben', names: ['verstorben', 'verstorben am', '†', 'gestorben', 'gestorben am', 'gest.', 'verst.', 'tot', 'Todestag', 'Todesdatum',
@@ -47,10 +52,43 @@ function kopfZuordnen(kopf) {
   const used = new Set();
   for (const f of FELDER) {
     const wanted = f.names.map(schluessel);
-    const idx = kopf.findIndex((h, i) => !used.has(i) && schluessel(h) && wanted.includes(schluessel(h)));
+    let idx = kopf.findIndex((h, i) => !used.has(i) && schluessel(h) && wanted.includes(schluessel(h)));
+    // ohne genaue Schreibweise: eine Überschrift, die so beginnt (erst nach allen genauen Treffern dieses Felds)
+    if (idx < 0 && f.muster) idx = kopf.findIndex((h, i) => !used.has(i) && f.muster.test(schluessel(h)));
     if (idx >= 0) { map[f.key] = idx; used.add(idx); }
   }
   return map;
+}
+
+// Datum mit Schrägstrichen, wie Google Tabellen es je nach Spracheinstellung schreibt: „3/12/1956“ (Monat zuerst,
+// amerikanisch) oder „13/03/1956“ (Tag zuerst)
+const SCHRAEG = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\s*$/;
+const PUNKTE_KURZ = /^\s*(\d{1,2})\.(\d{1,2})\.(\d{2})\s*$/;
+
+/** Steht in dieser Spalte bei Schrägstrichen der Monat vorn? Ist irgendwo der erste Teil größer als 12, ist es der Tag;
+ *  sonst – und im Zweifel – der Monat, wie bei Google Tabellen in amerikanischer Einstellung */
+export function monatZuerst(werte) {
+  return !werte.some((v) => {
+    const m = typeof v === 'string' ? v.match(SCHRAEG) : null;
+    return m && Number(m[1]) > 12;
+  });
+}
+
+/**
+ * Geburtsdatum aus einer Zelle: Schrägstriche in der Reihenfolge der Spalte (`monatVorn`), ein zweistelliges Jahr liegt in
+ * der Vergangenheit („3/12/56“ und „12.03.29“ → 1956 und 1929, „5.1.05“ → 2005); alles andere wie `parseFlexibleDate`.
+ */
+export function geburtsdatum(v, { monatVorn = true, jetzt = new Date() } = {}) {
+  const s = typeof v === 'string' ? v : '';
+  const schraeg = s.match(SCHRAEG);
+  const kurz = schraeg ? null : s.match(PUNKTE_KURZ);
+  if (!schraeg && !kurz) return parseFlexibleDate(v);
+  const [a, b, j] = (schraeg || kurz).slice(1);
+  const [tag, monat] = schraeg && monatVorn ? [Number(b), Number(a)] : [Number(a), Number(b)];
+  let jahr = Number(j);
+  if (j.length === 2) jahr += jahr <= jetzt.getFullYear() % 100 ? 2000 : 1900;
+  const d = new Date(jahr, monat - 1, tag);
+  return d.getMonth() === monat - 1 && d.getDate() === tag ? d : null; // kein 31. Februar
 }
 
 function kopfZeileFinden(zeilen) {
@@ -90,6 +128,7 @@ export function adressenAusZeilen(zeilen) {
   const map = kopfZuordnen(kopf);
   const bekannt = new Set(Object.values(map));
   const uebrige = kopf.map((h, i) => i).filter((i) => kopf[i] && !bekannt.has(i) && !gesperrteSpalte(kopf[i]));
+  const monatVorn = map.geburtstag >= 0 ? monatZuerst(zeilen.slice(kz + 1).map((r) => r?.[map.geburtstag])) : true;
   const out = [];
   zeilen.slice(kz + 1).forEach((r, i) => {
     const get = (k) => (map[k] >= 0 ? String(r[map[k]] ?? '').trim() : '');
@@ -124,7 +163,7 @@ export function adressenAusZeilen(zeilen) {
     } else if (!ort && get('plzOrt')) {
       ort = get('plzOrt');
     }
-    const geb = parseFlexibleDate(map.geburtstag >= 0 ? r[map.geburtstag] : '');
+    const geb = geburtsdatum(map.geburtstag >= 0 ? r[map.geburtstag] : '', { monatVorn });
     out.push({
       id: `r${kz + i + 2}`,
       name,

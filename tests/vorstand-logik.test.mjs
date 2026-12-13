@@ -8,8 +8,9 @@ import {
   mitgliederFiltern, gruppeVon, hauptort, mitgliedSuchtext, statusSchluessel, verstorben, statusWerte, jahrAus, aktivJahr, ahJahr,
   markiert, ohneVerstorbene,
 } from '../js/vorstand/logik.js';
+import { isoDate } from '../js/lib/dates.js';
 import { finanzenAusZeilen, kategorienVon, jahreVon } from '../js/vorstand/finanzen.js';
-import { adressenAusZeilen, adressBlatt, gesperrteSpalte } from '../js/vorstand/adressen.js';
+import { adressenAusZeilen, adressBlatt, gesperrteSpalte, geburtsdatum, monatZuerst } from '../js/vorstand/adressen.js';
 
 let ok = 0;
 let fehler = 0;
@@ -208,6 +209,25 @@ gleich('Verstorbene ausblenden: übrige Personen und wie viele', [ov.personen.ma
 gleich('… Kacheln und „Sonstige“ danach ohne sie', [mitgliederZaehlen(ov.personen, GRUPPEN).ohneStatus.map((w) => `${w.label}:${w.anzahl}`),
   mitgliederFiltern(ov.personen, { gruppe: '_ohne' }, { statusGruppen: GRUPPEN }).status.map((x) => x.label)], [['Konkneipant:2', 'ohne Angabe:1'], ['Konkneipant', 'ohne Angabe']]);
 gleich('… leere Liste', ohneVerstorbene(), { personen: [], verstorbene: 0 });
+
+// Geburtsdatum unter anderen Überschriften („Gebdatum“ wie im echten Verzeichnis) und mit Schrägstrichen
+const kopfGeb = (k) => adressenAusZeilen([['Name', 'Status', k], ['A', 'AH', '12.03.1956']])[0];
+gleich('Überschriften fürs Geburtsdatum: Gebdatum, Geb.-Datum, Geb. am, geboren am, Birthday, mit Zusatz',
+  ['Gebdatum', 'Geb.-Datum', 'Geb. am', 'geboren am', 'Birthday', 'Geburtsdatum (TT.MM.JJJJ)', 'GEBDATUM'].map((k) => kopfGeb(k).geburtstag), Array(7).fill('1956-03-12'));
+gleich('… „Geburtsort“ und „Geburtsname“ sind kein Geburtsdatum', ['Geburtsort', 'Geburtsname'].map((k) => [kopfGeb(k).geburtstag, kopfGeb(k).weitere.length]), [['', 1], ['', 1]]);
+const usa = adressenAusZeilen([['Name', 'Gebdatum'], ['A', '3/12/1956'], ['B', '11/30/1960'], ['C', '3/12/56'], ['D', '2/30/1956'], ['E', '1/5/1949']]);
+gleich('Schrägstriche wie in Google Tabellen (amerikanisch): Monat zuerst, zweistelliges Jahr, ungültig leer', usa.map((p) => p.geburtstag),
+  ['1956-03-12', '1960-11-30', '1956-03-12', '', '1949-01-05']);
+const brit = adressenAusZeilen([['Name', 'Gebdatum'], ['A', '13/03/1956'], ['B', '3/12/1956']]);
+gleich('… steht irgendwo der Tag vorn (13/03), gilt das für die ganze Spalte', brit.map((p) => p.geburtstag), ['1956-03-13', '1956-12-03']);
+gleich('… Reihenfolge der Spalte erkennen', [monatZuerst(['3/12/1956', '11/30/1960']), monatZuerst(['3/12/1956', '13/03/1956']), monatZuerst([]), monatZuerst([20514, '12.03.1956'])], [true, false, true, true]);
+const J = new Date(2026, 11, 13);
+gleich('Zweistelliges Geburtsjahr liegt in der Vergangenheit', ['12.03.29', '5.1.05', '3/12/56', '1/5/26', '1/5/27'].map((v) => isoDate(geburtsdatum(v, { jetzt: J }))),
+  ['1929-03-12', '2005-01-05', '1956-03-12', '2026-01-05', '1927-01-05']);
+gleich('… vierstellig, ISO und Tageszahl wie bisher', ['12.03.1956', '1956-03-12', 20526].map((v) => isoDate(geburtsdatum(v, { jetzt: J }))), ['1956-03-12', '1956-03-12', '1956-03-12']);
+gleich('Rezeption auch unter Rezdatum, Rez.-Datum, Rezeptionsdatum, rezipiert am, Mitglied seit',
+  ['Rezdatum', 'Rez.-Datum', 'Rezeptionsdatum', 'rezipiert am', 'Mitglied seit'].map((k) => adressenAusZeilen([['Name', 'Status', k], ['A', 'AH', '10/15/1976']])[0].rezeption), Array(5).fill('10/15/1976'));
+gleich('Jahr aus Datum mit Schrägstrichen, auch zweistellig', [jahrAus('10/15/1976'), jahrAus('10/15/76', J), jahrAus('15/10/05', J)], [1976, 1976, 2005]);
 
 // „aktiv“ und „AH seit“: Jahre aus allem, was in Verzeichnissen steht; Dekaden-Filter für Alter, aktiv und AH seit
 gleich('Jahr aus Jahreszahl, Datum, Zeitraum, Semester, Datum mit zweistelligem Jahr, Zahl und Tageszahl',
