@@ -30,6 +30,7 @@ const CORE = [
   './js/views/beschluesse.js',
   './js/views/bundgrafiken.js',
   './js/views/cockpit.js',
+  './js/views/diagramm.js',
   './js/views/einrichtung.js',
   './js/views/finanzen.js',
   './js/views/login.js',

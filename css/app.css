@@ -58,6 +58,7 @@
   --red: #a3341b;
   --red-soft: #f8e8e4;
   --diagramm: #46700f; /* Säulen der Grafiken (V20): 3:1 gegen die Fläche */
+  --diagramm-2: #8a5ab8; /* zweite Reihe (V21: Ausgaben, Darlehen) – mit der ersten auch bei Farbsehschwäche unterscheidbar */
   --radius: 6px;
   --radius-lg: 10px;
   --shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 2px 10px rgba(0, 0, 0, .04);
@@ -965,6 +966,7 @@ html[data-theme="dunkel"] {
   --gold-soft: #332a0f;
   --red-soft: #3a1b14;
   --diagramm: #7aa824;
+  --diagramm-2: #8f6cc8;
   --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 2px 10px rgba(0, 0, 0, .3);
   --shadow-lg: 0 12px 40px rgba(0, 0, 0, .6);
 }
@@ -1147,8 +1149,8 @@ button.card.event { width: 100%; text-align: left; font: inherit; color: inherit
 .balken-name { grid-column: 1 / -1; font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; }
 .balken-spur { height: .625rem; background: var(--surface-2); border-radius: 99px; overflow: hidden; border: 1px solid var(--line); }
 .balken-spur i { display: block; height: 100%; border-radius: 99px; }
-.balken-spur i.ein, .legende.ein { background: var(--green); }
-.balken-spur i.aus, .legende.aus { background: var(--ink-2); }
+.balken-spur i.ein, .legende.ein { background: var(--diagramm); }
+.balken-spur i.aus, .legende.aus { background: var(--diagramm-2); }
 .balken-wert { font-size: .8125rem; color: var(--ink-2); text-align: right; min-width: 5.5rem; }
 .legende { display: inline-block; width: .625rem; height: .625rem; border-radius: 2px; margin-right: .25rem; }
 
@@ -1165,7 +1167,7 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
   body { background: #fff; }
   .main { padding: 0; max-width: none; }
   .protokoll { border: 0; box-shadow: none; padding: 0; max-width: none; }
-  html[data-theme="dunkel"] { color-scheme: light; --bg: #fff; --surface: #fff; --surface-2: #f8f8f8; --ink: #111; --ink-2: #474747; --ink-3: #767676; --line: #e2e2e2; --line-2: #cfcfcf; --green-soft: #eef5e1; --diagramm: #46700f; }
+  html[data-theme="dunkel"] { color-scheme: light; --bg: #fff; --surface: #fff; --surface-2: #f8f8f8; --ink: #111; --ink-2: #474747; --ink-3: #767676; --line: #e2e2e2; --line-2: #cfcfcf; --green-soft: #eef5e1; --diagramm: #46700f; --diagramm-2: #8a5ab8; }
 }
 
 /* ---- Wenige Klicks (V15): Schnelleingabe, Aufgaben-Fenster, Protokoll-Fenster */
@@ -1277,15 +1279,21 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
 .chip-dekade[aria-expanded="true"]:not([aria-pressed="true"]) { border-color: var(--ink-3); }
 
 /* Cockpit: Bund in Zahlen – drei Grafiken aus HTML und CSS (V20) */
-.bund-grafiken { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: .75rem; }
-.bund-grafiken > .card + .card { margin-top: 0; }
+.bund-grafiken, .grafiken { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: .75rem; }
+:is(.bund-grafiken, .grafiken) > .card + .card { margin-top: 0; }
+.diagramm-zahlen th { overflow-wrap: anywhere; }
+.diagramm-zahlen td { white-space: nowrap; }
+.diagramm-zahlen caption { caption-side: top; text-align: left; padding: 0 .25rem .125rem; font-size: .75rem; color: var(--ink-3); }
 .diagramm-platz { min-height: 17rem; }
 .diagramm { margin: 0; display: flex; flex-direction: column; gap: .625rem; min-width: 0; }
 .diagramm-kopf h3 { margin: 0; font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); }
 .diagramm-kennzahl { margin: .125rem 0 0; font-size: 1.5rem; font-weight: 400; line-height: 1.2; overflow-wrap: anywhere; }
 .diagramm-kennzahl span { font-size: .875rem; color: var(--ink-2); }
 .diagramm-unter { margin: .125rem 0 0; font-size: .8125rem; color: var(--ink-2); overflow-wrap: anywhere; }
-.diagramm-bild { display: grid; grid-template-columns: 2rem minmax(0, 1fr); margin-top: .25rem; }
+.diagramm-bild { display: grid; grid-template-columns: var(--ticks, 2rem) minmax(0, 1fr); margin-top: .25rem; }
+.diagramm-legende { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .25rem .875rem; font-size: .75rem; color: var(--ink-2); margin-bottom: .5rem; }
+.diagramm-legende i { display: inline-block; width: .625rem; height: .625rem; border-radius: 2px; margin-right: .375rem; vertical-align: -.0625rem; background: var(--diagramm); }
+.diagramm-legende i.reihe-2 { background: var(--diagramm-2); }
 .diagramm-titel-y { grid-column: 1 / -1; font-size: .75rem; color: var(--ink-2); margin-bottom: .5rem; overflow-wrap: anywhere; }
 .diagramm-titel-x { grid-column: 2; text-align: center; font-size: .75rem; color: var(--ink-2); margin-top: .125rem; overflow-wrap: anywhere; }
 .diagramm-marken { grid-column: 2; display: grid; gap: .125rem; margin-bottom: .25rem; }
@@ -1301,12 +1309,15 @@ html[data-theme="dunkel"] .res-status li.res-err .icon { color: #f08a72; }
 .saeule-feld.aktiv { background: var(--surface-2); }
 .saeule { display: block; width: min(1.5rem, 70%); background: var(--diagramm); border-radius: 4px 4px 0 0; }
 .saeule.blass { opacity: .45; }
+.saeule-feld.gruppe { gap: 2px; }
+.saeule-feld.gruppe .saeule { width: min(.875rem, 42%); }
+.saeule.reihe-2 { background: var(--diagramm-2); }
 .saeule-feld.aktiv .saeule { opacity: 1; filter: brightness(1.12); }
 .diagramm-bezug { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--ink-2); pointer-events: none; }
 .diagramm-bezug span { position: absolute; right: 0; bottom: .1875rem; font-size: .6875rem; line-height: 1.2; color: var(--ink-2); background: var(--surface); padding: 0 .25rem; border-radius: 3px; white-space: nowrap; }
 .diagramm-bezug.links span { right: auto; left: 0; }
 .diagramm-marke { position: absolute; top: -.25rem; bottom: 0; border-left: 1.5px dashed var(--ink-2); pointer-events: none; }
-.diagramm-tip { position: absolute; top: .125rem; transform: translateX(-50%); z-index: 2; background: var(--ink); color: var(--surface); font-size: .75rem; font-weight: 600; line-height: 1.3; padding: .25rem .5rem; border-radius: 4px; white-space: nowrap; pointer-events: none; box-shadow: var(--shadow); }
+.diagramm-tip { position: absolute; top: .125rem; transform: translateX(-50%); z-index: 2; background: var(--ink); color: var(--surface); font-size: .75rem; font-weight: 600; line-height: 1.3; padding: .25rem .5rem; border-radius: 4px; white-space: pre-line; width: max-content; max-width: 100%; text-align: center; pointer-events: none; box-shadow: var(--shadow); }
 .diagramm-tip[hidden] { display: none; }
 .diagramm-achse { grid-column: 2; position: relative; height: 1.125rem; margin-top: .25rem; }
 .diagramm-achse span { position: absolute; top: 0; transform: translateX(-50%); font-size: .6875rem; line-height: 1; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }

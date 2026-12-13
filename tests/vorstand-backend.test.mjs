@@ -9,6 +9,7 @@ import { merge } from '../js/config.js';
 import { zimmerAusTabelle } from '../js/vorstand/zimmer.js';
 import { spaltenVon } from '../js/vorstand/schema.js';
 import { verstorben, ohneVerstorbene } from '../js/vorstand/logik.js';
+import { kassen, verlaufVon } from '../js/vorstand/finanzen.js';
 
 let ok = 0;
 let fehler = 0;
@@ -34,7 +35,9 @@ pruefe('… „aktiv“ und „AH seit“ und weitere Spalten mit ihrer Übersch
 pruefe('… Verstorbene: einer mit „x“ in der Spalte „verstorben“, einer über den Status – beide ausgeblendet',
   m.filter(verstorben).map((p) => p.verstorben || p.status).sort().join() === 'verstorben,x' && ohneVerstorbene(m).personen.length === m.length - 2);
 const f = await backend.finanzen();
-gleich('Finanzübersicht: AHV und HBV', f.verbaende.map((v) => v.verband), ['AHV', 'HBV']);
+gleich('Finanzübersicht: AHV aus dem Kassenbuch, HBV aus den Jahresabrechnungen (V21)', kassen(f).map((v) => `${v.verband}:${v.quelle}`), ['AHV:kassenbuch', 'HBV:jahresabschluss']);
+pruefe('… Blatt „Jahre“ mitgelesen, Verlauf mit Guthaben und Darlehen', f.jahre.length === 3 && verlaufVon(f, 'HBV').every((z) => z.kontostand != null && z.darlehen != null)
+  && verlaufVon(f, 'AHV').filter((z) => z.kontostand != null).length === 3);
 gleich('Verträge aus dem Ordner', (await backend.dateien('vertraege')).length, 4);
 const personen = await backend.personen();
 pruefe('Vorstand mit Ämtern und Namen', personen.length === 8 && personen.every((p) => p.amt && p.name && !p.name.includes('@')));
@@ -398,6 +401,26 @@ gleich('Wächter: bei der Übernahme nichts blockiert', nachbau.blockiert.length
   const z5 = await leise(() => zaehle(() => ohneDok.sitzungMitTagesordnung({ titel: 'Ohne Verlauf', art: 'Vorstand', beginn: '2027-04-06T19:30' }, [])));
   stoerung = null;
   pruefe('nur der Verlauf scheitert: Sitzung trotzdem angelegt', !!z5.r?.sitzung?.id && (await ohneDok.daten()).Sitzungen.some((x) => x.id === z5.r.sitzung.id));
+
+  // Finanzübersicht: alle drei Blätter mit einer Anfrage; ohne „Jahre“ (ältere Übersicht) nachschlagen und ohne lesen
+  const zf = await zaehle(() => mitDok.finanzen());
+  pruefe('Finanzübersicht mit einer Anfrage', zf.n === 1 && zf.r.jahre.length === 3);
+  const fu = nachbau.daten.tabellen[cfg.finanzuebersicht];
+  const jahreBlatt = fu.Jahre;
+  delete fu.Jahre;
+  const zf2 = await zaehle(() => mitDok.finanzen());
+  pruefe('ohne Blatt „Jahre“: nachschlagen, Stand und Kategorien trotzdem', zf2.n === 3 && zf2.r.jahre.length === 0 && kassen(zf2.r).map((v) => v.verband).join() === 'AHV,HBV');
+  const standBlatt = fu.Stand;
+  const katBlatt = fu.Kategorien;
+  delete fu.Stand;
+  delete fu.Kategorien;
+  fu.Jahre = jahreBlatt;
+  const zf3 = await zaehle(() => mitDok.finanzen());
+  pruefe('nur „Jahre“ (Verband ohne Kassenbuch): reicht für Stand und Verlauf', zf3.n === 3 && kassen(zf3.r).map((v) => `${v.verband}:${v.stand}`).join() === `HBV:31.12.${new Date().getFullYear() - 1}`);
+  delete fu.Jahre;
+  const keins = await zaehle(() => mitDok.finanzen().catch((e) => e));
+  pruefe('kein passendes Blatt: klare Meldung', /keines der Blätter/.test(keins.r?.message), keins.r?.message);
+  Object.assign(fu, { Stand: standBlatt, Kategorien: katBlatt, Jahre: jahreBlatt });
 
   // Mitglieder: das Blatt gleich lesen; nur wenn es fehlt, die Blätter nachschlagen
   const zm = await zaehle(() => mitDok.mitglieder());

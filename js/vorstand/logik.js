@@ -173,7 +173,11 @@ export function zahl(v) {
 
 const EURO = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 const EURO_RUND = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
-export const euro = (v, { rund = false } = {}) => (rund ? EURO_RUND : EURO).format(zahl(v));
+export const euro = (v, { rund = false } = {}) => {
+  const n = zahl(v);
+  // was auf null rundet, ohne Minus („0 €“ statt „-0 €“)
+  return (rund ? EURO_RUND : EURO).format((rund ? Math.round(n) : Math.round(n * 100) / 100) === 0 ? 0 : n);
+};
 
 /** Statusgruppen zählen: { gesamt, gruppen: [{ name, anzahl, status: [{ name, anzahl }] }], ohne } */
 // Übliche Abkürzungen im Adressverzeichnis zählen wie der ausgeschriebene Status (AH = Alter Herr, aB/iaB = aktiver/inaktiver

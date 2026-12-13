@@ -20,7 +20,7 @@ Warum eine geteilte Ablage: Dateien gehören dann dem Verein, nicht dem Amtsinha
 ## 3. Tabellen und Protokoll-Dokument
 
 - **„Vorstand-Daten“** legt am einfachsten die App an (Abschnitt 5, „Neu anlegen“). Von Hand: eine Tabelle mit den Blättern `Aufgaben`, `Sitzungen`, `Tagesordnung`, `Beschluesse`, `Zimmer`, `Fristen`, `Verlauf` und den Kopfzeilen aus [ENTWICKLUNG.md](ENTWICKLUNG.md), Abschnitt 4. Sie gehört in die Ablage „Vorstand“.
-- **„Finanzübersicht“:** eine leere Tabelle in der Ablage „Vorstand“. Die Blätter „Stand“ und „Kategorien“ legt das Skript beim ersten Lauf selbst an (Abschnitt 6). Tipp: Wer verhindern will, dass jemand die Zahlen von Hand ändert, schützt beide Blätter (Daten → Geschützte Blätter und Bereiche) und erlaubt das Bearbeiten nur den Kassenwarten.
+- **„Finanzübersicht“:** eine leere Tabelle in der Ablage „Vorstand“. Die Blätter „Stand“ und „Kategorien“ legt das Skript beim ersten Lauf selbst an (Abschnitt 6); das Blatt „Jahre“ für die Jahresabrechnung eines Verbands ohne Kassenbuch in Google Tabellen legt ihr von Hand an (Abschnitt 6a). Tipp: Wer verhindern will, dass jemand die Zahlen von Hand ändert, schützt beide Blätter (Daten → Geschützte Blätter und Bereiche) und erlaubt das Bearbeiten nur den Kassenwarten.
 - **Kassenbücher AHV und HBV** bleiben, wo sie sind – **nicht** in der Ablage „Vorstand“, sonst kann sie der ganze Vorstand lesen. Freigegeben nur für Kassenwart und Vorsitz (V6).
 - **Adressverzeichnis** (freiwillig): die vorhandene Tabelle des Schriftwarts; die Gruppe braucht Leserechte. Die App liest nur.
 - **Protokoll-Dokument** (freiwillig, V16): ein Google-Dokument für alle Sitzungen, in das der Vorstand gemeinsam mitschreibt. Am einfachsten legt es die App an (Abschnitt 5, „Neu anlegen“); danach in die Ablage „Vorstand“ verschieben – als Mitbearbeiter der Ablage darf die Gruppe es bearbeiten. Ein vorhandenes Dokument geht auch: Die App hängt ihre Abschnitte unten an und ändert nichts, was schon darin steht.
@@ -67,6 +67,20 @@ Bis `config.js` veröffentlicht ist, gelten die Eingaben nur auf dem eigenen Ger
 4. Der Kassenwart braucht Bearbeitungsrechte an der Finanzübersicht (als Mitglied der Gruppe hat er sie; sonst die Datei direkt für ihn freigeben).
 
 In die Übersicht kommen nur Summen: Kontostand, Einnahmen und Ausgaben des Jahres, Summen je Kategorie für die letzten Jahre, Anzahl und Summe offener Beiträge – keine Namen, keine Einzelbuchungen. Jeder Verband ersetzt nur seine eigenen Zeilen.
+
+## 6a. Jahresabrechnung von Hand (Verband ohne Kassenbuch in Google Tabellen, V21)
+
+Führt ein Verband sein Kassenbuch in anderer Software oder auf Papier (etwa der HBV), kommen seine Zahlen **einmal im Jahr** aus der Jahresabrechnung in die Finanzübersicht – am besten, sobald die Versammlung sie abgenommen hat. Daraus zeigt die App die Kasse („Stand 31.12.JJJJ · Jahresabrechnung“) und den **Verlauf der Jahre** (ab zwei Jahren).
+
+1. **Blatt „Jahre“** (einmal anlegen, Kopfzeile genau so): `verband | jahr | kontostand | darlehen | einnahmen | ausgaben`. Je Jahr eine Zeile, zum Beispiel `HBV | 2024 | …`:
+   - `kontostand`: Summe aller Konten **und** der Kasse am 31.12. (aus der Bilanz),
+   - `darlehen`: Restschuld aller Darlehen am 31.12. (`0`, wenn es keine gibt; leer, wenn unbekannt),
+   - `einnahmen`, `ausgaben`: „Summe Einnahmen“ und „Summe Ausgaben“ – oder leer lassen, wenn ihr die Kategorien einzeln eintragt (dann rechnet die App die Summen selbst).
+2. **Blatt „Kategorien“** (freiwillig, für „Nach Kategorien“): je Jahr und Posten der Jahresabrechnung eine Zeile `verband | jahr | kategorie | einnahmen | ausgaben`, der Betrag in der passenden Spalte, die andere `0`. Umbuchungen zwischen den Kassen des Verbands, die die Jahresabrechnung nicht in ihre „Summe Einnahmen“ zählt, nicht eintragen – sonst stimmt das Ergebnis nicht mehr mit der Abrechnung überein. Das Skript eines anderen Verbands lässt diese Zeilen stehen.
+3. **Nur Summen** (V6): keine Kontonummern, keine Namen von Banken oder Darlehensgebern, keine Einzelbuchungen. Für den Haushaltsplan gibt es (noch) kein Blatt.
+4. Zur Kontrolle in der App: **Einrichtung → „Verbindung prüfen“** nennt den Verband mit „(Jahresabrechnung JJJJ)“; unter **Finanzen** stimmt das Ergebnis eines Jahres mit Einnahmen minus Ausgaben der Abrechnung überein, und der Saldo (Guthaben minus Darlehen) ändert sich von Jahr zu Jahr um das Ergebnis, wenn nichts anderes (etwa ein neues Darlehen ohne Ausgabe) dazwischenkam.
+
+Bearbeiten dürfen die Blätter nur Kassenwarte und Vorsitz; wer Fehler von Hand verhindern will, schützt sie (Daten → Geschützte Blätter und Bereiche).
 
 ## 7. Für den Vorstand
 
