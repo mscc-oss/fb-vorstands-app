@@ -7,6 +7,7 @@
  *   Blatt „Kategorien“: verband | jahr | kategorie | einnahmen | ausgaben
  * Einzelbuchungen, Namen und Beitragsstände einzelner Personen verlassen das Kassenbuch nie.
  * AHV und HBV haben je ein Kassenbuch mit eigener Kopie dieses Skripts; jede ersetzt nur ihre eigenen Zeilen.
+ * Kommen die Buchungen aus den Kontoauszügen (Kontoauszuege.gs, V24), gilt als Stand das Ende des letzten Auszugs.
  *
  * Einrichten (einmal je Kassenbuch):
  *  1. Im Kassenbuch: Erweiterungen → Apps Script, diesen Text einfügen, speichern.
@@ -34,6 +35,7 @@ const EINSTELLUNGEN = {
     offen: 'Offen', // Spalte mit dem offenen Betrag je Mitglied
   },
   jahre: 3, // so viele Jahre nach Kategorien (das laufende eingerechnet)
+  kontoauszuege: 'Kontoauszüge', // Blatt von Kontoauszuege.gs – gibt es das Blatt, ist der Stand das Ende des letzten Auszugs
   stunde: 5, // Uhrzeit des täglichen Laufs (beim zweiten Kassenbuch am besten eine andere)
 };
 
@@ -108,11 +110,28 @@ function summenBerechnen(ss, e, jetzt) {
   }
   const offen = offeneBeitraege(ss, e);
   return {
-    stand: [e.verband, datumText(jetzt), runden(stand), runden(einJahr), runden(ausJahr), offen.anzahl, runden(offen.betrag)],
+    stand: [e.verband, datumText(standDatum(ss, e, jetzt)), runden(stand), runden(einJahr), runden(ausJahr), offen.anzahl, runden(offen.betrag)],
     kategorien: Object.values(kat)
       .sort((a, b) => b.jahr - a.jahr || a.kategorie.localeCompare(b.kategorie, 'de'))
       .map((k) => [e.verband, k.jahr, k.kategorie, runden(k.ein), runden(k.aus)]),
   };
+}
+
+/** Stand der Zahlen: heute – oder, wenn Kontoauszuege.gs Auszüge eingelesen hat, das Ende des letzten Auszugs */
+function standDatum(ss, e, jetzt) {
+  const sh = e.kontoauszuege ? ss.getSheetByName(e.kontoauszuege) : null;
+  if (!sh) return jetzt;
+  const werte = sh.getDataRange().getValues();
+  const kopf = (werte[0] || []).map(normal);
+  const iBis = kopf.indexOf('bis');
+  const iStatus = kopf.indexOf('status');
+  let bis = null;
+  for (const z of werte.slice(1)) {
+    if (iBis < 0 || (iStatus >= 0 && !/^eingelesen/i.test(String(z[iStatus] || '')))) continue;
+    const d = alsDatum(z[iBis]);
+    if (d && (!bis || d > bis)) bis = d;
+  }
+  return bis && bis < jetzt ? bis : jetzt;
 }
 
 /** Beitragsabgleich: nur Anzahl und Summe der offenen Beträge, keine Namen */

@@ -59,7 +59,7 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 
 *Seit V16:* Die Notizen schreibt der Vorstand gemeinsam in ein fortlaufendes Google-Dokument; die App setzt dort je Sitzung einen Abschnitt und trägt Ergebnisse, Beschlüsse und Aufgaben ein. `protokollId` enthält jetzt den Link zu diesem Abschnitt, `Protokoll.gs` entfällt. Druckansicht, Ergebnisse und Beschlüsse je Punkt bleiben.
 
-## V6 · Finanzen nur lesen – und nur Summen (ergänzt durch V21)
+## V6 · Finanzen nur lesen – und nur Summen (ergänzt durch V21 und V24)
 
 **Kontext:** Wer eine Tabelle lesen darf, kann alles darin lesen. Einzelbuchungen und Beitragsstände einzelner Personen in der App auszublenden wäre kein Schutz.
 
@@ -68,6 +68,8 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 **Folgen:** Keine Namen und keine Einzelbuchungen in der Ablage. Geprüft mit nachgebauten Tabellen in `tests/finanzuebersicht.test.mjs`.
 
 *Seit V21:* Ein Verband ohne Kassenbuch in Google Tabellen trägt einmal im Jahr die Summen seiner Jahresabrechnung von Hand in ein drittes Blatt „Jahre“ (und auf Wunsch in „Kategorien“) ein – auch das nur Summen.
+
+*Seit V24:* Die Buchungen des AHV-Kontos kommen aus den Kontoauszügen der Postbank ins Kassenbuch (`apps-script/Kontoauszuege.gs`) – ins Kassenbuch, nicht in die App; in die Ablage gehen weiter nur Summen.
 
 ## V7 · Online schreiben, offline lesen (Laden der App-Dateien: ersetzt durch V18)
 
@@ -282,3 +284,16 @@ Die Grafiken sind aus HTML und CSS gebaut, ohne Bibliothek (Regel 6): schmale S�
 
 **Folgen:** Keine neuen Dateien, keine CSP-Änderung, keine neue Verbindung. Der Start dauert beim ersten Öffnen gefühlt etwa 2 s statt eines Aufblitzens – gewollt; wer es eilig hat, tippt. Abgesichert durch den Klicktest (Größe auf Handy, Computer und bei 375 px „Sehr groß“, Ablauf und Zeiten, nur einmal je Sitzung, Antippen, Browser-Leiste hell und dunkel, ohne Überstand, „Bewegung reduzieren“); in allen übrigen Prüfungen ist es aus.
 
+## V24 · Kontoauszüge der Postbank ins Kassenbuch – die App bleibt bei Summen
+
+**Kontext:** Der AHV führt sein Konto bei der Postbank (Geschäftskunden); gewünscht war, das Konto in die App einzubinden. Ein direkter Zugriff – über einen lizenzierten Kontoinformationsdienst (PSD2) oder FinTS aus einer Banking-Software – hieße: Freigaben bei Dritten, regelmäßiges Bestätigen mit BestSign, Bankdaten außerhalb des Kassenbuchs und Einzelbuchungen mit Namen dort, wo sie nicht hingehören (V6). Die Postbank liefert jeden Monat einen Kontoauszug als PDF mit Textebene (Buchungstag, Valuta, Vorgang, Soll und Haben, Gegenseite, Verwendungszweck, alter und neuer Saldo); im Online-Banking gibt es die Umsätze außerdem als CSV.
+
+**Entscheidung:** Die Bank speist das **Kassenbuch**, nicht die App.
+
+- **Ablauf:** Der Kassenwart legt den Auszug (PDF, wahlweise CSV) in einen eigenen Drive-Ordner. `apps-script/Kontoauszuege.gs` – im Kassenbuch, im Konto des Kassenwarts, neben `Finanzuebersicht.gs` – liest ihn nachts oder auf Knopfdruck (Menü „Kontoauszüge“) und hängt jede Buchung als Zeile ans Blatt „Kassenbuch“ (Datum, Valuta, Vorgang, Gegenseite, Verwendungszweck, Betrag, Kategorie, Mandat, Auszug, Kennung); jede Datei bekommt eine Zeile im Blatt „Kontoauszüge“. Danach frischt es gleich die Finanzübersicht auf; als „Stand“ gilt dort das Ende des letzten eingelesenen Auszugs.
+- **PDF ohne Bibliothek:** `apps-script/PdfText.gs` liest die Wörter samt Lage selbst (Objekte, Entpacken, Schriften mit ToUnicode, Textbefehle) – nichts wird nachgeladen. Die Buchungen erkennt das Skript an den Spalten unter der Kopfzeile „Buchung Valuta Vorgang Soll Haben“; CSV-Spalten an ihren Namen (Buchungstag, Betrag oder Soll/Haben, …).
+- **Nichts Falsches ins Kassenbuch:** Ein PDF-Auszug wird nur übernommen, wenn alter Saldo + Buchungen = neuer Saldo (auf den Cent). Ändert die Bank ihr Layout, steht ein Fehler im Blatt „Kontoauszüge“ statt falscher Zahlen im Kassenbuch. Jede Buchung trägt eine Kennung (Tag, Betrag, Gegenseite, laufende Nummer): doppelt kommt nichts hinein, auch nicht bei derselben Datei zweimal oder sich überschneidenden CSV-Exporten. Passt der alte Saldo nicht zum letzten Auszug, vermerkt das Protokoll eine Lücke. Ist die IBAN eingestellt, bleiben Auszüge anderer Konten liegen.
+- **Kategorien schlägt das Skript vor:** wie zuletzt beim selben Mandat (derselbe Vertrag), sonst nach Stichworten (`regeln`), sonst wie zuletzt bei derselben Gegenseite – in dieser Reihenfolge, weil ein Mitglied Beiträge zahlt und spendet. Rücklastschriften zählen zur Einnahme, die sie zurückbuchen. Was nicht zuzuordnen ist, bleibt leer; einmal von Hand eingetragen, kennt das Skript den Fall beim nächsten Mal.
+- **Sparsam und rücksichtsvoll:** IBAN, BIC und Gläubiger-ID der Gegenseite kommen nicht ins Kassenbuch. Spalten, die das Skript nicht kennt (eigene Formeln, Belegnummern), fasst es nicht an, und es schreibt erst unter die letzte benutzte Zeile (auch unter eine Summenzeile). Mit `ab` übernimmt es erst Buchungen ab einem Tag – für ein Kassenbuch, das bis dahin von Hand geführt ist.
+
+**Folgen:** An der App ändert sich nichts: kein neuer Scope, kein neues Schreibziel (V4), weiter nur Summen (V6). Einmal im Monat legt der Kassenwart den Auszug ab – ein Handgriff, dafür kein Zugriff Dritter aufs Konto und kein Bank-Login in einem Skript. Beim Einrichten fragt Apps Script nach Zugriff auf Drive und Tabellen im Konto des Kassenwarts; gelesen wird in Drive nur der eingestellte Ordner. Der Abgleich der Beiträge je Mitglied bleibt im Kassenbuch (Blatt „Beiträge“, SUMIFS über Gegenseite oder Mandat); in die Finanzübersicht gehen davon nur Anzahl und Summe der offenen Beiträge. Getestet mit erfundenen Auszügen im Aufbau der Postbank (`tests/pdf-bauen.mjs`, `tests/kontoauszuege.test.mjs`) und an einem echten Auszug geprüft – nur lokal, nichts davon im Repository. Das CSV-Format der Postbank ist bisher nur an erfundenen Beispielen geprüft.

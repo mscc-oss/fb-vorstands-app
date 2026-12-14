@@ -20,7 +20,7 @@ Die App für den Vorstand: **Aufgaben, Vorstandssitzungen mit Tagesordnung, geme
 | **Beschlussbuch** | Alle Beschlüsse aus den Sitzungen auf einer Seite: Suche, Filter nach Jahr und Ergebnis, Abstimmung und Punkt, Weg zur Sitzung, druckbar |
 | **Termine und Fristen** | Vorstandskalender (anlegen, ändern, ganztägig) und – nur lesend – der Kalender der Verbindung. Fristen wie Vereinsregister, Steuer, Versicherungen oder DS-Meldung mit Zuständigkeit, auf Wunsch im Kalender; wiederkehrende rücken nach „Erledigt“ automatisch weiter |
 | **Mitglieder** | Aus dem Adressverzeichnis, nur lesend und ohne Verstorbene (Spalte „verstorben“ mit „x“): Zahlen nach Statusgruppen, runde Geburtstage der nächsten 90 Tage, Bundesjubiläen, Suche über alle Angaben, vorgefertigte Filter (Gruppe und Status, Geburtstag in 30 Tagen, Jubiläum, am Ort, ohne E-Mail, ohne Anschrift, Dekaden für Alter, aktiv und AH seit, Wohnregion, Berufsfeld); in der Liste „aktiv“ und „AH seit“. Je Person alles auf einen Tipp: Kontakt, Anschrift (Karte, kopieren), Geburtstag und Alter, Rezeption und Jahre im Bund, Kneipname, Beruf und weitere Spalten des Verzeichnisses – ohne Bank- und Beitragsdaten |
-| **Finanzen** | AHV und HBV: Kontostand, Einnahmen, Ausgaben und Ergebnis des Jahres, offene Beiträge (nur Anzahl und Summe) oder Darlehen, Summen nach Kategorie und Jahr und der **Verlauf der Jahre** als Grafik (Einnahmen und Ausgaben, Guthaben und Darlehen am Jahresende) – aus einer Übersicht, die ein Skript täglich aus den Kassenbüchern erzeugt; ein Verband ohne Kassenbuch in Google Tabellen trägt einmal im Jahr seine Jahresabrechnung ein. Keine Einzelbuchungen, keine Namen |
+| **Finanzen** | AHV und HBV: Kontostand, Einnahmen, Ausgaben und Ergebnis des Jahres, offene Beiträge (nur Anzahl und Summe) oder Darlehen, Summen nach Kategorie und Jahr und der **Verlauf der Jahre** als Grafik (Einnahmen und Ausgaben, Guthaben und Darlehen am Jahresende) – aus einer Übersicht, die ein Skript täglich aus den Kassenbüchern erzeugt; ein Verband ohne Kassenbuch in Google Tabellen trägt einmal im Jahr seine Jahresabrechnung ein. Ins Kassenbuch des AHV liest ein zweites Skript die Kontoauszüge der Postbank (PDF oder CSV) – geprüft auf den Cent, ohne Doppelte, Kategorien vorgeschlagen. Keine Einzelbuchungen, keine Namen in der App |
 | **Vermietungen** | Zimmerliste wie bisher in Google Tabellen: je Zimmer Bewohner, Mietbeginn und -ende, Lage, Fläche, Miete, Nebenkosten, Internet, Warmmiete (gerechnet), Kaution, Nachmieter und Anmerkungen; Filter frei, Auszug bald, ohne Nachmieter; „Nachmieter zieht ein“ mit einem Tipp; Verweis auf den Vertrag in Drive. Die bisherige Liste lässt sich einmal übernehmen |
 | **Einrichtung** | Für Admins: Tabellen, Kalender, Protokoll-Dokument und Ordner verbinden, „Vorstand-Daten“ mit allen Blättern und ein leeres Protokoll-Dokument anlegen, alles lesend prüfen, Konfiguration herunterladen |
 | **Für alle** | Schriftgröße bis „Sehr groß“, hell oder dunkel, installierbar, startet sofort aus dem Speicher und ist offline lesbar, Demo mit erfundenen Daten |
@@ -51,7 +51,7 @@ python3 tools/serve.py
 2. In der Google Cloud Console eine OAuth-Client-ID (Webanwendung, intern) anlegen.
 3. GitHub Pages einschalten (Settings → Pages → „GitHub Actions“); jeder Push auf `main` veröffentlicht die App.
 4. In der App unter **Einrichtung**: Client-ID, Tabellen, Kalender, Protokoll-Dokument und Ordner eintragen, „Vorstand-Daten“ und Protokoll-Dokument neu anlegen, prüfen, `config_vorstand.json` in die Ablage legen und `config.js` ins Repository.
-5. Die Kassenwarte richten `apps-script/Finanzuebersicht.gs` in ihren Kassenbüchern ein; ein Verband ohne Kassenbuch in Google Tabellen trägt einmal im Jahr seine Jahresabrechnung ins Blatt „Jahre“ ein ([EINRICHTUNG.md](docs/EINRICHTUNG.md), Abschnitt 6a).
+5. Die Kassenwarte richten `apps-script/Finanzuebersicht.gs` in ihren Kassenbüchern ein; ein Verband ohne Kassenbuch in Google Tabellen trägt einmal im Jahr seine Jahresabrechnung ins Blatt „Jahre“ ein ([EINRICHTUNG.md](docs/EINRICHTUNG.md), Abschnitt 6a). Der Kassenwart des AHV lässt die Kontoauszüge der Postbank einlesen (`apps-script/Kontoauszuege.gs` mit `PdfText.gs`, Abschnitt 6b).
 
 **Prüfen:**
 
@@ -66,10 +66,11 @@ Dieselben Tests laufen bei jedem Pull Request automatisch (GitHub Actions); ver�
 
 - [docs/EINRICHTUNG.md](docs/EINRICHTUNG.md) – Einrichtung, Amtswechsel, Fehlerbehebung (für Admins)
 - [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) – Aufbau, Datenmodell, Wächter, Schnittstellen, Tests, offene Punkte
-- [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) – Entwicklungsentscheidungen V1–V23 mit Begründung
+- [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) – Entwicklungsentscheidungen V1–V24 mit Begründung
 - [docs/LOESUNGSVORSCHLAG.md](docs/LOESUNGSVORSCHLAG.md) – Lösungsvorschlag für den Vorstand mit offenen Fragen
 - [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md) – verbindliche Kurzregeln für KI-Assistenten
 - [apps-script/Finanzuebersicht.gs](apps-script/Finanzuebersicht.gs) – für die Kassenwarte: schreibt täglich die Summen in die Finanzübersicht
+- [apps-script/Kontoauszuege.gs](apps-script/Kontoauszuege.gs) mit [apps-script/PdfText.gs](apps-script/PdfText.gs) – für den Kassenwart des AHV: liest die Kontoauszüge der Postbank ins Kassenbuch
 - [config_vorstand.beispiel.json](config_vorstand.beispiel.json) – Vorlage für die private Konfiguration
 
 ## Technik in Kürze

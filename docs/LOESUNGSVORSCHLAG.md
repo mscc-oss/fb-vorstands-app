@@ -12,7 +12,7 @@ Eine App, mit der der Vorstand seine Aufgaben managt und den Überblick über de
 |---|---|
 | **Cockpit** | Startseite: meine offenen Aufgaben, nächste Vorstandssitzung mit Tagesordnung, Fristen der nächsten 30 Tage, Kassenstände AHV/HBV, belegte und freie Zimmer, nächste Termine; dazu „Bund in Zahlen“ als Grafiken: Nachwuchs je Jahr, Altersstruktur mit der Lebenserwartung, Keilbedarf nach der Sterbetafel des Statistischen Bundesamts; Mitgliederstruktur: Alte Herren je Aktivem heute und in zehn Jahren, Wohnorte nach Region, Berufsfelder – ein Tipp zeigt die Mitglieder dort |
 | **Mitglieder** | Zahlen nach Status (Aktivitas, Altherrenschaft …), runde Geburtstage und Bundesjubiläen, Suche im Adressverzeichnis mit vorgefertigten Filtern (Gruppe, Geburtstag bald, Jubiläum, am Ort, ohne E-Mail oder Anschrift, Dekaden für Alter, aktiv und AH seit, Wohnregion, Berufsfeld); je Person alle Angaben – Kontakt, Anschrift, Geburtstag, Rezeption, aktiv, AH seit, Kneipname, Beruf und weitere Spalten, ohne Bank- und Beitragsdaten; Verstorbene (Spalte „verstorben“ mit „x“) ausgeblendet – nur lesend |
-| **Finanzen AHV/HBV** | Kontostand, Einnahmen und Ausgaben nach Kategorie und Jahr, Zahl und Summe der offenen Beiträge oder Darlehen, der Verlauf der Jahre als Grafik – aus einer Finanzübersicht, die ein kleines Skript täglich aus den Kassenbüchern erzeugt (ein Verband ohne Kassenbuch in Google Tabellen trägt einmal im Jahr seine Jahresabrechnung ein); nur lesend |
+| **Finanzen AHV/HBV** | Kontostand, Einnahmen und Ausgaben nach Kategorie und Jahr, Zahl und Summe der offenen Beiträge oder Darlehen, der Verlauf der Jahre als Grafik – aus einer Finanzübersicht, die ein kleines Skript täglich aus den Kassenbüchern erzeugt (ein Verband ohne Kassenbuch in Google Tabellen trägt einmal im Jahr seine Jahresabrechnung ein); ins Kassenbuch des AHV kommen die Buchungen aus den Kontoauszügen der Postbank; nur lesend |
 | **Aufgaben** | Wer macht was bis wann; Liste nach Fälligkeit, Filter nach Bereich, „meine“ und „erledigt“; mehrere Aufgaben in einem Fenster, direkt aus dem Protokoll anlegen |
 | **Termine & Fristen** | Vorstandskalender (Sitzungen, Fristen wie Vereinsregister, Steuer, Versicherungen, DS-Meldungen) plus die Termine der Verbindung zum Mitlesen; wiederkehrende Fristen rücken nach „Erledigt“ weiter |
 | **Sitzungen** | Neue Sitzung samt Tagesordnung in einem Fenster; Punkte einreichen ohne Dialog (jeder im Vorstand); Notizen schreiben alle gemeinsam in ein fortlaufendes Protokoll-Dokument (Google Docs), in das die App je Sitzung einen Abschnitt setzt; Anwesenheit und je TOP Ergebnis, Beschlüsse und Aufgaben in einem Fenster – die App trägt sie ins Dokument ein; dazu die Druckansicht und ein durchsuchbares Beschlussbuch; im Kalendertermin steht die Tagesordnung |
@@ -37,7 +37,7 @@ Annahme zu den Kürzeln: **AHV** = Altherrenverband, **HBV** = Hausbauverein (bi
 
 **V7 · Online schreiben, offline lesen.** Gelesenes wird zwischengespeichert, Änderungen gehen nur online hinaus. So gibt es keine Konflikte durch spät nachgereichte Offline-Änderungen.
 
-Bei der Umsetzung kamen hinzu: **V8** ein Backend für Google und Demo, **V9** Zugang über die private Konfiguration, **V10** die Einrichtung legt höchstens eine Tabelle an, **V11** Sitzungen und Fristen in Tabelle und Kalender zugleich, **V12** Zimmerliste statt einzelner Mietverhältnisse, **V13** Updates ohne Ausfall (Zwischenspeicher, fehlende Blätter), **V14** eine fehlerhafte Konfiguration sperrt niemanden aus, **V15** wenige Klicks (Zusammengehöriges in einem Fenster), **V16** ein fortlaufendes Protokoll-Dokument für die gemeinsamen Notizen, **V17** automatische Tests vor jeder Veröffentlichung, **V18** schneller Start aus dem Speicher und weniger Wege übers Netz beim Speichern, **V19** alle Angaben je Mitglied ohne Bank- und Beitragsdaten, **V20** Bund in Zahlen im Cockpit (Nachwuchs, Altersstruktur, Keilbedarf nach der Sterbetafel), **V21** Verlauf der Jahre in den Finanzen, auch aus der Jahresabrechnung eines Verbands ohne Kassenbuch in Google Tabellen, **V22** Mitgliederstruktur im Cockpit (Alte Herren je Aktivem, Wohnorte, Berufe) mit dem Weg zur gefilterten Liste, **V23** Startbild mit dem Wappen wie ein Film-Intro, nach der Größe des Bildschirms – siehe [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md).
+Bei der Umsetzung kamen hinzu: **V8** ein Backend für Google und Demo, **V9** Zugang über die private Konfiguration, **V10** die Einrichtung legt höchstens eine Tabelle an, **V11** Sitzungen und Fristen in Tabelle und Kalender zugleich, **V12** Zimmerliste statt einzelner Mietverhältnisse, **V13** Updates ohne Ausfall (Zwischenspeicher, fehlende Blätter), **V14** eine fehlerhafte Konfiguration sperrt niemanden aus, **V15** wenige Klicks (Zusammengehöriges in einem Fenster), **V16** ein fortlaufendes Protokoll-Dokument für die gemeinsamen Notizen, **V17** automatische Tests vor jeder Veröffentlichung, **V18** schneller Start aus dem Speicher und weniger Wege übers Netz beim Speichern, **V19** alle Angaben je Mitglied ohne Bank- und Beitragsdaten, **V20** Bund in Zahlen im Cockpit (Nachwuchs, Altersstruktur, Keilbedarf nach der Sterbetafel), **V21** Verlauf der Jahre in den Finanzen, auch aus der Jahresabrechnung eines Verbands ohne Kassenbuch in Google Tabellen, **V22** Mitgliederstruktur im Cockpit (Alte Herren je Aktivem, Wohnorte, Berufe) mit dem Weg zur gefilterten Liste, **V23** Startbild mit dem Wappen wie ein Film-Intro, nach der Größe des Bildschirms, **V24** Kontoauszüge der Postbank ins Kassenbuch – die App bleibt bei Summen – siehe [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md).
 
 ## 3. Aufbau
 
@@ -66,6 +66,7 @@ flowchart LR
   C -->|nur lesen| AV[(Adressverzeichnis)]
   C -->|nur lesen| VBK[Kalender der Verbindung]
   KB[(Kassenbücher AHV / HBV)] -.->|Finanzuebersicht.gs, täglich| FU
+  BA[Kontoauszüge der Postbank] -.->|Kontoauszuege.gs, nachts| KB
 ```
 
 **Ansichten** kennen nur das Backend. Das **Backend** (`js/backend/backend.js`) übersetzt in Google-Aufrufe; jeder ändernde Aufruf geht durch den **Wächter** (`js/vorstand/waechter.js`) – mit Google über `api()` in `js/google/client.js`, in der Demo über einen Nachbau der Google-APIs, der denselben Wächter benutzt. Die **Tabellen-Schicht** (`js/vorstand/tabelle.js`) behandelt die Blätter von „Vorstand-Daten“ wie Datensätze – lesen, anlegen, ändern, archivieren – und schreibt dabei genau so, wie der Wächter es zulässt.
@@ -122,6 +123,8 @@ Jedes Blatt beginnt mit den Spalten `id`, `erstellt`, `erstelltVon`, `geaendert`
 
 Welche Spalten des Kassenbuchs Datum, Betrag (eine Spalte mit Vorzeichen oder Einnahme/Ausgabe getrennt) und Kategorie enthalten, trägt der Kassenwart oben im Skript ein (`EINSTELLUNGEN`) – das Skript läuft in seinem Konto neben seinen Daten und braucht die Konfiguration des Vorstands nicht.
 
+**Kontoauszüge (V24):** Das Konto des AHV liegt bei der Postbank. Statt die Bank an die App anzuschließen (Freigaben bei Dritten, Einzelbuchungen mit Namen), liest ein zweites Skript im Kassenbuch die monatlichen Kontoauszüge (PDF, wahlweise CSV) aus einem Ordner des Kassenwarts ein: jede Buchung eine Zeile, die Kategorie vorgeschlagen, übernommen nur, wenn alter Saldo und Buchungen den neuen Saldo ergeben, nichts doppelt, Lücken gemeldet. Danach steht die Finanzübersicht auf dem Ende des letzten Auszugs – in die App kommen weiter nur Summen.
+
 ## 5. Wächter-Regeln
 
 Erlaubt ist nur, was hier steht – alles andere wird vor dem Absenden blockiert:
@@ -146,10 +149,10 @@ Der Vorstand verarbeitet diese Daten ohnehin; neu ist nur der Ort. Zu ergänzen 
 
 | Schritt | Inhalt | Stand |
 |---|---|---|
-| **0 Grundlage** | Ausmisten, neues `AGENTS.md`, Entscheidungen V1–V23, Zugangsprüfung, Demo-Daten; Schema, Wächter und Tabellen-Schicht | umgesetzt |
+| **0 Grundlage** | Ausmisten, neues `AGENTS.md`, Entscheidungen V1–V24, Zugangsprüfung, Demo-Daten; Schema, Wächter und Tabellen-Schicht | umgesetzt |
 | **1 Aufgaben + Sitzungen** | Aufgaben, Tagesordnung, Ergebnisse und Beschlüsse je TOP, gemeinsame Notizen im fortlaufenden Protokoll-Dokument (V16), Protokoll als Druckansicht | umgesetzt |
 | **2 Termine & Fristen** | Vorstandskalender, wiederkehrende Fristen, Erinnerung im Cockpit | umgesetzt |
-| **3 Mitglieder + Finanzen** | Kennzahlen und alle Angaben je Person aus dem Adressverzeichnis (V19); `Finanzuebersicht.gs` in den Kassenbüchern, Übersicht in der App, Verlauf der Jahre auch aus der Jahresabrechnung (V21) | umgesetzt |
+| **3 Mitglieder + Finanzen** | Kennzahlen und alle Angaben je Person aus dem Adressverzeichnis (V19); `Finanzuebersicht.gs` in den Kassenbüchern, Übersicht in der App, Verlauf der Jahre auch aus der Jahresabrechnung (V21), Kontoauszüge der Postbank ins Kassenbuch (V24) | umgesetzt |
 | **4 Vermietungen** | Zimmerliste wie bisher, Nachmieter, Auszüge, Verweis auf Verträge; einmalige Übernahme der bisherigen Liste (V12) | umgesetzt |
 | **5 Einrichtung** | Assistent: Tabellen und Kalender verbinden, „Vorstand-Daten“ aus dem Schema anlegen und prüfen, Konfiguration herunterladen | umgesetzt |
 

@@ -82,6 +82,44 @@ Führt ein Verband sein Kassenbuch in anderer Software oder auf Papier (etwa der
 
 Bearbeiten dürfen die Blätter nur Kassenwarte und Vorsitz; wer Fehler von Hand verhindern will, schützt sie (Daten → Geschützte Blätter und Bereiche).
 
+## 6b. Kontoauszüge der Postbank einlesen (Kassenwart AHV, V24)
+
+Statt jede Buchung abzutippen, liest das Kassenbuch die Kontoauszüge selbst ein: Jede Buchung wird eine Zeile, die Kategorie schlägt das Skript vor, und die Finanzübersicht steht danach auf dem Ende des letzten Auszugs. In die Ablage und die App kommen weiter nur Summen (V6).
+
+**Einmal einrichten**
+
+1. In Drive einen **Ordner für die Kontoauszüge** anlegen – nur für Kassenwart und Vorsitz, **nicht** in der Ablage „Vorstand“. Seine ID steht in der Adresse: `…/drive/folders/<ID>`.
+2. Im Kassenbuch (Google Tabelle): **Erweiterungen → Apps Script**. Zwei Skriptdateien anlegen (links „+“ → „Skript“): **„Kontoauszuege“** mit dem Inhalt von `apps-script/Kontoauszuege.gs` und **„PdfText“** mit dem Inhalt von `apps-script/PdfText.gs`. Steht `Finanzuebersicht.gs` noch nicht im Projekt, gleich mit einrichten (Abschnitt 6) – dann frischt jedes Einlesen die Finanzübersicht sofort auf.
+3. Oben in `AUSZUG_EINSTELLUNGEN` eintragen:
+   - `ordner`: die ID des Ordners;
+   - `iban`: die IBAN des AHV-Kontos – Auszüge anderer Konten bleiben dann liegen;
+   - `ab`: nur wenn das Kassenbuch bis zu einem Tag schon von Hand geführt ist, etwa `'01.01.2027'` – frühere Buchungen aus den Auszügen übernimmt das Skript dann nicht;
+   - `spalten`: die Spaltennamen im Kassenbuch, falls sie anders heißen. Fehlt das Blatt „Kassenbuch“, legt das Skript es an (Datum, Valuta, Vorgang, Gegenseite, Verwendungszweck, Betrag, Kategorie, Mandat, Auszug, Kennung); die Spalte „Kennung“ ergänzt es selbst. Andere Spalten – eigene Formeln, Belegnummern – lässt es in Ruhe;
+   - `regeln`: Stichworte für die eigenen Kategorien, die Namen genau wie im Kassenbuch.
+4. Die Funktion **`kontoauszuegeEinrichten`** auswählen und ausführen, Berechtigungen bestätigen. Sie legt den nächtlichen Lauf und das Menü **„Kontoauszüge“** an und liest gleich ein, was schon im Ordner liegt.
+
+**Jeden Monat**
+
+1. Im Online-Banking der Postbank den Kontoauszug als **PDF** herunterladen (nicht scannen) und in den Ordner legen. Statt des PDFs geht auch der Umsatz-Export als **CSV**.
+2. Das Skript liest ihn nachts ein; sofort geht es im Kassenbuch über **Kontoauszüge → Jetzt einlesen**.
+3. Leere Kategorien im Kassenbuch nachtragen. Das Skript merkt es sich: Beim nächsten Mal schlägt es für dasselbe Mandat oder dieselbe Gegenseite dieselbe Kategorie vor.
+
+**Was im Blatt „Kontoauszüge“ steht** (eine Zeile je Datei)
+
+- **eingelesen** – alles gut. „… standen schon im Kassenbuch“: dieselben Buchungen kamen schon einmal, nichts wurde doppelt eingetragen.
+- **Lücke: … fehlt ein Auszug?** – der alte Saldo passt nicht zum neuen Saldo des Auszugs davor. Den fehlenden Auszug in den Ordner legen; er kommt beim nächsten Lauf dazu.
+- **Fehler: Summe stimmt nicht** – nicht eingelesen, weil alter Saldo und Buchungen nicht den neuen Saldo ergeben. Meist hat die Bank den Aufbau des Auszugs geändert: Datei aufheben und den Admins Bescheid geben.
+- **Fehler: anderes Konto**, **kein Kontoauszug der Postbank erkannt**, **keine Textebene** (Scan) – die Datei bleibt liegen.
+
+Eine Datei, die schon im Blatt steht, liest das Skript nicht noch einmal. Soll sie erneut eingelesen werden, ihre Zeile im Blatt „Kontoauszüge“ löschen.
+
+**Beiträge je Mitglied abgleichen** (freiwillig, für „offene Beiträge“ in der App): im Kassenbuch ein Blatt „Beiträge“ mit einer Zeile je Mitglied – in Spalte A der Name wie in der Lastschrift („Gegenseite“), in B das Soll –, dazu die Spalten „Gezahlt“ und „Offen“, für 2026 etwa (mit Semikolons, wie in einer Tabelle mit deutschen Einstellungen):
+
+- Gezahlt: `=SUMIFS(Kassenbuch!F:F; Kassenbuch!D:D; A2; Kassenbuch!G:G; "Mitgliedsbeiträge"; Kassenbuch!A:A; ">="&DATE(2026;1;1); Kassenbuch!A:A; "<"&DATE(2027;1;1))`
+- Offen: `=MAX(0; B2-C2)`
+
+Rücklastschriften sind negativ und ziehen den Beitrag wieder ab. In `Finanzuebersicht.gs` dann `beitraege: { blatt: 'Beiträge', offen: 'Offen' }` eintragen – in die Übersicht gehen nur Anzahl und Summe der offenen Beträge.
+
 ## 7. Für den Vorstand
 
 - Adresse: `https://mscc-oss.github.io/fb-vorstands-app/` – installierbar: iPhone in Safari über Teilen → „Zum Home-Bildschirm“, Android in Chrome über das Menü → „Zum Startbildschirm hinzufügen“.
@@ -99,7 +137,7 @@ Bearbeiten dürfen die Blätter nur Kassenwarte und Vorsitz; wer Fehler von Hand
 1. In der Gruppe `vorstand@…` die neuen Amtsträger aufnehmen, die alten entfernen. Damit verlieren die alten den Zugang zur App und zu allen Dateien der Ablage.
 2. In `config_vorstand.json` `rollen` und ggf. `admins` anpassen: in der App unter Einrichtung ändern, herunterladen und in Drive über **Rechtsklick → Dateiinformationen → Versionen verwalten → Neue Version hochladen** ersetzen – so bleibt die Drive-ID gleich und `config.js` muss nicht geändert werden.
 3. Vorstandskalender: Liegt er im Konto einer Person statt eines Amtskontos, die Inhaberschaft übertragen.
-4. Finanzübersicht: Der tägliche Lauf läuft im Konto dessen, der `einrichten` ausgeführt hat. Der neue Kassenwart führt `einrichten` einmal selbst aus; der alte Lauf endet, sobald das alte Konto keinen Zugriff mehr hat.
+4. Finanzübersicht: Der tägliche Lauf läuft im Konto dessen, der `einrichten` ausgeführt hat. Der neue Kassenwart führt `einrichten` einmal selbst aus; der alte Lauf endet, sobald das alte Konto keinen Zugriff mehr hat. Ebenso bei den Kontoauszügen (V24): `kontoauszuegeEinrichten` einmal selbst ausführen; dazu braucht der neue Kassenwart den Ordner mit den Auszügen.
 
 ## 9. Protokoll-Dokument nachträglich einrichten
 

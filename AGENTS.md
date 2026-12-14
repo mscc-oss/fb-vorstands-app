@@ -1,6 +1,6 @@
 # Leitfaden für KI-Assistenten und Entwickler
 
-Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt gegen Google Workspace läuft. Sie ist aus der Mitglieder-App entstanden, schreibt aber – eng begrenzt – in eine Tabelle, einen Kalender und ihre Abschnitte im Protokoll-Dokument. Ausführlich: [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) (Aufbau, Datenmodell, Wächter, Tests) und [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) (warum es so ist, V1–V23). Diese Datei ist die verbindliche Kurzfassung.
+Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt gegen Google Workspace läuft. Sie ist aus der Mitglieder-App entstanden, schreibt aber – eng begrenzt – in eine Tabelle, einen Kalender und ihre Abschnitte im Protokoll-Dokument. Ausführlich: [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) (Aufbau, Datenmodell, Wächter, Tests) und [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md) (warum es so ist, V1–V24). Diese Datei ist die verbindliche Kurzfassung.
 
 ## Unverhandelbare Regeln
 
@@ -21,7 +21,7 @@ Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt ge
 1. `python3 tools/serve.py` starten, unter http://localhost:8080 „Demo mit erfundenen Daten ansehen“.
 2. Ändern; neue oder entfernte App-Dateien oder geänderte Importe beim Start → `python3 tools/update_sw.py` (Dateiliste des Service Workers und Startmodule in `index.html`, V18).
 3. Prüfen (alles muss grün sein):
-   - `for t in tests/*.test.mjs; do node "$t"; done` – Wächter, Tabellen-Schicht, Fachlogik, Zimmer, Backend gegen den Nachbau, `Finanzuebersicht.gs`, Service Worker, Zwischenspeicher
+   - `for t in tests/*.test.mjs; do node "$t"; done` – Wächter, Tabellen-Schicht, Fachlogik, Zimmer, Backend gegen den Nachbau, `Finanzuebersicht.gs`, Kontoauszüge (`Kontoauszuege.gs`, `PdfText.gs`), Service Worker, Zwischenspeicher
    - `python3 tests/klicktest.py` – Klicktest im Browser (Handy, Tablet, Computer, Schriftstufe „Sehr groß“), 0 blockierte Anfragen, Service Worker wie veröffentlicht; Bildschirmfotos landen in `tests/ausgabe/`
    - Beides läuft auch bei jedem Pull Request (`.github/workflows/tests.yml`); veröffentlicht wird nur bei Grün (V17)
 4. **Dokumentation mitpflegen** (Pflicht bei jeder Änderung):
@@ -36,7 +36,7 @@ Vorstands-App der Frankonia-Brunonia: eine PWA ohne Build-Schritt, die direkt ge
 - Fachlicher Kern ohne Oberfläche: `js/vorstand/` – `schema.js` (Datenmodell), `waechter.js` (Schreibregeln), `tabelle.js` (Tabellen-Schicht), `logik.js` (Fälligkeiten, Zählungen, Jubiläen), `zimmer.js` (Zimmer, Kennzahlen, Übernahme der bisherigen Zimmerliste), `finanzen.js` (Finanzübersicht: Kassen, Verlauf der Jahre, V21), `adressen.js` (Adressverzeichnis lesen), `bund.js` (Nachwuchs, Altersstruktur, Keilbedarf, V20; Alte Herren je Aktivem, V22), `merkmale.js` (Wohnregion und Berufsfeld je Person, V22), `sterbetafel.js` (Sterbetafel des Statistischen Bundesamts), `protokolldok.js` (Abschnitte und Bereiche im Protokoll-Dokument, V16), `nachbau.js` (Google-Nachbau für Demo und Tests)
 - Backend: `js/backend/backend.js`; Demo-Daten: `js/backend/demo.js`
 - Seiten: `js/views/<bereich>.js` – `cockpit` (mit `bundgrafiken`: Bund in Zahlen und Mitgliederstruktur, V20, V22), `aufgaben`, `sitzungen` (Liste, Sitzung, Druckansicht des Protokolls), `protokollfenster` (Protokoll schreiben), `beschluesse` (Beschlussbuch), `termine` (Fristen und Termine), `mitglieder`, `finanzen` (mit „Verlauf der Jahre“, V21), `vermietungen`, `mehr` (Mehr, Einstellungen, Über), `einrichtung`, `login`; gemeinsame Bausteine: `js/views/teile.js` (Laden, Formular-Fenster, Aufgaben-Fenster, Schnelleingabe „Punkt einreichen“, Weg ins Protokoll-Dokument), `js/views/diagramm.js` (Säulen samt Tabelle „Zahlen“ und Balken für Kategorien, für Cockpit und Finanzen)
-- Skript für die Kassenwarte: `apps-script/Finanzuebersicht.gs`
+- Skripte für die Kassenwarte – laufen im Kassenbuch, nicht in der App: `apps-script/Finanzuebersicht.gs` (Summen in die Finanzübersicht), `apps-script/Kontoauszuege.gs` mit `apps-script/PdfText.gs` (Kontoauszüge der Postbank ins Kassenbuch, V24; Testauszüge mit erfundenen Inhalten: `tests/pdf-bauen.mjs`)
 - Gestaltung: `css/app.css` (Tokens in `:root`, dunkle Darstellung unter `html[data-theme="dunkel"]` – neue Farbliterale brauchen dort einen Gegenpart; eigene Bausteine im Block „Vorstands-App“ am Ende)
 - Service Worker und Laden (V18): `sw.js` (App aus dem Speicher der Version, neue Version erst auf Wunsch), `tools/update_sw.py` (Dateiliste, Startmodule); schwere Fenster per `import()` erst beim Öffnen; mehrere Schreibschritte mit einem Verlauf (`tabelle.mitVerlauf`), Unabhängiges gleichzeitig
 - Tests: `tests/`; Werkzeuge: `tools/`
