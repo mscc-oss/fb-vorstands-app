@@ -68,6 +68,14 @@ gesperrt('Finanzübersicht', 'PUT', `${S}/FU/values/Stand!A2:G2?${RAW}`);
 gesperrt('Adressverzeichnis', 'PUT', `${S}/AV/values/Tabelle1!A2:K2?${RAW}`);
 erlaubt('Lesen bleibt frei', 'GET', `${S}/KB-AHV/values/Kassenbuch!A1:F`);
 
+// ---- Kontoauszüge (V25): nur die Summen in „Vorstand-Daten“ – Kassenbuch und Finanzübersicht bleiben gesperrt
+erlaubt('Summen eines Kontoauszugs anhängen', 'POST', `${S}/VD/values/'Kontoauszuege'!A1:append?${NEU}`);
+erlaubt('Kontoauszug archivieren (eine Zeile)', 'POST', `${S}/VD/values:batchUpdate`, { valueInputOption: 'RAW', data: [{ range: "'Kontoauszuege'!A3:P3" }] });
+gesperrt('Kontoauszug: Kopfzeile ändern', 'PUT', `${S}/VD/values/'Kontoauszuege'!A1:P1?${RAW}`);
+gesperrt('Kontoauszug: Zeilen leeren', 'POST', `${S}/VD/values/'Kontoauszuege'!A2:P9:clear`);
+gesperrt('Kontoauszug: Buchungen ins Kassenbuch', 'POST', `${S}/KB-AHV/values/Kassenbuch!A1:append?${NEU}`);
+gesperrt('Kontoauszug: Stand in die Finanzübersicht', 'POST', `${S}/FU/values/'Stand'!A1:append?${NEU}`);
+
 // ---- Kalender
 erlaubt('Sitzung anlegen', 'POST', `${C}/vk@group/events`);
 erlaubt('Sitzung ändern', 'PATCH', `${C}/vk@group/events/e1`, { start: {}, end: {} });

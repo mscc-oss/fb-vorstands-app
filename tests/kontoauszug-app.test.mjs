@@ -1,0 +1,180 @@
+// Ausführen: node tests/kontoauszug-app.test.mjs
+// Kontoauszug in der App (V25): Die Abschrift der Apps-Script-Dateien passt und läuft als ES-Modul (strikter Modus); vom
+// Auszug bleiben nur Summen (auch über den Jahreswechsel); Einordnen (neu, doppelt, überschneidet, anderes Konto,
+// umgeleitet, Lücke); Stand je Verband und das Zusammenspiel mit Kassenbuch und Jahresabrechnung. Zuletzt der ganze Weg
+// im Nachbau: In „Vorstand-Daten“ landen nur Summen – kein Name, kein Verwendungszweck, nichts anderswo.
+// Alle Namen, Konten und Beträge sind frei erfunden.
+import { readFileSync } from 'node:fs';
+import { pdfBauen, auszugBauen } from './pdf-bauen.mjs';
+import { summenAus, auszugLesen, einordnen, zeilenFuer, auszugName } from '../js/vorstand/kontoauszug.js';
+import { Kontoauszug } from '../js/vorstand/kontoauszug-skript.js';
+import { auszuegeAus, auszugStand, auszuegeVon, kassen, finanzenAusZeilen } from '../js/vorstand/finanzen.js';
+import { datensatzZuZeile, spaltenVon } from '../js/vorstand/schema.js';
+import { erzeugeDemo } from '../js/backend/demo.js';
+
+let ok = 0;
+let fehler = 0;
+const pruefe = (name, b, info = '') => (b ? ok++ : (fehler++, console.error('✗', name, info)));
+const gleich = (name, ist, soll) => pruefe(name, JSON.stringify(ist) === JSON.stringify(soll), `ist ${JSON.stringify(ist)}, soll ${JSON.stringify(soll)}`);
+const wirft = (name, fn, muster, grund = '') => {
+  try {
+    fn();
+    pruefe(name, false, 'kein Fehler');
+  } catch (e) {
+    pruefe(name, muster.test(e.message) && e.code === 'eingabe' && (!grund || e.grund === grund), `${e.code} ${e.grund} ${e.message}`);
+  }
+};
+
+// ---- Abschrift der Skripte (tools/kontoauszug_modul.py)
+const modul = readFileSync(new URL('../js/vorstand/kontoauszug-skript.js', import.meta.url), 'utf8');
+let rest = modul;
+for (const q of ['PdfText.gs', 'Kontoauszuege.gs']) {
+  const gs = readFileSync(new URL(`../apps-script/${q}`, import.meta.url), 'utf8').replace(/\n+$/, '');
+  pruefe(`Abschrift enthält ${q} unverändert (sonst: python3 tools/kontoauszug_modul.py)`, modul.includes(gs));
+  rest = rest.replace(gs, '');
+}
+pruefe('… sonst nur Kommentare und der Export am Ende', rest.split('\n').every((z) => !z.trim() || z.startsWith('//') || z === 'export { PdfText, Kontoauszug };')
+  && modul.trimEnd().endsWith('export { PdfText, Kontoauszug };'));
+pruefe('… läuft als ES-Modul im strikten Modus', typeof Kontoauszug.postbankPdf === 'function');
+
+// ---- Auszug lesen: nur Summen
+const KONTO = 'DE00 1234 5678 9012 3456 78';
+const b = (tag, cent, name, zweck, jahr = 2026) => ({
+  tag, jahr, cent, zeilen: [cent < 0 ? 'SEPA Überweisung an' : 'SEPA Überweisung von', name, 'Verwendungszweck/ Kundenreferenz', zweck],
+});
+const pdf = (o, optionen = {}) => auszugBauen({ anlage: false, iban: KONTO, ...o }, optionen);
+const NOV = [b('03.11.', 12000, 'Erich Erfunden', 'AH Beitrag 2026'), b('10.11.', -4550, 'Druckerei Beispiel', 'Rechnung 77'),
+  b('20.11.', 5000, 'Frieda Fiktiv', 'Spende Stiftungsfest')];
+const nov = { nummer: '11', von: '01.11.2026', bis: '30.11.2026', altPer: '31.10.2026', alt: 250000, buchungen: NOV };
+const s1 = auszugLesen(pdf(nov));
+gleich('Summen eines Auszugs: Konto (letzte vier Stellen), Nummer, Zeitraum', [s1.konto, s1.auszug, s1.von, s1.bis, s1.teile.length], ['…5678', '11/2026', '2026-11-01', '2026-11-30', 1]);
+gleich('… Saldo, Einnahmen, Ausgaben, Zahl der Buchungen (Cent)', s1.teile[0],
+  { von: '2026-11-01', bis: '2026-11-30', alterSaldo: 250000, neuerSaldo: 262450, einnahmen: 17000, ausgaben: 4550, buchungen: 3 });
+pruefe('… nichts aus den Buchungen: kein Name, kein Verwendungszweck, keine IBAN', !/Erich|Erfunden|Druckerei|Frieda|Fiktiv|Spende|Beitrag|Rechnung|DE00/.test(JSON.stringify(s1)),
+  JSON.stringify(s1));
+gleich('… Name für Meldungen', [auszugName(s1), auszugName({ ...s1, auszug: '' })], ['Auszug 11/2026', 'Auszug 01.11.2026–30.11.2026']);
+pruefe('… summenAus mit dem Ergebnis des Skripts ist dasselbe', JSON.stringify(summenAus(Kontoauszug.postbankPdf(pdf(nov)))) === JSON.stringify(s1));
+
+// über den Jahreswechsel: an der Grenze geteilt, Saldo am 31.12. aus den Buchungen davor
+const WECHSEL = [b('20.12.', 10000, 'Erich Erfunden', 'Spende'), b('28.12.', -2500, 'Beispiel Getränke', 'Kneipe'),
+  b('05.01.', 3000, 'Frieda Fiktiv', 'AH Beitrag 2027', 2027), b('12.01.', -1000, 'Beispielbank', 'Entgelt', 2027)];
+const wechsel = { nummer: '1', von: '15.12.2026', bis: '15.01.2027', altPer: '14.12.2026', alt: 262450, buchungen: WECHSEL };
+const s2 = auszugLesen(pdf(wechsel));
+gleich('Über den Jahreswechsel: zwei Teile, Saldo am 31.12. aus den Buchungen davor', s2.teile.map((t) => [t.von, t.bis, t.alterSaldo, t.neuerSaldo, t.einnahmen, t.ausgaben, t.buchungen]),
+  [['2026-12-15', '2026-12-31', 262450, 269950, 10000, 2500, 2], ['2027-01-01', '2027-01-15', 269950, 271950, 3000, 1000, 2]]);
+gleich('… ein Auszug, Nummer aus dem Jahr des Endes', [s2.auszug, s2.von, s2.bis], ['1/2027', '2026-12-15', '2027-01-15']);
+
+// was nicht passt, wird nicht gespeichert – als Hinweis an die Person (code „eingabe“), nicht als Programmfehler
+wirft('Summe stimmt nicht: nichts gespeichert', () => auszugLesen(pdf({ ...nov, neu: 262451 })), /Summe stimmt nicht.*Nichts gespeichert/, 'summe');
+wirft('keine PDF-Datei (etwa eine CSV)', () => auszugLesen(new TextEncoder().encode('Buchungstag;Betrag\n01.11.2026;12,00\n')), /keine PDF-Datei/, 'datei');
+wirft('PDF ohne Kontoauszug', () => auszugLesen(pdfBauen([{ texte: [{ x: 60, y: 80, text: 'Rechnung Nr. 5' }] }])), /Kein lesbarer Kontoauszug/, 'datei');
+wirft('verschlüsseltes PDF', () => auszugLesen(pdf(nov, { verschluesselt: true })), /Kein lesbarer Kontoauszug/, 'datei');
+wirft('zu große Datei', () => auszugLesen(new Uint8Array(21 * 1024 * 1024)), /zu groß/, 'datei');
+
+// ---- Zeilen fürs Blatt „Kontoauszuege“
+const z2 = zeilenFuer(s2, 'AHV');
+gleich('Zeilen: je Teil eine, Beträge in Euro mit Punkt, Tage als JJJJ-MM-TT', z2.map((r) => [r.verband, r.konto, r.auszug, r.von, r.bis, r.alterSaldo, r.neuerSaldo, r.einnahmen, r.ausgaben, r.buchungen]),
+  [['AHV', '…5678', '1/2027', '2026-12-15', '2026-12-31', '2624.50', '2699.50', '100.00', '25.00', '2'],
+    ['AHV', '…5678', '1/2027', '2027-01-01', '2027-01-15', '2699.50', '2719.50', '30.00', '10.00', '2']]);
+pruefe('… passen ins Schema', z2.every((r) => datensatzZuZeile('Kontoauszuege', r).length === spaltenVon('Kontoauszuege').length));
+let andererVerband = '';
+try { datensatzZuZeile('Kontoauszuege', { ...z2[0], verband: 'Aktivitas' }); } catch (e) { andererVerband = e.message; }
+pruefe('… nur AHV und HBV', /nicht erlaubt/.test(andererVerband), andererVerband);
+
+// ---- Einordnen
+const ahv = (s) => auszuegeAus(zeilenFuer(s, 'AHV'));
+const vorhanden = ahv(s1);
+gleich('Einordnen: neu, schließt an (keine Lücke)', einordnen(s2, 'AHV', vorhanden), { status: 'neu', verband: 'AHV', umgeleitet: false, luecke: null });
+gleich('… derselbe Auszug noch einmal: doppelt', einordnen(s1, 'AHV', vorhanden).status, 'doppelt');
+gleich('… derselbe Zeitraum ohne Nummer: doppelt', einordnen({ ...s1, auszug: '' }, 'AHV', vorhanden).status, 'doppelt');
+const teil = (von, bis, alterSaldo = 262450) => ({ von, bis, alterSaldo, neuerSaldo: alterSaldo, einnahmen: 0, ausgaben: 0, buchungen: 0 });
+const quer = { konto: '…5678', auszug: '12/2026', von: '2026-11-15', bis: '2026-12-10', teile: [teil('2026-11-15', '2026-12-10')] };
+const ue = einordnen(quer, 'AHV', vorhanden);
+gleich('… überschneidet sich mit einem eingelesenen', [ue.status, ue.mit?.auszug], ['ueberschneidet', '11/2026']);
+const grenze = { konto: '…5678', auszug: '12/2026', von: '2026-11-30', bis: '2026-12-14', teile: [teil('2026-11-30', '2026-12-14')] };
+gleich('… gleicher Tag an der Grenze ist erlaubt', einordnen(grenze, 'AHV', vorhanden).status, 'neu');
+gleich('… zweites Konto für denselben Verband: abgelehnt', einordnen({ ...s2, konto: '…1111' }, 'AHV', vorhanden), { status: 'anderesKonto', verband: 'AHV', konto: '…5678' });
+gleich('… Konto gehört zum anderen Verband: dorthin (vorgeschlagen, nicht gefragt)', einordnen(s2, 'HBV', vorhanden), { status: 'neu', verband: 'AHV', umgeleitet: true, luecke: null });
+const dez = { konto: '…5678', auszug: '12/2026', von: '2026-12-01', bis: '2026-12-31', teile: [teil('2026-12-01', '2026-12-31', 300000)] };
+gleich('… alter Saldo passt nicht zum Auszug davor: Lücke gemeldet, trotzdem neu', einordnen(dez, 'AHV', vorhanden),
+  { status: 'neu', verband: 'AHV', umgeleitet: false, luecke: { nach: '2026-11-30', vor: '2026-12-01' } });
+gleich('… ohne eingelesene: neu', einordnen(s1, 'HBV', []).status, 'neu');
+
+// ---- Stand je Verband
+const alle = auszuegeAus([...zeilenFuer(s2, 'AHV'), ...zeilenFuer(s1, 'AHV')]);
+const st = auszugStand(alle, 'AHV');
+gleich('Stand: Saldo und Tag des jüngsten Auszugs, Summen im Jahr dieses Auszugs (ab 1. Januar)', [st.stand, st.kontostand, st.jahr, st.ab, st.einnahmenJahr, st.ausgabenJahr, st.luecke, st.konto],
+  ['2027-01-15', 2719.5, 2027, '2027-01-01', 30, 10, null, '…5678']);
+const nurNov = auszugStand(ahv(s1), 'AHV');
+gleich('… erst ab November eingelesen: Summen „seit“ dem ersten Tag', [nurNov.jahr, nurNov.ab, nurNov.einnahmenJahr, nurNov.ausgabenJahr], [2026, '2026-11-01', 170, 45.5]);
+const mitLuecke = auszugStand(auszuegeAus([...zeilenFuer(s1, 'AHV'), { verband: 'AHV', konto: '…5678', auszug: '12/2026', von: '2026-12-01', bis: '2026-12-31',
+  alterSaldo: '3000.00', neuerSaldo: '3100.00', einnahmen: '100.00', ausgaben: '0.00', buchungen: '1' }]), 'AHV');
+gleich('… Lücke: Summen erst ab dem Auszug danach, Lücke genannt', [mitLuecke.ab, mitLuecke.einnahmenJahr, mitLuecke.luecke], ['2026-12-01', 100, { nach: '2026-11-30', vor: '2026-12-01' }]);
+const jan = auszuegeAus([{ verband: 'HBV', konto: '…4321', auszug: '12/2026', von: '2026-12-01', bis: '2026-12-20', alterSaldo: '100', neuerSaldo: '150', einnahmen: '50', ausgaben: '0', buchungen: '1' },
+  { verband: 'HBV', konto: '…4321', auszug: '1/2027', von: '2027-01-05', bis: '2027-01-31', alterSaldo: '150', neuerSaldo: '140', einnahmen: '0', ausgaben: '10', buchungen: '1' }]);
+gleich('… schließt lückenlos ans Vorjahr an: Summen fürs ganze Jahr', [auszugStand(jan, 'HBV').ab, auszugStand(jan, 'HBV').ausgabenJahr], ['2027-01-01', 10]);
+gleich('… Verband ohne Auszüge: kein Stand', auszugStand(alle, 'HBV'), null);
+gleich('Zeilen aus der Tabelle: Zahlen mit Komma oder Punkt, ohne Tag weggelassen, nach Datum sortiert',
+  auszuegeAus([{ verband: 'AHV', von: '01.02.2027', bis: '28.02.2027', alterSaldo: '1.234,56', neuerSaldo: '1300.5', einnahmen: '70', ausgaben: '4,06', buchungen: '3' },
+    { verband: 'AHV', von: '', bis: '2027-01-31' }, { verband: 'AHV', von: '2027-01-01', bis: '2027-01-31', alterSaldo: '1000', neuerSaldo: '1234.56' }])
+    .map((a) => [a.von, a.bis, a.alterSaldo, a.neuerSaldo, a.ausgaben, a.buchungen]),
+  [['2027-01-01', '2027-01-31', 1000, 1234.56, 0, 0], ['2027-02-01', '2027-02-28', 1234.56, 1300.5, 4.06, 3]]);
+gleich('Liste: jüngster zuerst, Auszug über den Jahreswechsel als einer', auszuegeVon(alle, 'AHV').map((a) => [a.auszug, a.von, a.bis, a.teile.length, a.neuerSaldo, a.einnahmen, a.buchungen]),
+  [['1/2027', '2026-12-15', '2027-01-15', 2, 2719.5, 130, 4], ['11/2026', '2026-11-01', '2026-11-30', 1, 2624.5, 170, 3]]);
+
+// ---- Kassen: der jüngste Stand gilt
+const STAND = ['verband', 'stand', 'kontostand', 'einnahmenJahr', 'ausgabenJahr', 'offeneBeitraege', 'offenerBetrag'];
+const JAHRE = ['verband', 'jahr', 'kontostand', 'darlehen', 'einnahmen', 'ausgaben'];
+const fu = (stand) => finanzenAusZeilen([STAND, ['AHV', stand, 1000, 300, 100, 4, 480]], [], [JAHRE, ['HBV', 2026, 5000, 2000, 100, 50]]);
+const k1 = kassen({ ...fu('2027-01-10'), auszuege: alle }, { immer: ['AHV', 'HBV'] });
+gleich('Kasse: Auszug jünger als das Kassenbuch – sein Saldo und seine Summen, offene Beiträge weiter aus dem Kassenbuch',
+  k1.map((v) => [v.verband, v.quelle, v.stand, v.kontostand, v.einnahmenJahr, v.offeneBeitraege, v.mitKassenbuch]),
+  [['AHV', 'kontoauszug', '2027-01-15', 2719.5, 30, 4, true], ['HBV', 'jahresabschluss', '31.12.2026', 5000, 100, 0, false]]);
+const k2 = kassen({ ...fu('17.01.2027'), auszuege: alle });
+gleich('… Kassenbuch jünger (Tag wie in Google Tabellen): bleibt, der Auszug steht nur dabei', [k2[0].quelle, k2[0].kontostand, k2[0].auszug?.stand], ['kassenbuch', 1000, '2027-01-15']);
+gleich('… gleicher Tag: das Kassenbuch (mit Kategorien) gilt', kassen({ ...fu('2027-01-15'), auszuege: alle })[0].quelle, 'kassenbuch');
+const hbvAuszug = auszuegeAus(zeilenFuer({ ...s1, konto: '…4321', auszug: '3/2027', teile: [{ ...s1.teile[0], von: '2027-03-01', bis: '2027-03-31' }] }, 'HBV'));
+const k3 = kassen({ ...fu('2027-01-10'), auszuege: [...alle, ...hbvAuszug] }).find((v) => v.verband === 'HBV');
+gleich('… Verband mit Jahresabrechnung: Auszug jünger – sein Saldo, Darlehen vom 31.12. dabei', [k3.quelle, k3.stand, k3.kontostand, k3.darlehen, k3.darlehenJahr, k3.ab],
+  ['kontoauszug', '2027-03-31', 2624.5, 2000, 2026, '2027-03-01']);
+gleich('… ohne alles: Karten für AHV und HBV, leer', kassen({ verbaende: [], kategorien: [], jahre: [] }, { immer: ['AHV', 'HBV'] }).map((v) => `${v.verband}:${v.quelle}:${v.kontostand}`),
+  ['AHV:leer:null', 'HBV:leer:null']);
+gleich('… nur Auszüge: Karte aus dem Auszug', kassen({ verbaende: [], kategorien: [], jahre: [], auszuege: alle }).map((v) => `${v.verband}:${v.quelle}:${v.kontostand}`),
+  ['AHV:kontoauszug:2719.5']);
+
+// ---- Der ganze Weg im Nachbau: lesen, einordnen, speichern, Stand – und nur Summen in „Vorstand-Daten“
+const { backend, nachbau, cfg } = erzeugeDemo({});
+const zwei = (n) => String(n).padStart(2, '0');
+const tt = (d) => `${zwei(d.getDate())}.${zwei(d.getMonth() + 1)}.${d.getFullYear()}`;
+const vorher = await backend.finanzen();
+const letzter = vorher.auszuege.filter((a) => a.verband === 'HBV').at(-1);
+const [j, m, t] = letzter.bis.split('-').map(Number);
+const von = new Date(j, m - 1, t + 1);
+const bis = new Date(j, m - 1, t + 2);
+const NAMEN = ['Mieter Erfunden', 'Stadtwerke Beispiel'];
+const neuPdf = auszugBauen({
+  anlage: false, nummer: '99', von: tt(von), bis: tt(bis), altPer: tt(new Date(j, m - 1, t)), alt: Math.round(letzter.neuerSaldo * 100), iban: 'DE00 5555 4444 3333 2291 72',
+  buchungen: [{ tag: tt(von).slice(0, 6), jahr: von.getFullYear(), cent: 41000, zeilen: ['SEPA Überweisung von', NAMEN[0], 'Verwendungszweck/ Kundenreferenz', 'Miete Zimmer 9'] },
+    { tag: tt(bis).slice(0, 6), jahr: bis.getFullYear(), cent: -18250, zeilen: ['SEPA Lastschrifteinzug von', NAMEN[1], 'Verwendungszweck/ Kundenreferenz', 'Abschlag Strom'] }],
+});
+const sNeu = auszugLesen(neuPdf);
+const e = einordnen(sNeu, 'HBV', vorher.auszuege);
+gleich('Nachbau: Auszug des HBV schließt an die eingelesenen an', [e.status, e.verband, e.luecke], ['neu', 'HBV', null]);
+const finanzuebersicht = JSON.stringify(nachbau.daten.tabellen[cfg.finanzuebersicht]);
+const angelegt = await backend.anlegenMehrere('Kontoauszuege', zeilenFuer(sNeu, e.verband));
+const nachher = await backend.finanzen();
+const hbv = kassen(nachher).find((v) => v.verband === 'HBV');
+gleich('… gespeichert: HBV mit Saldo und Tag des neuen Auszugs', [hbv.quelle, hbv.stand, hbv.kontostand], ['kontoauszug', sNeu.bis, Math.round(letzter.neuerSaldo * 100 + 41000 - 18250) / 100]);
+const vd = JSON.stringify(nachbau.daten.tabellen[cfg.vorstandDaten]);
+pruefe('… in „Vorstand-Daten“ (samt Verlauf) kein Name und kein Verwendungszweck', ![...NAMEN, 'Miete Zimmer 9', 'Abschlag Strom', 'DE00'].some((x) => vd.includes(x)));
+pruefe('… Verlauf: angelegt, mit den Summen', nachbau.daten.tabellen[cfg.vorstandDaten].Verlauf.slice(1).some((z) => z.includes('Kontoauszuege') && z.includes('angelegt')));
+pruefe('… sonst nichts geschrieben: Finanzübersicht unverändert, nichts gesperrt', JSON.stringify(nachbau.daten.tabellen[cfg.finanzuebersicht]) === finanzuebersicht
+  && nachbau.blockiert.length === 0, nachbau.blockiert.join());
+gleich('… noch einmal: doppelt', einordnen(sNeu, 'HBV', nachher.auszuege).status, 'doppelt');
+await backend.aendernMehrere(angelegt.map((d) => ({ blatt: 'Kontoauszuege', id: d.id, stand: d.geaendert, zeile: d._zeile, archivieren: true })));
+const zurueck = kassen(await backend.finanzen()).find((v) => v.verband === 'HBV');
+gleich('… rückgängig (archiviert, nicht gelöscht): wieder der Stand davor', [zurueck.stand, zurueck.kontostand], [letzter.bis, letzter.neuerSaldo]);
+pruefe('… die Zeilen sind noch da, nur archiviert', angelegt.every((d) => (nachbau.daten.tabellen[cfg.vorstandDaten].Kontoauszuege.find((z) => z[0] === d.id) || [])[5]));
+
+console.log(`Kontoauszug in der App: ${ok} bestanden, ${fehler} fehlgeschlagen`);
+process.exit(fehler ? 1 : 0);

@@ -84,7 +84,7 @@ Bearbeiten dürfen die Blätter nur Kassenwarte und Vorsitz; wer Fehler von Hand
 
 ## 6b. Kontoauszüge der Postbank einlesen (Kassenwart AHV, V24)
 
-Statt jede Buchung abzutippen, liest das Kassenbuch die Kontoauszüge selbst ein: Jede Buchung wird eine Zeile, die Kategorie schlägt das Skript vor, und die Finanzübersicht steht danach auf dem Ende des letzten Auszugs. In die Ablage und die App kommen weiter nur Summen (V6).
+Statt jede Buchung abzutippen, liest das Kassenbuch die Kontoauszüge selbst ein: Jede Buchung wird eine Zeile, die Kategorie schlägt das Skript vor, und die Finanzübersicht steht danach auf dem Ende des letzten Auszugs. In die Ablage und die App kommen weiter nur Summen (V6). Nur den aktuellen Kontostand in der App braucht es dafür nicht – das geht auch ohne Skript direkt in der App (Abschnitt 6c).
 
 **Einmal einrichten**
 
@@ -119,6 +119,24 @@ Eine Datei, die schon im Blatt steht, liest das Skript nicht noch einmal. Soll s
 - Offen: `=MAX(0; B2-C2)`
 
 Rücklastschriften sind negativ und ziehen den Beitrag wieder ab. In `Finanzuebersicht.gs` dann `beitraege: { blatt: 'Beiträge', offen: 'Offen' }` eintragen – in die Übersicht gehen nur Anzahl und Summe der offenen Beträge.
+
+## 6c. Kontoauszug in der App einlesen (V25)
+
+Ohne Skript im Kassenbuch: Unter **Finanzen** hat jede Kasse (AHV, HBV) den Knopf **„Kontoauszug einlesen“**. Die App liest den PDF-Auszug der Postbank nur auf dem Gerät und behält davon nur Saldo und Summen – Zeitraum, alter und neuer Saldo, Einnahmen, Ausgaben, Zahl der Buchungen und die letzten vier Stellen der IBAN. Keine Buchung, kein Name und kein Verwendungszweck verlässt das Gerät; die Datei wird nirgends hochgeladen. Danach zeigen die Karte und die Kachel im Cockpit den neuen Kontostand mit dem Tag des Auszugs.
+
+**Einmal, nach dem Update (Admin):** Einrichtung → „Prüfen“ → **„Tabelle ergänzen“**. Das legt in „Vorstand-Daten“ das Blatt **„Kontoauszuege“** an; vorhandene Einträge bleiben unverändert. Bis dahin steht unter Finanzen ein Hinweis statt des Knopfs.
+
+**Einlesen (wer Zugang zum Online-Banking hat):**
+
+1. Im Online-Banking der Postbank den Kontoauszug als **PDF** herunterladen (im Postfach; nicht scannen, kein Bildschirmfoto). Auf dem iPhone: Teilen → **„In Dateien sichern“**.
+2. In der App: Finanzen → bei der Kasse **„Kontoauszug einlesen“** → die Datei wählen (auch mehrere auf einmal).
+3. Die Meldung nennt den neuen Kontostand. Falsch erwischt? **„Rückgängig“** in der Meldung. Später geht es unter **„Eingelesene Kontoauszüge“** → „Entfernen“ (archiviert, nichts wird gelöscht).
+
+Gehört das Konto schon zur anderen Kasse, liest die App den Auszug dort ein und sagt es. Denselben Auszug zweimal nimmt sie nicht. Stimmt die Summe nicht (alter Saldo + Buchungen ≠ neuer Saldo), speichert sie nichts.
+
+**Damit der Stand aktuell bleibt:** Der Kontostand ist so aktuell wie der letzte eingelesene Auszug. Geschäftskunden der Postbank können den Versand der Auszüge ins Postfach von monatlich auf **wöchentlich** oder **buchungstäglich** stellen: im Online-Banking unter „Service“ → „Kontaktformular“ → Anliegen „Kontoauszug“ → Versandrhythmus. Einnahmen und Ausgaben zählt die App ab dem 1. Januar, wenn die Auszüge des Jahres lückenlos eingelesen sind – sonst „seit“ dem ersten eingelesenen Tag; fehlt einer dazwischen, sagt die Karte es.
+
+Läuft im Kassenbuch schon das Skript aus Abschnitt 6b, braucht es das nicht: Ist der Stand aus dem Kassenbuch gleich alt oder jünger, zeigt die App ihn (mit Kategorien und offenen Beiträgen). Beides zusammen schadet nicht – es gilt der jüngere Stand.
 
 ## 7. Für den Vorstand
 
@@ -176,3 +194,7 @@ Wird das Dokument nach Jahren sehr lang, ein neues anlegen und eintragen; die Ab
 | „Nicht erlaubt“ | Der Wächter hat eine Anfrage außerhalb der Schreibziele verhindert. Im normalen Betrieb kommt das nicht vor – bitte mit dem Ablauf den Entwicklern melden. |
 | Vorstandskalender „nur lesbar“ | Freigabe für die Gruppe auf „Änderungen an Terminen vornehmen“ stellen. |
 | Finanzen leer | Läuft das Skript in den Kassenbüchern? In Apps Script unter „Ausführungen“ nachsehen, ggf. `aktualisieren` von Hand starten. |
+| „Bitte prüfen: Die Summe stimmt nicht …“ (Kontoauszug) | Alter Saldo und Buchungen ergeben nicht den neuen Saldo – nichts gespeichert. Meist hat die Postbank den Aufbau des Auszugs geändert: Datei aufheben und den Admins Bescheid geben (Abschnitt 6c). |
+| „Bitte prüfen: Kein lesbarer Kontoauszug der Postbank …“ / „… Das ist keine PDF-Datei …“ | Ein Scan, ein Bildschirmfoto, eine CSV-Datei oder ein Auszug einer anderen Bank. Den Auszug als PDF aus dem Online-Banking laden. |
+| „Bitte prüfen: Auszug … ist vom Konto …1234, der AHV hat schon Auszüge vom Konto …5678 …“ | Je Kasse nimmt die App die Auszüge eines Kontos. Bei der richtigen Kasse einlesen; war der erste Auszug falsch zugeordnet: unter „Eingelesene Kontoauszüge“ entfernen und neu einlesen. |
+| Kein Knopf „Kontoauszug einlesen“, Hinweis auf das Blatt „Kontoauszuege“ | Die Tabelle stammt aus einer älteren Version: Einrichtung → „Prüfen“ → „Tabelle ergänzen“ (Abschnitt 6c). |
