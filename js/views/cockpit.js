@@ -3,14 +3,14 @@
 import { html, setHtml, icon, sectionTitle, skeletonList, errorBox, emptyState, on, showError } from '../ui.js';
 import {
   datenLaden, personenLaden, aufgabeZeile, aufgabenBedienen, aufgabenFenster, nameVon, datumBlock, faelligMeta, fehltBlattHinweis,
-  punktFormular, punkteEinreichenBedienen, punktFokusSetzen,
+  punktFormular, punkteEinreichenBedienen, punktFokusSetzen, FINANZEN_SCHLUESSEL,
 } from './teile.js';
 import {
   aufgabenSortieren, offen, istUeberfaellig, fristOffen, fristenSortieren, tageBis, sitzungenTeilen, topsVon, euro, alsDatum,
 } from '../vorstand/logik.js';
 import { zimmerKennzahlen, zimmerSortieren, zimmerStand, GAESTEZIMMER } from '../vorstand/zimmer.js';
 import { kassen } from '../vorstand/finanzen.js';
-import { fTime, fDateNoYear, semesterLabel, addDays } from '../lib/dates.js';
+import { fTime, fDateNoYear, fDateShort, semesterLabel, addDays } from '../lib/dates.js';
 
 function gruss() {
   const h = new Date().getHours();
@@ -67,7 +67,8 @@ export default async function cockpit(ctx) {
     setHtml(el.querySelector('[data-hinweis]'), fehltBlattHinweis(app, daten._fehlend));
     const alleKassen = finanzen ? kassen(finanzen) : [];
     const kasse = (v) => alleKassen.find((x) => x.verband.toUpperCase() === v && x.kontostand != null);
-    const kasseSub = (k) => (k.quelle === 'jahresabschluss' ? `Stand 31.12.${k.jahr}` : k.offeneBeitraege ? `${k.offeneBeitraege} Beiträge offen` : '');
+    const kasseSub = (k) => (k.quelle === 'jahresabschluss' ? `Stand 31.12.${k.jahr}` : k.quelle === 'kontoauszug' ? `Stand ${fDateShort(alsDatum(k.stand))} · Kontoauszug`
+      : k.offeneBeitraege ? `${k.offeneBeitraege} Beiträge offen` : '');
 
     setHtml(el.querySelector('[data-kpis]'), html`
       ${kpi('#/aufgaben', 'Meine Aufgaben', meine.length, ueber ? `${ueber} überfällig` : 'nichts überfällig', ueber ? 'red' : '')}
@@ -135,7 +136,7 @@ export default async function cockpit(ctx) {
   };
 
   personenLaden(app, (p) => { personen = p; zeichnen(); }).catch((e) => console.warn('Personen nicht geladen', e));
-  app.load('finanzen', () => app.backend.finanzen(), (f) => { finanzen = f; zeichnen(); }, { maxAge: 10 * 60_000 })
+  app.load(FINANZEN_SCHLUESSEL, () => app.backend.finanzen(), (f) => { finanzen = f; zeichnen(); }, { maxAge: 10 * 60_000 })
     .catch((e) => console.warn('Finanzen nicht geladen', e));
   app.load('termine-14', () => app.backend.termine({ bis: addDays(new Date(), 15) }), termineZeichnen, { maxAge: 5 * 60_000 })
     .catch((e) => {

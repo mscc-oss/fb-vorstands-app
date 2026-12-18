@@ -160,6 +160,23 @@ export function demoDaten(jetzt = new Date()) {
   fristen.forEach(([id, titel, bereich, faellig, wiederholung, verantwortlich, kalenderId]) =>
     neu('Fristen', { id, titel, bereich, faellig, wiederholung, verantwortlich, kalenderId, erledigtAm: '' }, -90));
 
+  // Kontoauszüge (V25, nur Summen): Der HBV führt seine Kasse nicht in Google Tabellen – seinen Stand liest die App aus
+  // den Kontoauszügen, je Monat einer, der letzte bis vor drei Tagen. Konto und Beträge sind erfunden; der erste Auszug
+  // schließt an die Jahresabrechnung des Vorjahres an (Guthaben 36.739,60 € am 31.12.).
+  const ende = new Date(Math.max(addDays(h, -3), new Date(h.getFullYear(), 0, 1)));
+  let saldo = 3673960; // Cent
+  for (let m = 0; m <= ende.getMonth(); m++) {
+    const bis = m === ende.getMonth() ? ende : new Date(ende.getFullYear(), m + 1, 0);
+    const ein = 205000 + (m % 3) * 12000 + (m === 3 ? 50000 : 0);
+    const aus = 172000 + (m % 4) * 9550 + (m === 5 ? 240000 : 0);
+    const euro = (c) => (c / 100).toFixed(2);
+    neu('Kontoauszuege', {
+      id: `ka${m + 1}`, verband: 'HBV', konto: '…9172', auszug: `${m + 1}/${ende.getFullYear()}`, von: isoDate(new Date(ende.getFullYear(), m, 1)), bis: isoDate(bis),
+      alterSaldo: euro(saldo), neuerSaldo: euro(saldo + ein - aus), einnahmen: euro(ein), ausgaben: euro(aus), buchungen: String(9 + (m % 4)),
+    }, Math.min(0, Math.round((startOfDay(bis) - h) / 86_400_000) + 1), V.martin);
+    saldo += ein - aus;
+  }
+
   /* ------------------------------------------------------------ Kalender */
   const dt = (iso, std = 2) => {
     const s = new Date(iso);

@@ -44,6 +44,8 @@ const CORE = [
   './js/vorstand/adressen.js',
   './js/vorstand/bund.js',
   './js/vorstand/finanzen.js',
+  './js/vorstand/kontoauszug-skript.js',
+  './js/vorstand/kontoauszug.js',
   './js/vorstand/logik.js',
   './js/vorstand/merkmale.js',
   './js/vorstand/nachbau.js',

@@ -6,6 +6,9 @@ export const VERWALTUNG = ['id', 'erstellt', 'erstelltVon', 'geaendert', 'geaend
 
 export const BEREICHE = ['Aktivitas', 'AHV', 'HBV', 'Haus', 'Allgemein'];
 
+/** Verbände mit eigener Kasse – je einer Karte unter „Finanzen“ */
+export const KASSEN = ['AHV', 'HBV'];
+
 export const BLAETTER = {
   Aufgaben: {
     spalten: ['titel', 'beschreibung', 'verantwortlich', 'bereich', 'faellig', 'status', 'prioritaet', 'sitzungId', 'topId'],
@@ -36,6 +39,14 @@ export const BLAETTER = {
     spalten: ['titel', 'bereich', 'faellig', 'wiederholung', 'verantwortlich', 'kalenderId', 'erledigtAm'],
     pflicht: ['titel', 'faellig'],
     werte: { bereich: BEREICHE, wiederholung: ['keine', 'monatlich', 'vierteljährlich', 'halbjährlich', 'jährlich'] },
+  },
+  // Kontoauszüge (V25): nur Summen je Auszug, eine Zeile je Auszug und Kalenderjahr – nie Buchungen, Namen oder
+  // Verwendungszwecke. Konto: die letzten vier Stellen der IBAN („…1234“); Beträge in Euro mit Punkt („1234.56“), Tage
+  // als JJJJ-MM-TT. Die App liest das PDF nur auf dem Gerät (js/vorstand/kontoauszug.js).
+  Kontoauszuege: {
+    spalten: ['verband', 'konto', 'auszug', 'von', 'bis', 'alterSaldo', 'neuerSaldo', 'einnahmen', 'ausgaben', 'buchungen'],
+    pflicht: ['verband', 'von', 'bis', 'alterSaldo', 'neuerSaldo'],
+    werte: { verband: KASSEN },
   },
   // Änderungsprotokoll: schreibt nur die Tabellen-Schicht selbst, und nur durch Anhängen
   Verlauf: {

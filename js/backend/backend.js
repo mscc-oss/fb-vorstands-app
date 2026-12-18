@@ -11,7 +11,7 @@
 
 import { Tabelle } from '../vorstand/tabelle.js';
 import { adressenAusZeilen, adressBlatt } from '../vorstand/adressen.js';
-import { finanzenAusZeilen, FINANZ_BLAETTER } from '../vorstand/finanzen.js';
+import { finanzenAusZeilen, FINANZ_BLAETTER, auszuegeAus } from '../vorstand/finanzen.js';
 import { naechsteFaelligkeit, alsDatum, alsIso, heute, topsVon, sitzungsBeschreibung } from '../vorstand/logik.js';
 import { ohneHilfsfelder, zimmerKopf } from '../vorstand/zimmer.js';
 import { istBlatt } from '../vorstand/schema.js';
@@ -665,8 +665,21 @@ export class VorstandBackend {
     return adressenAusZeilen(r.values || []);
   }
 
-  /** Finanzübersicht (nur Summen); null, wenn keine eingetragen ist */
+  /**
+   * Finanzen (nur Summen): die Finanzübersicht und die eingelesenen Kontoauszüge (V25) aus „Vorstand-Daten“, beides
+   * gleichzeitig. { verbaende, kategorien, jahre, uebersicht, auszuege, auszuegeFehlt } – `uebersicht`: false, wenn keine
+   * Finanzübersicht eingetragen ist; `auszuegeFehlt`: In „Vorstand-Daten“ fehlt das Blatt (ältere Tabelle, V13).
+   */
   async finanzen() {
+    const [f, a] = await Promise.all([this.finanzuebersicht(), this.tabelle.mehrere(['Kontoauszuege'])]);
+    return {
+      ...(f || { verbaende: [], kategorien: [], jahre: [] }), uebersicht: !!f,
+      auszuege: auszuegeAus(a.Kontoauszuege), auszuegeFehlt: !!a._fehlend?.includes('Kontoauszuege'),
+    };
+  }
+
+  /** Finanzübersicht (nur Summen); null, wenn keine eingetragen ist */
+  async finanzuebersicht() {
     const id = this.cfg.finanzuebersicht;
     if (!id) return null;
     const lesen = (blaetter) => this.anfrage('GET', `${SHEETS}/${enc(id)}/values:batchGet${query({
