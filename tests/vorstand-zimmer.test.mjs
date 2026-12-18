@@ -3,9 +3,10 @@
 // Alle Namen und Beträge sind erfunden; die Spaltennamen entsprechen einer echten Liste.
 import {
   zimmerStand, zimmerKennzahlen, zimmerSortieren, brauchtNachmieter, warmmiete, mieterwechsel, auszug, datumAusListe,
-  zimmerAusTabelle, ohneHilfsfelder, GAESTEZIMMER,
+  zimmerAusTabelle, ohneHilfsfelder, GAESTEZIMMER, datumAlsKommazahl, flaecheText, flaechenAlsDatum,
 } from '../js/vorstand/zimmer.js';
 import { datensatzZuZeile } from '../js/vorstand/schema.js';
+import { euro } from '../js/vorstand/logik.js';
 
 let ok = 0;
 let fehler = 0;
@@ -93,6 +94,36 @@ gleich('Übernahme: Quellzeile gemerkt', [k1._quelle, z21._quelle], [2, 6]);
 pruefe('Übernahme: jeder Datensatz passt ins Blatt „Zimmer“', p.zimmer.every((z) => datensatzZuZeile('Zimmer', { id: 'x', ...ohneHilfsfelder(z) }).length === 21));
 wirft('Übernahme: falsches Blatt ohne „Zimmer“', () => zimmerAusTabelle([['Name', 'Betrag'], ['A', 1]], { tag: H }), /keine Spalte „Zimmer“/);
 gleich('Übernahme: Kopfzeile weiter unten wird gefunden', zimmerAusTabelle([['Zimmerliste Stand Dezember'], [], ['Zimmer', 'Mieter'], ['3/1', 'Eva']], { tag: H }).zimmer[0].bewohntVon, 'Eva');
+
+// ---- Fläche: wie im Deutschen geschrieben; was Google Tabellen als Datum gespeichert hat („12.5“ → 12. Mai), als die gemeinte
+// Kommazahl – in einer deutschen Tabelle wird eine Kommazahl mit Punkt zum Datum, im Wert steht dann die Seriennummer
+gleich('Datum als Kommazahl: Seriennummer als Zahl und als Text', [46154, '46192', 46278].map((v) => datumAlsKommazahl(v)),
+  [{ text: '12,5', datum: '12.05.', tag: 12, monat: 5 }, { text: '19,6', datum: '19.06.', tag: 19, monat: 6 }, { text: '13,9', datum: '13.09.', tag: 13, monat: 9 }]);
+gleich('Datum als Kommazahl: nur Seriennummern 1990–2099', [20, 12.5, 32873, 73051, 46154.5, 'abc', '1/1', '', null].map(datumAlsKommazahl),
+  [null, null, null, null, null, null, null, null, null]);
+gleich('Fläche: Seriennummer → Kommazahl, Punkt → Komma, Rundung, Text bleibt',
+  [46154, '46192', 12.5, '12.5', 13.280000000000001, 14, '14', '14,5', '20/8', 'ca. 15', '', null].map(flaecheText),
+  ['12,5', '19,6', '12,5', '12,5', '13,28', '14', '14', '14,5', '20/8', 'ca. 15', '', '']);
+gleich('Zimmer mit Fläche als Datum: nur diese, mit der richtigen Fläche',
+  flaechenAlsDatum([{ id: 'a', flaeche: '46154' }, { id: 'b', flaeche: '14' }, { id: 'c', flaeche: '12,5' }, { id: 'd', flaeche: '' }]).map((x) => [x.zimmer.id, x.flaeche]),
+  [['a', '12,5']]);
+gleich('Zimmer mit Fläche als Datum: keine Liste', flaechenAlsDatum(undefined), []);
+{
+  // Übernahme: Zimmer „1/1“ als 1. Januar, Fläche „19.6“ als 19. Juni, Internet „12.5“ als 12. Mai gespeichert
+  const q = zimmerAusTabelle([
+    ['Zimmer', 'Fläche_m2', 'Miete_EUR', 'Internet_EUR', 'Warmmiete_EUR'],
+    [46023, 46192, 300, 46154, 312.5],
+    ['2/1', 14.5, 250, 15, 265],
+  ], { tag: H });
+  const [a, b] = q.zimmer;
+  gleich('Übernahme: Zimmer, Fläche und Betrag aus dem Datum zurückgeholt', [a.zimmer, a.flaeche, a.internet, warmmiete(a)], ['1/1', '19,6', '12.5', 312.5]);
+  gleich('Übernahme: je ein Hinweis, Warmmiete passt', a._hinweise, [
+    'Zimmer stand in der Liste als Datum (01.01.) – übernommen als „1/1“, bitte prüfen',
+    'Fläche stand in der Liste als Datum (19.06.) – übernommen als 19,6 m², bitte prüfen',
+    `Internet stand in der Liste als Datum (12.05.) – übernommen als ${euro(12.5)}, bitte prüfen`,
+  ]);
+  gleich('Übernahme: Kommazahl als Zahl wird deutsch geschrieben, ohne Hinweis', [b.zimmer, b.flaeche, b._hinweise], ['2/1', '14,5', []]);
+}
 
 console.log(`Zimmer: ${ok} bestanden, ${fehler} fehlgeschlagen`);
 process.exit(fehler ? 1 : 0);

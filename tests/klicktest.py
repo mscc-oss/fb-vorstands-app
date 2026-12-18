@@ -447,14 +447,34 @@ def ablaeufe(browser, basis, bilder):
     page.wait_for_selector('.modal [data-vorschau] .notice', timeout=8000)
     vorschau = page.inner_text('.modal [data-vorschau]')
     pruefe('Übernahme: Vorschau mit neuen und vorhandenen Zimmern', '4 Zimmer' in vorschau and '2 neu' in vorschau and 'ohne Jahr' in vorschau, vorschau[:300])
+    pruefe('Übernahme: Fläche, die Google Tabellen als Datum gespeichert hat, wird zur Kommazahl – mit Hinweis',
+           'Fläche stand in der Liste als Datum (19.06.) – übernommen als 19,6 m²' in vorschau, vorschau[:600])
     dialog_speichern(page)
     pruefe('Übernahme: neue Zimmer angelegt', page.locator('.room', has_text='Zimmer 9').count() == 1 and page.locator('.room', has_text='Zimmer 10').count() == 1)
+    pruefe('Übernahme: Karte zeigt die Fläche als Kommazahl', '19,6 m²' in page.locator('.room', has_text='Zimmer 9').inner_text())
     page.click('[data-action=uebernehmen]')
     page.click('.modal-foot .btn-primary')
     page.wait_for_selector('.modal [data-vorschau] .notice', timeout=8000)
     pruefe('Übernahme zweimal: nichts Neues', 'gibt es schon' in page.inner_text('.modal [data-vorschau]'))
     dialog_speichern(page)
     pruefe('Übernahme zweimal: keine doppelten Zimmer', page.locator('.room', has_text='Zimmer 9').count() == 1)
+    # Fläche, die bei einer früheren Übernahme als Datum in „Vorstand-Daten“ gelandet ist (Seriennummer): Die Karte zeigt
+    # schon die Kommazahl, „Korrigieren“ trägt sie mit einem Klick in die Tabelle ein (mit Verlauf, durch den Wächter)
+    page.evaluate("""() => {
+      const t = window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten'].Zimmer;
+      t.find((r) => r[t[0].indexOf('zimmer')] === 'Zimmer 2')[t[0].indexOf('flaeche')] = '46154';
+    }""")
+    oeffnen(page, '#/vermietungen?filter=alle')  # andere Adresse als eben – sonst lädt die Seite nicht neu
+    page.wait_for_selector('[data-action=flaechen]', timeout=8000)
+    karte = page.locator('.room', has_text='Zimmer 2').inner_text()
+    pruefe('Fläche als Datum: Hinweis, Karte zeigt schon 12,5 m²', '12,5 m²' in karte and '46154' not in page.inner_text('[data-inhalt]'), karte)
+    page.click('[data-action=flaechen]')
+    page.wait_for_selector('[data-action=flaechen]', state='detached', timeout=8000)
+    pruefe('Fläche korrigiert: in der Tabelle steht 12,5, Hinweis weg',
+           page.evaluate("""() => {
+             const t = window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten'].Zimmer;
+             return t.find((r) => r[t[0].indexOf('zimmer')] === 'Zimmer 2')[t[0].indexOf('flaeche')];
+           }""") == '12,5' and '12,5 m²' in page.locator('.room', has_text='Zimmer 2').inner_text())
 
     # Einrichtung im Demo-Modus prüfen
     oeffnen(page, '#/einrichtung')

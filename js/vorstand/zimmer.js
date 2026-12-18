@@ -17,6 +17,42 @@ const deutsch = (iso) => iso.split('-').reverse().join('.');
 /** Warmmiete = Miete + Nebenkosten + Internet */
 export const warmmiete = (z) => Math.round((zahl(z.miete) + zahl(z.nebenkosten) + zahl(z.internet)) * 100) / 100;
 
+/* ------------------------------------------------------------------ Fläche */
+
+/** Seriennummern der Tage 1990–2099: so viele m² oder € hat kein Zimmer */
+const SERIE_VON = 32874;
+const SERIE_BIS = 73050;
+const zwei = (n) => String(n).padStart(2, '0');
+
+/**
+ * Eine Kommazahl, die Google Tabellen als Datum gespeichert hat: In einer deutschen Tabelle wird „12.5“ zum 12. Mai, im
+ * Wert steht dann dessen Seriennummer (46154). Liefert { text: '12,5', datum: '12.05.', tag, monat } oder null.
+ */
+export function datumAlsKommazahl(v) {
+  const s = text(v);
+  const n = typeof v === 'number' ? v : /^\d{5}$/.test(s) ? Number(s) : NaN;
+  if (!Number.isInteger(n) || n < SERIE_VON || n > SERIE_BIS) return null;
+  const d = new Date(Date.UTC(1899, 11, 30) + n * 86_400_000);
+  const tag = d.getUTCDate();
+  const monat = d.getUTCMonth() + 1;
+  return { text: `${tag},${monat}`, datum: `${zwei(tag)}.${zwei(monat)}.`, tag, monat };
+}
+
+/** Fläche, wie man sie im Deutschen schreibt: „12,5“ statt „12.5“; was als Datum gespeichert ist, als die gemeinte Kommazahl */
+export function flaecheText(v) {
+  const d = datumAlsKommazahl(v);
+  if (d) return d.text;
+  if (typeof v === 'number') return Number.isFinite(v) ? String(Math.round(v * 100) / 100).replace('.', ',') : '';
+  const s = text(v);
+  return /^\d+\.\d{1,2}$/.test(s) ? s.replace('.', ',') : s;
+}
+
+/** Zimmer, deren Fläche als Datum in „Vorstand-Daten“ steht (aus einer Übernahme vor dieser Prüfung), mit der richtigen Fläche */
+export const flaechenAlsDatum = (liste) => (liste || [])
+  .map((z) => ({ zimmer: z, neu: datumAlsKommazahl(z.flaeche) }))
+  .filter((x) => x.neu)
+  .map(({ zimmer, neu }) => ({ zimmer, flaeche: neu.text }));
+
 /**
  * Stand eines Zimmers an einem Tag:
  *  status      'belegt' | 'frei' | 'gast' (Gästezimmer, wird nicht vermietet)
@@ -168,11 +204,24 @@ export function zimmerAusTabelle(werte, { tag = heute() } = {}) {
   zeilen.slice(kopfNr + 1).forEach((z, i) => {
     const nr = kopfNr + 2 + i;
     if (!z.some((v) => text(v) !== '')) return;
-    const name = text(wert(z, 'zimmer'));
+    // „1/1“ hat Google Tabellen womöglich als Datum gespeichert (1. Januar) – dann zurück zur Bezeichnung
+    const nameRoh = wert(z, 'zimmer');
+    const nameDatum = typeof nameRoh === 'number' ? datumAlsKommazahl(nameRoh) : null;
+    const name = nameDatum ? `${nameDatum.tag}/${nameDatum.monat}` : text(nameRoh);
     if (!name) { hinweise.push(`Zeile ${nr}: ohne Zimmer – nicht übernommen`); return; }
     if (gesehen.has(schluessel(name))) { hinweise.push(`Zeile ${nr}: „${name}“ steht schon weiter oben – nicht übernommen`); return; }
     gesehen.add(schluessel(name));
-    const h = [];
+    const h = nameDatum ? [`Zimmer stand in der Liste als Datum (${nameDatum.datum}) – übernommen als „${name}“, bitte prüfen`] : [];
+    // Kommazahlen, die Google Tabellen als Datum gespeichert hat („12.5“ → 12. Mai): die gemeinte Zahl, mit Hinweis
+    const ausDatum = (feld, label, einheit) => {
+      const d = datumAlsKommazahl(wert(z, feld));
+      if (d) h.push(`${label} stand in der Liste als Datum (${d.datum}) – übernommen als ${einheit(d.text)}, bitte prüfen`);
+      return d;
+    };
+    const geld = (feld, label) => {
+      const d = ausDatum(feld, label, (t) => euro(t));
+      return betrag(d ? d.text : wert(z, feld));
+    };
     let bewohnt = text(wert(z, 'bewohntVon'));
     let art = MIETZIMMER;
     if (/^gae?st/.test(schluessel(bewohnt))) { art = GAESTEZIMMER; bewohnt = ''; }
@@ -185,24 +234,26 @@ export function zimmerAusTabelle(werte, { tag = heute() } = {}) {
       if (r.unlesbar) h.push(`${label} „${r.unlesbar}“ ist kein Datum – bitte von Hand nachtragen`);
       return r.iso;
     };
+    ausDatum('flaeche', 'Fläche', (t) => `${t} m²`); // nur der Hinweis – die Fläche selbst rechnet flaecheText um
     const d = {
       zimmer: name,
       lage: text(wert(z, 'lage')),
-      flaeche: text(wert(z, 'flaeche')),
+      flaeche: flaecheText(wert(z, 'flaeche')),
       art,
       bewohntVon: bewohnt,
       mietbeginn: datum('mietbeginn', 'zurueck', 'Mietbeginn'),
       mietende: datum('mietende', 'vor', 'Mietende'),
-      miete: betrag(wert(z, 'miete')),
-      nebenkosten: betrag(wert(z, 'nebenkosten')),
-      internet: betrag(wert(z, 'internet')),
-      kaution: betrag(wert(z, 'kaution')),
+      miete: geld('miete', 'Miete'),
+      nebenkosten: geld('nebenkosten', 'Nebenkosten'),
+      internet: geld('internet', 'Internet'),
+      kaution: geld('kaution', 'Kaution'),
       folgemieter: folge,
       folgeAb: datum('folgeAb', 'vor', 'Nächste Vermietung ab'),
       vertragId: '',
       anmerkungen: text(wert(z, 'anmerkungen')),
     };
-    const alt = wert(z, 'warmmiete');
+    const altRoh = wert(z, 'warmmiete');
+    const alt = datumAlsKommazahl(altRoh) ? datumAlsKommazahl(altRoh).text : altRoh;
     if (text(alt) !== '' && Math.abs(zahl(alt) - warmmiete(d)) > 0.5) {
       h.push(`Warmmiete laut Liste ${euro(alt)}, berechnet ${euro(warmmiete(d))} (Miete + Nebenkosten + Internet)`);
     }
