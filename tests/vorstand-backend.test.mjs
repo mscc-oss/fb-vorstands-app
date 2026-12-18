@@ -42,7 +42,7 @@ pruefe('… Kontoauszüge mitgelesen: HBV aus dem jüngsten Auszug, Darlehen wei
   && hbvAuszug.quelle === 'kontoauszug' && hbvAuszug.stand === f.auszuege.at(-1).bis && hbvAuszug.kontostand === f.auszuege.at(-1).neuerSaldo
   && hbvAuszug.darlehen === 13000 && hbvAuszug.darlehenJahr === new Date().getFullYear() - 1 && !hbvAuszug.mitKassenbuch, JSON.stringify(hbvAuszug));
 pruefe('… Summen nur aus den Auszügen des Jahres, lückenlos ab 1. Januar', hbvAuszug.ab === `${hbvAuszug.jahr}-01-01` && !hbvAuszug.auszug.luecke
-  && Math.abs(hbvAuszug.einnahmenJahr - f.auszuege.filter((a) => a.bis.startsWith(String(hbvAuszug.jahr))).reduce((n, a) => n + a.einnahmen, 0)) < 0.005);
+  && Math.abs(hbvAuszug.einnahmenJahr - f.auszuege.filter((a) => a.verband === 'HBV' && a.bis.startsWith(String(hbvAuszug.jahr))).reduce((n, a) => n + a.einnahmen, 0)) < 0.005);
 pruefe('… Blatt „Jahre“ mitgelesen, Verlauf mit Guthaben und Darlehen', f.jahre.length === 3 && verlaufVon(f, 'HBV').every((z) => z.kontostand != null && z.darlehen != null)
   && verlaufVon(f, 'AHV').filter((z) => z.kontostand != null).length === 3);
 gleich('Verträge aus dem Ordner', (await backend.dateien('vertraege')).length, 4);
@@ -435,7 +435,7 @@ gleich('Wächter: bei der Übernahme nichts blockiert', nachbau.blockiert.length
   const ohneUebersicht = mit({ finanzuebersicht: '' });
   const zk = await zaehle(() => ohneUebersicht.finanzen());
   pruefe('ohne Finanzübersicht: nur die Kontoauszüge, eine Anfrage', zk.n === 1 && !zk.r.uebersicht && zk.r.verbaende.length === 0
-    && kassen(zk.r, { immer: ['AHV', 'HBV'] }).map((v) => `${v.verband}:${v.quelle}`).join() === 'AHV:leer,HBV:kontoauszug');
+    && kassen(zk.r, { immer: ['AHV', 'HBV'] }).map((v) => `${v.verband}:${v.quelle}`).join() === 'AHV:kontoauszug,HBV:kontoauszug');
   const vd = nachbau.daten.tabellen[cfg.vorstandDaten];
   const auszugBlatt = vd.Kontoauszuege;
   delete vd.Kontoauszuege;
@@ -443,6 +443,12 @@ gleich('Wächter: bei der Übernahme nichts blockiert', nachbau.blockiert.length
   pruefe('Blatt „Kontoauszuege“ fehlt: genannt, ohne Fehler', zk2.r.auszuegeFehlt && zk2.r.auszuege.length === 0, JSON.stringify(zk2.r));
   const zk3 = await zaehle(() => mit({ finanzuebersicht: '' }).anlegenMehrere('Kontoauszuege', [{ verband: 'HBV', von: '2027-01-01', bis: '2027-01-31', alterSaldo: '1.00', neuerSaldo: '2.00' }]).catch((e) => e));
   pruefe('… Speichern dorthin: klare Meldung, nichts geschrieben', /fehlt das Blatt „Kontoauszuege“/.test(zk3.r?.message) && !zk3.log.some((a) => a.method !== 'GET'), zk3.r?.message);
+  vd.Kontoauszuege = auszugBlatt;
+  // Blatt aus V25 ohne die Spalte „kategorien“ (V26): gelesen wird trotzdem, die App nennt es; Speichern erst nach „Tabelle ergänzen“
+  vd.Kontoauszuege = auszugBlatt.map((z) => z.slice(0, -1));
+  const zk4 = await zaehle(() => mit({ finanzuebersicht: '' }).finanzen());
+  pruefe('Kopfzeile aus V25 (ohne „kategorien“): Auszüge gelesen, als älter genannt, ohne Kategorien', zk4.r.auszuegeAlt && !zk4.r.auszuegeFehlt
+    && zk4.r.auszuege.length === auszugBlatt.length - 1 && zk4.r.auszuege.every((a) => !a.kategorien.length), JSON.stringify(zk4.r).slice(0, 200));
   vd.Kontoauszuege = auszugBlatt;
 
   // Mitglieder: das Blatt gleich lesen; nur wenn es fehlt, die Blätter nachschlagen

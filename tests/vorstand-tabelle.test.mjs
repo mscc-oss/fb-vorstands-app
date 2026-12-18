@@ -125,6 +125,25 @@ try {
 }
 pruefe('Blatt fehlt: vollständige Tabelle ohne _fehlend', !('_fehlend' in (await anna.mehrere(['Aufgaben', 'Zimmer']))));
 
+// ---- Kopfzeile einer älteren Version (hinten fehlen neue Spalten, V13): lesen ja, Schreiben erst nach „Tabelle ergänzen“
+const aelter = { VD: leer() };
+aelter.VD.Kontoauszuege = [spaltenVon('Kontoauszuege').slice(0, -1),
+  ['k1', '', '', '', '', '', 'AHV', '…1234', '1/2027', '2027-01-01', '2027-01-31', '100.00', '150.00', '50.00', '0.00', '2']];
+const t5 = new Tabelle({ anfrage: sheetsNachbau(aelter).anfrage, tabellenId: 'VD', wer: 'anna@frankonia-brunonia.de', jetzt: uhr });
+const kurzGelesen = await t5.mehrere(['Kontoauszuege']);
+pruefe('Ältere Kopfzeile: gelesen (neue Spalte leer) und in _kurz genannt', kurzGelesen.Kontoauszuege.length === 1 && kurzGelesen.Kontoauszuege[0].neuerSaldo === '150.00'
+  && kurzGelesen.Kontoauszuege[0].kategorien === '' && JSON.stringify(kurzGelesen._kurz) === '["Kontoauszuege"]', JSON.stringify(kurzGelesen));
+try {
+  await t5.anlegen('Kontoauszuege', { verband: 'AHV', von: '2027-02-01', bis: '2027-02-28', alterSaldo: '150.00', neuerSaldo: '150.00' });
+  pruefe('Ältere Kopfzeile (anlegen): Fehler', false);
+} catch (e) {
+  pruefe('Ältere Kopfzeile (anlegen): klare Meldung, nichts geschrieben', e.code === 'kopfzeile' && aelter.VD.Kontoauszuege.length === 2, e.message);
+}
+const vertauscht = { VD: leer() };
+vertauscht.VD.Kontoauszuege = [spaltenVon('Kontoauszuege').slice(0, -2).reverse()];
+await wirft('Kopfzeile vertauscht (nicht nur kürzer): Lesen scheitert weiter klar',
+  () => new Tabelle({ anfrage: sheetsNachbau(vertauscht).anfrage, tabellenId: 'VD', wer: 'anna@frankonia-brunonia.de', jetzt: uhr }).mehrere(['Kontoauszuege']));
+
 // ---- „Verlauf“ fehlt (z. B. versehentlich gelöscht): fällt beim Laden auf, und Speichern schreibt NICHTS halb
 const ohneVerlauf = { VD: leer() };
 delete ohneVerlauf.VD.Verlauf;

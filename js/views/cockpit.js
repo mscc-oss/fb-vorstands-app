@@ -64,7 +64,7 @@ export default async function cockpit(ctx) {
     const fristen = fristenSortieren(Fristen.filter(fristOffen)).filter((f) => (tageBis(f.faellig) ?? 999) <= 30);
     const fristenUeber = fristen.filter((f) => tageBis(f.faellig) < 0).length;
     const haus = zimmerKennzahlen(Zimmer);
-    setHtml(el.querySelector('[data-hinweis]'), fehltBlattHinweis(app, daten._fehlend));
+    setHtml(el.querySelector('[data-hinweis]'), fehltBlattHinweis(app, daten._fehlend, daten._kurz));
     const alleKassen = finanzen ? kassen(finanzen) : [];
     const kasse = (v) => alleKassen.find((x) => x.verband.toUpperCase() === v && x.kontostand != null);
     const kasseSub = (k) => (k.quelle === 'jahresabschluss' ? `Stand 31.12.${k.jahr}` : k.quelle === 'kontoauszug' ? `Stand ${fDateShort(alsDatum(k.stand))} · Kontoauszug`

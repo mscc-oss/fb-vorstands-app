@@ -667,14 +667,15 @@ export class VorstandBackend {
 
   /**
    * Finanzen (nur Summen): die Finanzübersicht und die eingelesenen Kontoauszüge (V25) aus „Vorstand-Daten“, beides
-   * gleichzeitig. { verbaende, kategorien, jahre, uebersicht, auszuege, auszuegeFehlt } – `uebersicht`: false, wenn keine
-   * Finanzübersicht eingetragen ist; `auszuegeFehlt`: In „Vorstand-Daten“ fehlt das Blatt (ältere Tabelle, V13).
+   * gleichzeitig. { verbaende, kategorien, jahre, uebersicht, auszuege, auszuegeFehlt, auszuegeAlt } – `uebersicht`:
+   * false, wenn keine Finanzübersicht eingetragen ist; `auszuegeFehlt`: In „Vorstand-Daten“ fehlt das Blatt,
+   * `auszuegeAlt`: ihm fehlen hinten neue Spalten (ältere Tabelle, V13) – gelesen wird trotzdem, gespeichert erst danach.
    */
   async finanzen() {
     const [f, a] = await Promise.all([this.finanzuebersicht(), this.tabelle.mehrere(['Kontoauszuege'])]);
     return {
       ...(f || { verbaende: [], kategorien: [], jahre: [] }), uebersicht: !!f,
-      auszuege: auszuegeAus(a.Kontoauszuege), auszuegeFehlt: !!a._fehlend?.includes('Kontoauszuege'),
+      auszuege: auszuegeAus(a.Kontoauszuege), auszuegeFehlt: !!a._fehlend?.includes('Kontoauszuege'), auszuegeAlt: !!a._kurz?.includes('Kontoauszuege'),
     };
   }
 

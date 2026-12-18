@@ -82,14 +82,141 @@ const cent = (x) => Math.round(x * 100);
 /** Nummer des Auszugs („12/2026“ → 12) – ordnet Auszüge desselben Tages */
 const nummer = (a) => Number(String(a.auszug).split('/')[0]) || 0;
 
+/** Name einer Sammelzeile für Auszüge, die vor V26 ohne Kategorien eingelesen wurden */
+export const NICHT_ZUGEORDNET = 'Nicht zugeordnet';
+
+/**
+ * Summen je Kategorie eines Teils als Text (V26): „Name=Einnahmen/Ausgaben; …“ in Euro mit Punkt, nach Namen sortiert –
+ * so ist derselbe Auszug immer derselbe Text. `kategorien`: Map oder Objekt Name → { ein, aus } in Cent.
+ */
+export function kategorienText(kategorien) {
+  const liste = kategorien instanceof Map ? [...kategorien] : Object.entries(kategorien || {});
+  return liste.map(([name, k]) => [String(name).replace(/[;=]/g, ' ').trim() || 'Ohne Namen', k])
+    .sort((a, b) => a[0].localeCompare(b[0], 'de'))
+    .map(([name, k]) => `${name}=${(k.ein / 100).toFixed(2)}/${(k.aus / 100).toFixed(2)}`).join('; ');
+}
+
+/** „Name=Einnahmen/Ausgaben; …“ → [{ name, ein, aus }] in Euro; Unlesbares fällt weg */
+export function kategorienAus(text) {
+  return String(text ?? '').split(';').map((t) => t.trim()).filter(Boolean).flatMap((t) => {
+    const i = t.lastIndexOf('=');
+    if (i <= 0) return [];
+    const [ein = '', aus = ''] = t.slice(i + 1).split('/');
+    return [{ name: t.slice(0, i).trim(), ein: zahl(ein), aus: zahl(aus) }];
+  });
+}
+
 /** Kontoauszüge (Datensätze aus „Vorstand-Daten“) → Summen als Zahlen, ältester zuerst */
 export function auszuegeAus(liste = []) {
   return (liste || []).map((d) => ({
     id: d.id, verband: String(d.verband ?? '').trim(), konto: String(d.konto ?? '').trim(), auszug: String(d.auszug ?? '').trim(),
     von: alsIso(d.von), bis: alsIso(d.bis), alterSaldo: zahl(d.alterSaldo), neuerSaldo: zahl(d.neuerSaldo),
-    einnahmen: zahl(d.einnahmen), ausgaben: zahl(d.ausgaben), buchungen: Math.round(zahl(d.buchungen)), geaendert: d.geaendert || '', _zeile: d._zeile,
+    einnahmen: zahl(d.einnahmen), ausgaben: zahl(d.ausgaben), buchungen: Math.round(zahl(d.buchungen)),
+    kategorien: kategorienAus(d.kategorien), kategorienText: String(d.kategorien ?? '').trim(), geaendert: d.geaendert || '', _zeile: d._zeile,
   })).filter((a) => a.verband && a.von && a.bis)
     .sort((a, b) => a.bis.localeCompare(b.bis) || a.von.localeCompare(b.von) || nummer(a) - nummer(b));
+}
+
+const monatVon = (tag) => tag.slice(0, 7);
+const naechsterMonat = (m) => {
+  const [j, n] = m.split('-').map(Number);
+  return n === 12 ? `${j + 1}-01` : `${j}-${String(n + 1).padStart(2, '0')}`;
+};
+/** letzter Tag eines Monats „JJJJ-MM“ als „JJJJ-MM-TT“ */
+export const monatsEnde = (m) => {
+  const [j, n] = m.split('-').map(Number);
+  return `${m}-${String(new Date(j, n, 0).getDate()).padStart(2, '0')}`;
+};
+
+/**
+ * Konto im Verlauf (V26): je Kalendermonat vom ersten bis zum jüngsten eingelesenen Auszug eines Verbands Einnahmen,
+ * Ausgaben, Kontostand am Anfang (`anfang`) und am Ende (`kontostand`). Ein Teil zählt zum Monat seines letzten Tags.
+ * Den Stand kennt die App, solange die Kette lückenlos ist (alter Saldo = neuer Saldo davor); ein Monat ohne Auszug,
+ * an den der nächste lückenlos anschließt, hatte keine Buchungen. `luecke`: hier fehlt ein Auszug. `laufend`: der Monat
+ * des jüngsten Auszugs, solange der nicht bis zum Monatsende reicht. Beträge in Euro.
+ */
+export function kontoMonate(auszuege, verband) {
+  const eigene = (auszuege || []).filter((a) => gleich(a.verband, verband));
+  if (!eigene.length) return [];
+  const letzter = monatVon(eigene.at(-1).bis);
+  const monate = [];
+  let i = 0;
+  let stand = null; // Cent: Stand nach dem letzten Teil davor
+  for (let m = monatVon(eigene[0].bis); m <= letzter; m = naechsterMonat(m)) {
+    const teile = [];
+    while (i < eigene.length && monatVon(eigene[i].bis) === m) teile.push(eigene[i++]);
+    let luecke = false;
+    let anfang = stand;
+    if (teile.length) {
+      if (stand == null || cent(teile[0].alterSaldo) !== stand) {
+        luecke = stand != null;
+        anfang = cent(teile[0].alterSaldo);
+      }
+      teile.forEach((t, k) => { if (k && cent(t.alterSaldo) !== cent(teile[k - 1].neuerSaldo)) luecke = true; });
+      stand = cent(teile.at(-1).neuerSaldo);
+    } else if (stand == null || i >= eigene.length || cent(eigene[i].alterSaldo) !== stand) {
+      // kein Auszug, und der nächste schließt nicht an: Stand unbekannt
+      luecke = stand != null;
+      stand = null;
+      anfang = null;
+    }
+    const summe = (feld) => teile.reduce((n, t) => n + cent(t[feld]), 0) / 100;
+    monate.push({
+      monat: m, einnahmen: summe('einnahmen'), ausgaben: summe('ausgaben'), anfang: anfang == null ? null : anfang / 100,
+      kontostand: stand == null ? null : stand / 100, luecke, ohneAuszug: !teile.length, laufend: false,
+    });
+  }
+  const ende = monate.at(-1);
+  ende.laufend = eigene.at(-1).bis < monatsEnde(ende.monat);
+  ende.stand = eigene.at(-1).bis;
+  return monate;
+}
+
+/**
+ * Summen je Kategorie in den Monaten `monate` (Liste „JJJJ-MM“), größte zuerst: [{ name, einnahmen, ausgaben }] in Euro.
+ * Zeilen von vor V26 ohne Kategorien zählen als „Nicht zugeordnet“.
+ */
+export function kontoKategorien(auszuege, verband, monate) {
+  const im = new Set(monate);
+  const summen = new Map();
+  for (const a of (auszuege || []).filter((x) => gleich(x.verband, verband) && im.has(monatVon(x.bis)))) {
+    const liste = a.kategorien?.length ? a.kategorien : [{ name: NICHT_ZUGEORDNET, ein: a.einnahmen, aus: a.ausgaben }];
+    for (const k of liste) {
+      const s = summen.get(k.name) || { ein: 0, aus: 0 };
+      s.ein += cent(k.ein);
+      s.aus += cent(k.aus);
+      summen.set(k.name, s);
+    }
+  }
+  return [...summen].map(([name, s]) => ({ name, einnahmen: s.ein / 100, ausgaben: s.aus / 100 }))
+    .sort((a, b) => Math.max(b.einnahmen, b.ausgaben) - Math.max(a.einnahmen, a.ausgaben) || a.name.localeCompare(b.name, 'de'));
+}
+
+/** Einnahmen und Ausgaben einer Kategorie je Monat (Liste „JJJJ-MM“): [{ monat, einnahmen, ausgaben }] in Euro */
+export function kategorieMonate(auszuege, verband, name, monate) {
+  return monate.map((m) => {
+    let ein = 0;
+    let aus = 0;
+    for (const a of (auszuege || []).filter((x) => gleich(x.verband, verband) && monatVon(x.bis) === m)) {
+      const liste = a.kategorien?.length ? a.kategorien : [{ name: NICHT_ZUGEORDNET, ein: a.einnahmen, aus: a.ausgaben }];
+      for (const k of liste.filter((x) => x.name === name)) {
+        ein += cent(k.ein);
+        aus += cent(k.aus);
+      }
+    }
+    return { monat: m, einnahmen: ein / 100, ausgaben: aus / 100 };
+  });
+}
+
+/** Zeiträume für die Auswahl: „12 Monate“, „24 Monate“ (wenn es mehr gibt) und jedes Kalenderjahr mit Auszügen, jüngstes zuerst */
+export function kontoZeitraeume(monate) {
+  const alle = monate.map((m) => m.monat);
+  const jahre = [...new Set(alle.map((m) => m.slice(0, 4)))].sort().reverse();
+  return [
+    { id: '12', text: '12 Monate', monate: alle.slice(-12) },
+    ...(alle.length > 12 ? [{ id: '24', text: '24 Monate', monate: alle.slice(-24) }] : []),
+    ...jahre.map((j) => ({ id: j, text: j, monate: alle.filter((m) => m.startsWith(j)) })),
+  ];
 }
 
 /**

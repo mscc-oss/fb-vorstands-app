@@ -40,11 +40,12 @@ export const BLAETTER = {
     pflicht: ['titel', 'faellig'],
     werte: { bereich: BEREICHE, wiederholung: ['keine', 'monatlich', 'vierteljährlich', 'halbjährlich', 'jährlich'] },
   },
-  // Kontoauszüge (V25): nur Summen je Auszug, eine Zeile je Auszug und Kalenderjahr – nie Buchungen, Namen oder
+  // Kontoauszüge (V25, V26): nur Summen, eine Zeile je Auszug und Kalendermonat – nie Buchungen, Namen oder
   // Verwendungszwecke. Konto: die letzten vier Stellen der IBAN („…1234“); Beträge in Euro mit Punkt („1234.56“), Tage
-  // als JJJJ-MM-TT. Die App liest das PDF nur auf dem Gerät (js/vorstand/kontoauszug.js).
+  // als JJJJ-MM-TT; kategorien: Summen je Kategorie als „Name=Einnahmen/Ausgaben; …“. Die App liest das PDF nur auf dem
+  // Gerät (js/vorstand/kontoauszug.js).
   Kontoauszuege: {
-    spalten: ['verband', 'konto', 'auszug', 'von', 'bis', 'alterSaldo', 'neuerSaldo', 'einnahmen', 'ausgaben', 'buchungen'],
+    spalten: ['verband', 'konto', 'auszug', 'von', 'bis', 'alterSaldo', 'neuerSaldo', 'einnahmen', 'ausgaben', 'buchungen', 'kategorien'],
     pflicht: ['verband', 'von', 'bis', 'alterSaldo', 'neuerSaldo'],
     werte: { verband: KASSEN },
   },

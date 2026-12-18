@@ -6,9 +6,12 @@
 // Alle Namen, Konten und Beträge sind frei erfunden.
 import { readFileSync } from 'node:fs';
 import { pdfBauen, auszugBauen } from './pdf-bauen.mjs';
-import { summenAus, auszugLesen, einordnen, zeilenFuer, auszugName } from '../js/vorstand/kontoauszug.js';
+import { summenAus, auszugLesen, einordnen, zeilenFuer, auszugName, STANDARD_REGELN, SONSTIGE } from '../js/vorstand/kontoauszug.js';
 import { Kontoauszug } from '../js/vorstand/kontoauszug-skript.js';
-import { auszuegeAus, auszugStand, auszuegeVon, kassen, finanzenAusZeilen } from '../js/vorstand/finanzen.js';
+import {
+  auszuegeAus, auszugStand, auszuegeVon, kassen, finanzenAusZeilen, kategorienText, kategorienAus, kontoMonate, kontoKategorien, kategorieMonate,
+  kontoZeitraeume, NICHT_ZUGEORDNET, monatsEnde,
+} from '../js/vorstand/finanzen.js';
 import { datensatzZuZeile, spaltenVon } from '../js/vorstand/schema.js';
 import { erzeugeDemo } from '../js/backend/demo.js';
 
@@ -48,8 +51,11 @@ const NOV = [b('03.11.', 12000, 'Erich Erfunden', 'AH Beitrag 2026'), b('10.11.'
 const nov = { nummer: '11', von: '01.11.2026', bis: '30.11.2026', altPer: '31.10.2026', alt: 250000, buchungen: NOV };
 const s1 = auszugLesen(pdf(nov));
 gleich('Summen eines Auszugs: Konto (letzte vier Stellen), Nummer, Zeitraum', [s1.konto, s1.auszug, s1.von, s1.bis, s1.teile.length], ['…5678', '11/2026', '2026-11-01', '2026-11-30', 1]);
-gleich('… Saldo, Einnahmen, Ausgaben, Zahl der Buchungen (Cent)', s1.teile[0],
+const teilKurz = (t) => ({ von: t.von, bis: t.bis, alterSaldo: t.alterSaldo, neuerSaldo: t.neuerSaldo, einnahmen: t.einnahmen, ausgaben: t.ausgaben, buchungen: t.buchungen });
+gleich('… Saldo, Einnahmen, Ausgaben, Zahl der Buchungen (Cent)', teilKurz(s1.teile[0]),
   { von: '2026-11-01', bis: '2026-11-30', alterSaldo: 250000, neuerSaldo: 262450, einnahmen: 17000, ausgaben: 4550, buchungen: 3 });
+gleich('… Summen je Kategorie (V26): Beitrag, Spende, Druck – aus Verwendungszweck und Gegenseite', Object.fromEntries(s1.teile[0].kategorien),
+  { Mitgliedsbeiträge: { ein: 12000, aus: 0 }, 'Druck und Porto': { ein: 0, aus: 4550 }, Spenden: { ein: 5000, aus: 0 } });
 pruefe('… nichts aus den Buchungen: kein Name, kein Verwendungszweck, keine IBAN', !/Erich|Erfunden|Druckerei|Frieda|Fiktiv|Spende|Beitrag|Rechnung|DE00/.test(JSON.stringify(s1)),
   JSON.stringify(s1));
 gleich('… Name für Meldungen', [auszugName(s1), auszugName({ ...s1, auszug: '' })], ['Auszug 11/2026', 'Auszug 01.11.2026–30.11.2026']);
@@ -141,6 +147,70 @@ gleich('… ohne alles: Karten für AHV und HBV, leer', kassen({ verbaende: [], 
   ['AHV:leer:null', 'HBV:leer:null']);
 gleich('… nur Auszüge: Karte aus dem Auszug', kassen({ verbaende: [], kategorien: [], jahre: [], auszuege: alle }).map((v) => `${v.verband}:${v.quelle}:${v.kontostand}`),
   ['AHV:kontoauszug:2719.5']);
+
+// ---- Monate und Kategorien (V26)
+const tag = (t) => { const [d, m, j] = t.split('.').map(Number); return new Date(j, m - 1, d, 12); };
+const buchung = (datum, cent, vorgang, zweck, gegenseite = 'Beispiel GmbH') => ({ datum: tag(datum), cent, vorgang, zweck, gegenseite, mandat: '' });
+const roh = (von, bis, alt, buchungen, nummer = '9') => ({
+  quelle: 'pdf', nummer, bezeichnung: `${nummer}/${tag(bis).getFullYear()}`, iban: 'DE00123456789012345678', von: tag(von), bis: tag(bis), alt,
+  neu: alt + buchungen.reduce((n, b) => n + b.cent, 0), buchungen,
+});
+const ueberMonate = roh('15.10.2026', '14.12.2026', 100000, [
+  buchung('20.10.2026', 12000, 'SEPA Überweisung von', 'AH Beitrag 2026'),
+  buchung('03.11.2026', -2500, 'SEPA Überweisung an', 'Versicherungsbeitrag Haftpflicht'),
+  buchung('05.11.2026', -1750, 'SEPA Lastschrifteinzug von', 'Rundfunkbeitrag'),
+  buchung('10.11.2026', -9800, 'SEPA Überweisung an', 'Bundesbeitrag 2026 - 2/2', 'Beispielbund e. V.'),
+  buchung('30.11.2026', -1240, 'Entgelt', 'Kontoführung'),
+  buchung('02.12.2026', -12450, 'SEPA Lastschrift Retoure (s. Anlage)', 'OAMT+120,00 CHGS+4,50 AH Beitrag 2026'),
+  buchung('05.12.2026', 3000, 'SEPA Überweisung von', 'Danke'),
+  buchung('06.12.2026', -700, 'SEPA Überweisung an', 'Auslagen'),
+]);
+const sq = summenAus(ueberMonate);
+gleich('Je Kalendermonat geteilt: Grenzen, Salden auf den Cent, Buchungen je Teil', sq.teile.map((t) => [t.von, t.bis, t.alterSaldo, t.neuerSaldo, t.buchungen]),
+  [['2026-10-15', '2026-10-31', 100000, 112000, 1], ['2026-11-01', '2026-11-30', 112000, 96710, 4], ['2026-12-01', '2026-12-14', 96710, 86560, 3]]);
+gleich('… Kategorien nach den Regeln: Versicherung vor Verband, Rundfunkbeitrag als Abgabe, Bundesbeitrag als Verbandsbeitrag', Object.fromEntries(sq.teile[1].kategorien),
+  { Versicherungen: { ein: 0, aus: 2500 }, 'Steuern und Abgaben': { ein: 0, aus: 1750 }, 'Beiträge an Verbände': { ein: 0, aus: 9800 }, Bankgebühren: { ein: 0, aus: 1240 } });
+gleich('… Rücklastschrift mindert die Beiträge (keine Ausgabe), Unbekanntes als „Sonstige …“', [Object.fromEntries(sq.teile[2].kategorien), sq.teile[2].einnahmen, sq.teile[2].ausgaben],
+  [{ Mitgliedsbeiträge: { ein: -12450, aus: 0 }, [SONSTIGE.ein]: { ein: 3000, aus: 0 }, [SONSTIGE.aus]: { ein: 0, aus: 700 } }, -9450, 700]);
+const draussen = summenAus(roh('01.12.2026', '31.12.2026', 5000, [buchung('30.11.2026', 100, 'Gutschrift', 'Spende'), buchung('02.01.2027', -50, 'Entgelt', 'Porto')]));
+gleich('… Buchung mit einem Tag knapp außerhalb: zum ersten bzw. letzten Teil', draussen.teile.map((t) => [t.von, t.bis, t.buchungen, t.neuerSaldo]), [['2026-12-01', '2026-12-31', 2, 5050]]);
+pruefe('… eigene Regeln statt der Standard-Regeln', summenAus(ueberMonate, { regeln: [{ kategorie: 'Alles', stichworte: ['SEPA'], nur: '' }] }).teile[0].kategorien.has('Alles'));
+pruefe('Standard-Regeln: zuerst die drei des Kassenbuch-Skripts', STANDARD_REGELN.slice(0, 2).map((r) => r.kategorie).join() === 'Mitgliedsbeiträge,Spenden'
+  && STANDARD_REGELN.find((r) => r.kategorie === 'Bankgebühren'));
+
+const zq = zeilenFuer(sq, 'AHV');
+gleich('Zeilen mit den Kategorien als Text, sortiert', zq[1].kategorien, 'Bankgebühren=0.00/12.40; Beiträge an Verbände=0.00/98.00; Steuern und Abgaben=0.00/17.50; Versicherungen=0.00/25.00');
+gleich('Kategorien-Text: Trennzeichen im Namen ersetzt, zurückgelesen in Euro', [kategorienText({ 'A;B=C': { ein: 150, aus: 0 } }), kategorienAus('X=1.50/0.25; kaputt; =2/3; Y = 0/4')],
+  ['A B C=1.50/0.00', [{ name: 'X', ein: 1.5, aus: 0.25 }, { name: 'Y', ein: 0, aus: 4 }]]);
+const gq = auszuegeAus(zq);
+gleich('… aus der Tabelle gelesen', gq[2].kategorien, [{ name: 'Mitgliedsbeiträge', ein: -124.5, aus: 0 }, { name: SONSTIGE.aus, ein: 0, aus: 7 }, { name: SONSTIGE.ein, ein: 30, aus: 0 }]);
+gleich('Einordnen: derselbe Auszug, genauso gespeichert – doppelt', einordnen(sq, 'AHV', gq).status, 'doppelt');
+const alt25 = auszuegeAus(zq.map((z) => ({ ...z, kategorien: '', id: `alt-${z.von}` })));
+const ers = einordnen(sq, 'AHV', alt25);
+gleich('… vor V26 ohne Kategorien gespeichert – ersetzen (alte Zeilen archivieren)', [ers.status, ers.alte.map((x) => x.id)], ['ersetzen', alt25.map((x) => x.id)]);
+const jahresteil = auszuegeAus([{ verband: 'AHV', konto: '…5678', auszug: '9/2026', von: '2026-10-15', bis: '2026-12-14', alterSaldo: '1000.00', neuerSaldo: '865.60', einnahmen: '150.00', ausgaben: '284.40', buchungen: '8', id: 'v25' }]);
+gleich('… als eine Zeile über drei Monate (V25) – ersetzen', [einordnen(sq, 'AHV', jahresteil).status, einordnen(sq, 'AHV', jahresteil).alte?.[0]?.id], ['ersetzen', 'v25']);
+const fremdeSalden = auszuegeAus(zq.map((z) => ({ ...z, alterSaldo: '1.00' })));
+gleich('… gleiche Nummer, aber andere Salden – kein Ersetzen, sondern Überschneidung', einordnen(sq, 'AHV', fremdeSalden).status, 'ueberschneidet');
+
+// Konto im Verlauf: Monate, Stand am Monatsende, Lücken
+const reihe = auszuegeAus([...zq, ...zeilenFuer(summenAus(roh('01.02.2027', '20.02.2027', 86560, [buchung('10.02.2027', 2000, 'Gutschrift', 'Spende')], '2')), 'AHV')]);
+const km = kontoMonate(reihe, 'AHV');
+gleich('Monate: auch ohne Auszug (Januar), Stand am Ende, laufender Monat', km.map((m) => [m.monat, m.einnahmen, m.ausgaben, m.anfang, m.kontostand, m.ohneAuszug, m.luecke, m.laufend]),
+  [['2026-10', 120, 0, 1000, 1120, false, false, false], ['2026-11', 0, 152.9, 1120, 967.1, false, false, false],
+    ['2026-12', -94.5, 7, 967.1, 865.6, false, false, false], ['2027-01', 0, 0, 865.6, 865.6, true, false, false], ['2027-02', 20, 0, 865.6, 885.6, false, false, true]]);
+gleich('… Stand des laufenden Monats: Tag des letzten Auszugs', km.at(-1).stand, '2027-02-20');
+const mitLuecke2 = kontoMonate(auszuegeAus([...zq, ...zeilenFuer(summenAus(roh('01.02.2027', '28.02.2027', 99999, [], '2')), 'AHV')]), 'AHV');
+gleich('… Lücke: Januar unbekannt, Februar mit eigenem Anfang', mitLuecke2.slice(3).map((m) => [m.monat, m.kontostand, m.luecke, m.anfang]),
+  [['2027-01', null, true, null], ['2027-02', 999.99, false, 999.99]]);
+gleich('Kategorien im Zeitraum, größte zuerst', kontoKategorien(reihe, 'AHV', ['2026-11', '2026-12']).map((k) => [k.name, k.einnahmen, k.ausgaben]),
+  [['Beiträge an Verbände', 0, 98], ['Sonstige Einnahmen', 30, 0], ['Versicherungen', 0, 25], ['Steuern und Abgaben', 0, 17.5], ['Bankgebühren', 0, 12.4],
+    ['Sonstige Ausgaben', 0, 7], ['Mitgliedsbeiträge', -124.5, 0]]);
+gleich('… ohne Kategorien gespeichert (vor V26): „Nicht zugeordnet“', kontoKategorien(jahresteil, 'AHV', ['2026-12']), [{ name: NICHT_ZUGEORDNET, einnahmen: 150, ausgaben: 284.4 }]);
+gleich('Eine Kategorie je Monat', kategorieMonate(reihe, 'AHV', 'Mitgliedsbeiträge', ['2026-10', '2026-11', '2026-12']).map((m) => [m.monat, m.einnahmen, m.ausgaben]),
+  [['2026-10', 120, 0], ['2026-11', 0, 0], ['2026-12', -124.5, 0]]);
+gleich('Zeiträume: 12 Monate, dann die Jahre (24 Monate erst ab mehr als 12)', kontoZeitraeume(km).map((z) => [z.id, z.monate.length]), [['12', 5], ['2027', 2], ['2026', 3]]);
+gleich('Monatsende auch im Schaltjahr', [monatsEnde('2028-02'), monatsEnde('2026-12')], ['2028-02-29', '2026-12-31']);
 
 // ---- Der ganze Weg im Nachbau: lesen, einordnen, speichern, Stand – und nur Summen in „Vorstand-Daten“
 const { backend, nachbau, cfg } = erzeugeDemo({});
