@@ -5,7 +5,7 @@ import { datenLaden, formDialog, eingabe, auswahl, textfeld, nachAenderung, spei
 import { alsDatum, alsIso, euro, zahl } from '../vorstand/logik.js';
 import {
   zimmerStand, zimmerKennzahlen, zimmerSortieren, brauchtNachmieter, warmmiete, mieterwechsel, auszug, zimmerAusTabelle, BALD,
-  GAESTEZIMMER,
+  GAESTEZIMMER, flaecheText, flaechenAlsDatum,
 } from '../vorstand/zimmer.js';
 import { BLAETTER } from '../vorstand/schema.js';
 import { fDateShort } from '../lib/dates.js';
@@ -23,7 +23,7 @@ function zimmerDialog(app, { zimmer = null, alle = [], vertraege }) {
       ${eingabe('zimmer', 'Zimmer', { wert: z.zimmer || '', pflicht: true, platzhalter: 'z. B. 2/4' })}
       ${auswahl('art', 'Art', BLAETTER.Zimmer.werte.art, { wert: z.art || 'Mietzimmer' })}
       ${eingabe('lage', 'Lage', { wert: z.lage || '', platzhalter: 'z. B. 2. OG/Ost' })}
-      ${eingabe('flaeche', 'Fläche (m²)', { wert: z.flaeche || '' })}
+      ${eingabe('flaeche', 'Fläche (m²)', { wert: flaecheText(z.flaeche), platzhalter: 'z. B. 14,5' })}
     </div>
     <h3 class="form-titel">Bewohner</h3>
     ${eingabe('bewohntVon', 'Bewohnt von', { wert: z.bewohntVon || '', hint: 'leer = frei' })}
@@ -146,7 +146,7 @@ function zimmerKarte(z, vertrag) {
     : bald ? html`<span class="badge badge-gold">Auszug ${tage(s.auszugIn)}</span>`
       : s.status === 'belegt' ? html`<span class="badge badge-green">belegt</span>` : html`<span class="badge badge-outline">frei</span>`;
   const warm = warmmiete(z);
-  const ort = [z.lage, z.flaeche ? `${z.flaeche} m²` : ''].filter(Boolean).join(' · ');
+  const ort = [z.lage, flaecheText(z.flaeche) ? `${flaecheText(z.flaeche)} m²` : ''].filter(Boolean).join(' · ');
   const ab = alsDatum(z.folgeAb);
   const einziehen = !!s.nachmieter && (s.status === 'frei' || (!!ab && ab <= new Date()));
   return html`<article class="card room room-${art}">
@@ -201,6 +201,7 @@ export default async function vermietungen(ctx) {
       return;
     }
     const k = zimmerKennzahlen(alle);
+    const alsDatum = flaechenAlsDatum(alle);
     const mit = zimmerSortieren(alle).map((z) => ({ z, s: zimmerStand(z) }));
     const liste = mit.filter((x) => filter.test(x.z, x.s));
     if (filter.id === 'auszug') liste.sort((a, b) => a.s.auszugIn - b.s.auszugIn);
@@ -210,6 +211,9 @@ export default async function vermietungen(ctx) {
         <span><strong>${k.frei}</strong> frei</span>
         <span><strong>${euro(k.warmmieteMonat, { rund: true })}</strong> Warmmiete im Monat</span>
       </div>
+      ${alsDatum.length ? notice('gold', `Fläche bei ${alsDatum.length === 1 ? 'einem Zimmer' : `${alsDatum.length} Zimmern`} als Datum gespeichert`,
+        'Beim Übernehmen hat Google Tabellen Kommazahlen wie 12.5 als Datum gelesen (12. Mai) – in „Vorstand-Daten“ steht deshalb eine Seriennummer. Hier steht schon die richtige Fläche; „Korrigieren“ trägt sie auch in die Tabelle ein.',
+        html`<button type="button" class="btn btn-sm" data-action="flaechen">${icon('check', 'icon-sm')}Korrigieren</button>`) : ''}
       <div class="chips">${FILTER.map((f) => html`<a class="chip" href="#/vermietungen?filter=${f.id}" aria-current="${f.id === filter.id ? 'page' : 'false'}">${f.label}<span class="count">${mit.filter((x) => f.test(x.z, x.s)).length}</span></a>`)}</div>
       ${liste.length ? html`<div class="belegung">${liste.map(({ z }) => zimmerKarte(z, vertragVon(z.vertragId)))}</div>`
         : html`<div class="card">${emptyState('door', 'Keine Zimmer in dieser Auswahl', '')}</div>`}
@@ -242,6 +246,18 @@ export default async function vermietungen(ctx) {
       await app.backend.aendern('Zimmer', z.id, auszug(), { stand: z.geaendert, zeile: z._zeile });
       await nachAenderung(app, `${z.zimmer} ist frei`);
     } catch (err) {
+      await speicherFehler(app, err);
+    }
+  });
+  on(el, 'click', '[data-action=flaechen]', async (e, b) => {
+    const liste = flaechenAlsDatum(daten?.Zimmer);
+    if (!liste.length) return;
+    b.disabled = true;
+    try {
+      await app.backend.aendernMehrere(liste.map(({ zimmer: z, flaeche }) => ({ blatt: 'Zimmer', id: z.id, stand: z.geaendert, zeile: z._zeile, felder: { flaeche } })));
+      await nachAenderung(app, liste.length === 1 ? 'Fläche korrigiert' : `${liste.length} Flächen korrigiert`);
+    } catch (err) {
+      b.disabled = false;
       await speicherFehler(app, err);
     }
   });

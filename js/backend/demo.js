@@ -142,7 +142,8 @@ export function demoDaten(jetzt = new Date()) {
     ['Bewohnt von', 'Mietbeginn', 'Mietende', 'Zimmer', 'Lage', 'Fläche_m2', 'Miete_EUR', 'Nebenkosten_EUR', 'Internet_EUR', 'Warmmiete_EUR', 'Kaution_EUR', 'Folgemieter/Mieterin', 'Nächste Vermietung ab?', 'Anmerkungen'],
     ['Lukas Fink', '', '', 'Zimmer 1', '1. OG links', 18, 250, 80, 15, 345, 500, 'FREI', '', ''],
     ['Felix Probe', '', '', 'Zimmer 2', '1. OG rechts', 16, 240, 80, 15, 335, 480, 'FREI', '', ''],
-    ['Konrad Stein', serie(-100), '31. März', 'Zimmer 9', 'Dachgeschoss Nord', 19, 255, 85, 15, 355, 510, 'FREI', '', 'Fenster undicht, Handwerker bestellt'],
+    // Fläche „19.6“ getippt – Google Tabellen hat daraus den 19. Juni gemacht (Seriennummer); die Übernahme liest 19,6 m²
+    ['Konrad Stein', serie(-100), '31. März', 'Zimmer 9', 'Dachgeschoss Nord', 46192, 255, 85, 15, 355, 510, 'FREI', '', 'Fenster undicht, Handwerker bestellt'],
     ['', '', '', 'Zimmer 10', 'UG Nord', '11/4', 170, 70, 15, 260, 340, 'Emil Rauch', '1. April', 'Renovierungsbedürftig'],
   ];
 
