@@ -1159,6 +1159,14 @@ button.card.event { width: 100%; text-align: left; font: inherit; color: inherit
 .auszuege li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; padding: .5rem 0; border-bottom: 1px solid var(--line); min-width: 0; }
 .auszuege li .grow { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .auszuege li .small { display: block; }
+/* Konto im Verlauf (V26): Zeitraum-Chips, drei Grafiken; Kategorien als Balken in zwei Gruppen, die gewählte hervorgehoben */
+.konto-quelle { margin: -.25rem 0 .5rem; }
+.konto-zeitraum { margin-bottom: .75rem; }
+.konto .grafiken { align-items: start; }
+/* Sprungziele nach einem Tipp auf Zeitraum oder Kategorie: unter der festen Kopfleiste */
+.konto, .konto [data-grafik] { scroll-margin-top: calc(var(--topbar-h) + .75rem); }
+.konto-teil { font-size: .75rem; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .3px; margin: 1rem 0 .125rem; }
+.konto-kategorien .balken-link.aktiv { background: var(--surface-2); box-shadow: inset .1875rem 0 0 var(--green); }
 .balken { display: grid; gap: .625rem; margin-top: .875rem; }
 .balken-zeile { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .125rem .75rem; align-items: center; }
 .balken-name { grid-column: 1 / -1; font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; }

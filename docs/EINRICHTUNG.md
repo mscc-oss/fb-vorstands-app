@@ -136,6 +136,10 @@ Gehört das Konto schon zur anderen Kasse, liest die App den Auszug dort ein und
 
 **Damit der Stand aktuell bleibt:** Der Kontostand ist so aktuell wie der letzte eingelesene Auszug. Geschäftskunden der Postbank können den Versand der Auszüge ins Postfach von monatlich auf **wöchentlich** oder **buchungstäglich** stellen: im Online-Banking unter „Service“ → „Kontaktformular“ → Anliegen „Kontoauszug“ → Versandrhythmus. Einnahmen und Ausgaben zählt die App ab dem 1. Januar, wenn die Auszüge des Jahres lückenlos eingelesen sind – sonst „seit“ dem ersten eingelesenen Tag; fehlt einer dazwischen, sagt die Karte es.
 
+**Konto im Verlauf (V26):** Unter den Karten zeigt „Finanzen“ für jede Kasse mit Auszügen den Bereich „Konto AHV“: Kontostand am Monatsende, Einnahmen und Ausgaben je Monat und die Kategorien (wofür das Geld hereinkam und hinausging). Oben wählst du den Zeitraum (12 oder 24 Monate, ein Kalenderjahr); ein Tipp auf eine Kategorie zeigt sie je Monat. Die Kategorie ermittelt die App beim Einlesen auf dem Gerät aus Stichworten in Verwendungszweck, Vorgang und Gegenseite – etwa „Beitrag“ bei Einnahmen → Mitgliedsbeiträge, „Spende“ → Spenden, „Entgelt“ oder „Abschlussposten“ → Bankgebühren, „Beitrag“ bei Ausgaben → Beiträge an Verbände. Was nichts trifft, steht unter „Sonstige …“. Gespeichert werden nur die Summen je Monat und Kategorie; einzelne Verwendungszwecke sieht niemand in der App.
+
+**Nach dem Update auf V26 (einmal, Admin):** Einrichtung → „Prüfen“ → **„Tabelle ergänzen“** – das ergänzt im Blatt „Kontoauszuege“ die neue Spalte „kategorien“. Bis dahin zeigt „Finanzen“ die Grafiken mit den vorhandenen Zahlen, aber keinen Knopf zum Einlesen. Auszüge, die schon vorher eingelesen waren, stehen unter „Nicht zugeordnet“: einfach noch einmal einlesen – die App ersetzt dann ihre Summen durch die Summen je Monat und Kategorie.
+
 Läuft im Kassenbuch schon das Skript aus Abschnitt 6b, braucht es das nicht: Ist der Stand aus dem Kassenbuch gleich alt oder jünger, zeigt die App ihn (mit Kategorien und offenen Beiträgen). Beides zusammen schadet nicht – es gilt der jüngere Stand.
 
 ## 7. Für den Vorstand
@@ -198,3 +202,5 @@ Wird das Dokument nach Jahren sehr lang, ein neues anlegen und eintragen; die Ab
 | „Bitte prüfen: Kein lesbarer Kontoauszug der Postbank …“ / „… Das ist keine PDF-Datei …“ | Ein Scan, ein Bildschirmfoto, eine CSV-Datei oder ein Auszug einer anderen Bank. Den Auszug als PDF aus dem Online-Banking laden. |
 | „Bitte prüfen: Auszug … ist vom Konto …1234, der AHV hat schon Auszüge vom Konto …5678 …“ | Je Kasse nimmt die App die Auszüge eines Kontos. Bei der richtigen Kasse einlesen; war der erste Auszug falsch zugeordnet: unter „Eingelesene Kontoauszüge“ entfernen und neu einlesen. |
 | Kein Knopf „Kontoauszug einlesen“, Hinweis auf das Blatt „Kontoauszuege“ | Die Tabelle stammt aus einer älteren Version: Einrichtung → „Prüfen“ → „Tabelle ergänzen“ (Abschnitt 6c). |
+| „In „Vorstand-Daten“ fehlen neue Spalten (Blatt „Kontoauszuege“)“ | Das Blatt stammt aus einer älteren Version (ohne „kategorien“): Einrichtung → „Prüfen“ → „Tabelle ergänzen“. Gelesen wird bis dahin trotzdem (Abschnitt 6c). |
+| Unter „Konto …“ steht „Nicht zugeordnet“ | Auszüge, die vor den Kategorien eingelesen wurden. Noch einmal einlesen – die App ersetzt ihre Summen (Abschnitt 6c). |

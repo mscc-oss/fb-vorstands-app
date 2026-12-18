@@ -6,10 +6,12 @@
 import { html, setHtml, icon, hero, sectionTitle, skeletonList, errorBox, on, toast, showError, confirmDialog, setBusy } from '../ui.js';
 import { fehltHinweis, fehltBlattHinweis, FINANZEN_SCHLUESSEL } from './teile.js';
 import { euro, alsDatum } from '../vorstand/logik.js';
-import { kategorienVon, jahreVon, kassen, verlaufVon, auszuegeAus, auszuegeVon } from '../vorstand/finanzen.js';
+import {
+  kategorienVon, jahreVon, kassen, verlaufVon, auszuegeAus, auszuegeVon, kontoMonate, kontoKategorien, kategorieMonate, kontoZeitraeume, NICHT_ZUGEORDNET,
+} from '../vorstand/finanzen.js';
 import { KASSEN } from '../vorstand/schema.js';
 import { fDateShort } from '../lib/dates.js';
-import { fmt, saeulen, zahlenTabelle, grafikenBedienen } from './diagramm.js';
+import { fmt, saeulen, zahlenTabelle, grafikenBedienen, balken } from './diagramm.js';
 
 const eur = (x) => (x == null ? '–' : euro(x, { rund: true }));
 /** Betrag in der Tabelle: ganze Euro ohne Zeichen – die Einheit steht über der Tabelle */
@@ -73,6 +75,126 @@ function verlaufGrafiken(verband, zeilen) {
     }),
   });
   return html`${ergebnis}${vermoegen}`;
+}
+
+/* ---------------------------------------------------------------- Konto im Verlauf (V26) */
+const MONAT_KURZ = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const MONAT_LANG = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+/** „2026-11“ → „Nov 26“ oder (lang) „November 2026“ */
+const monatText = (m, lang = false) => {
+  const [j, n] = m.split('-').map(Number);
+  return lang ? `${MONAT_LANG[n - 1]} ${j}` : `${MONAT_KURZ[n - 1]} ${String(j).slice(2)}`;
+};
+/** Achse: bis zwölf Monate jeder dritte, sonst jeder sechste – vom jüngsten aus gezählt, damit er immer dabei ist */
+const monatAchse = (monate) => {
+  const schritt = monate.length <= 12 ? 3 : 6;
+  return monate.map((m, i) => ({ pos: (i + 0.5) / monate.length, text: (monate.length - 1 - i) % schritt === 0 ? monatText(m) : '' })).filter((a) => a.text);
+};
+const mitVorzeichen = (x) => (x == null ? '–' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${euro(Math.abs(x), { rund: true })}`);
+const SAMMEL = new Set(['Sonstige Einnahmen', 'Sonstige Ausgaben', NICHT_ZUGEORDNET]);
+
+/** Kategorien als Balken, größte zuerst, Sammelzeilen („Sonstige …“) blass am Ende; ein Tipp wählt die Kategorie */
+function kategorieBalken(liste, feld, { summe, gewaehlt, link, farbe }) {
+  const zeilen = liste.filter((k) => k[feld] !== 0)
+    .sort((a, b) => SAMMEL.has(a.name) - SAMMEL.has(b.name) || b[feld] - a[feld]);
+  return balken(zeilen.map((k) => ({
+    name: k.name, wert: k[feld], text: euro(k[feld], { rund: true }), farbe, blass: SAMMEL.has(k.name), aktiv: k.name === gewaehlt,
+    unter: summe > 0 ? `${Math.round((100 * Math.max(0, k[feld])) / summe)} %` : '',
+    href: link(k.name === gewaehlt ? {} : { kategorie: k.name }),
+    aria: `${k.name}: ${euro(k[feld], { rund: true })} – ${k.name === gewaehlt ? 'wieder alle Kategorien zeigen' : 'je Monat zeigen'}`,
+  })));
+}
+
+/**
+ * Konto eines Verbands im Verlauf – nur aus den eingelesenen Kontoauszügen (V26): Kontostand am Monatsende, Einnahmen
+ * und Ausgaben je Monat (oder einer gewählten Kategorie) und die Kategorien im Zeitraum. Zeitraum und Kategorie stehen
+ * in der Adresse (`konto`, `zeitraum`, `kategorie`), damit Zurück im Browser funktioniert.
+ */
+function kontoBereich(f, verband, query) {
+  const monate = kontoMonate(f.auszuege, verband);
+  if (!monate.length) return '';
+  const id = verband.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const hier = query.konto === verband;
+  const zeitraeume = kontoZeitraeume(monate);
+  const zeitraum = zeitraeume.find((z) => hier && z.id === query.zeitraum) || zeitraeume[0];
+  const im = monate.filter((m) => zeitraum.monate.includes(m.monat));
+  const achse = monatAchse(zeitraum.monate);
+  const kategorien = kontoKategorien(f.auszuege, verband, zeitraum.monate);
+  const gewaehlt = hier && kategorien.some((k) => k.name === query.kategorie) ? query.kategorie : '';
+  const link = (q) => `#/finanzen?${new URLSearchParams({ konto: verband, zeitraum: zeitraum.id, ...q })}`;
+  const liste = auszuegeVon(f.auszuege, verband);
+  const erster = liste.at(-1)?.von;
+
+  // Kontostand am Monatsende
+  const ende = [...im].reverse().find((m) => m.kontostand != null);
+  const anfang = im.find((m) => m.anfang != null);
+  const seit = ende && anfang ? ende.kontostand - anfang.anfang : null;
+  const standAm = (m) => (m.laufend ? `${tagText(m.stand)} (letzter Auszug)` : `Ende ${monatText(m.monat, true)}`);
+  const stand = figur({
+    id: `konto-${id}-stand`,
+    titel: `${verband} · Kontostand`,
+    kennzahl: ende ? html`${euro(ende.kontostand, { rund: true })} <span>${ende.laufend ? `am ${tagText(ende.stand)}` : `Ende ${monatText(ende.monat, true)}`}</span>` : '–',
+    unter: seit != null ? `${mitVorzeichen(seit)} seit Anfang ${monatText(anfang.monat, true)}` : '',
+    bild: saeulen({
+      werte: im.map((m) => ({ wert: Math.max(0, m.kontostand ?? 0), blass: m.laufend,
+        tip: m.kontostand == null ? `${monatText(m.monat, true)}\nnicht bekannt – es fehlt ein Auszug` : `${standAm(m)}\nKontostand ${eur(m.kontostand)}` })),
+      linien: anfang ? [{ wert: Math.max(0, anfang.anfang), text: `Anfang ${monatText(anfang.monat)}: ${euro(anfang.anfang, { rund: true })}` }] : [],
+      achse, titelY: 'Euro', titelX: 'Monatsende',
+    }),
+    fuss: `${anfang ? 'Gestrichelt: der Stand zu Beginn des Zeitraums. ' : ''}${im.some((m) => m.laufend) ? 'Der laufende Monat (blass) mit dem letzten Auszug. ' : ''}${
+      im.some((m) => m.kontostand == null) ? 'Wo ein Auszug fehlt, bleibt die Säule leer. ' : ''}Aus den Kontoauszügen.`,
+    kopf: ['Monat', 'Kontostand'],
+    zeilen: [...im].reverse().map((m) => [m.laufend ? `${monatText(m.monat, true)} bis ${tagText(m.stand)}` : monatText(m.monat, true),
+      m.kontostand == null ? 'unbekannt' : betrag(m.kontostand)]),
+  });
+
+  // Einnahmen und Ausgaben je Monat – oder die der gewählten Kategorie
+  const reihe = gewaehlt ? kategorieMonate(f.auszuege, verband, gewaehlt, zeitraum.monate) : im;
+  const summeE = reihe.reduce((n, m) => n + m.einnahmen, 0);
+  const summeA = reihe.reduce((n, m) => n + m.ausgaben, 0);
+  const nur = gewaehlt && !summeA ? 'einnahmen' : gewaehlt && !summeE ? 'ausgaben' : '';
+  const tipMonat = (m) => `${monatText(m.monat, true)}${im.find((x) => x.monat === m.monat)?.laufend ? ' bis heute' : ''}`;
+  const monatsFigur = figur({
+    id: `konto-${id}-monate`,
+    titel: gewaehlt ? `${verband} · ${gewaehlt} je Monat` : `${verband} · Einnahmen und Ausgaben je Monat`,
+    kennzahl: nur ? html`${euro(nur === 'einnahmen' ? summeE : summeA, { rund: true })} <span>${nur === 'einnahmen' ? 'Einnahmen' : 'Ausgaben'} · ${zeitraum.text}</span>`
+      : html`${mitVorzeichen(summeE - summeA)} <span>Ergebnis · ${zeitraum.text}</span>`,
+    unter: nur ? '' : `Einnahmen ${eur(summeE)} · Ausgaben ${eur(summeA)}`,
+    bild: saeulen({
+      werte: reihe.map((m) => (nur ? { wert: Math.max(0, m[nur]), blass: im.find((x) => x.monat === m.monat)?.laufend, tip: `${tipMonat(m)}\n${nur === 'einnahmen' ? 'Einnahmen' : 'Ausgaben'} ${eur(m[nur])}` }
+        : { teile: [Math.max(0, m.einnahmen), Math.max(0, m.ausgaben)], blass: im.find((x) => x.monat === m.monat)?.laufend,
+          tip: `${tipMonat(m)}\nEinnahmen ${eur(m.einnahmen)}\nAusgaben ${eur(m.ausgaben)}` })),
+      reihen: nur ? [] : ['Einnahmen', 'Ausgaben'], achse, titelY: 'Euro', titelX: 'Monat',
+    }),
+    fuss: gewaehlt ? html`Nur die Kategorie „${gewaehlt}“. <a href="${link({})}" data-alle-kategorien>Alle Kategorien zeigen</a>`
+      : 'Rücklastschriften mindern die Einnahmen. Tippe rechts auf eine Kategorie, um nur sie zu sehen.',
+    kopf: nur ? ['Monat', nur === 'einnahmen' ? 'Einnahmen' : 'Ausgaben'] : ['Monat', 'Einnahmen', 'Ausgaben', 'Ergebnis'],
+    zeilen: [...reihe].reverse().map((m) => (nur ? [monatText(m.monat, true), betrag(m[nur])]
+      : [monatText(m.monat, true), betrag(m.einnahmen), betrag(m.ausgaben), betrag(m.einnahmen - m.ausgaben)])),
+  });
+
+  // Gruppierung nach Kategorien – die Zeilen sind zugleich die Tabelle
+  const alleE = kategorien.reduce((n, k) => n + Math.max(0, k.einnahmen), 0);
+  const alleA = kategorien.reduce((n, k) => n + Math.max(0, k.ausgaben), 0);
+  const groesste = kategorien.filter((k) => k.ausgaben > 0 && !SAMMEL.has(k.name)).sort((a, b) => b.ausgaben - a.ausgaben)[0];
+  const opt = { gewaehlt, link };
+  const kat = html`<figure class="card card-pad diagramm konto-kategorien" data-grafik="konto-${id}-kategorien" aria-labelledby="grafik-konto-${id}-kategorien">
+    <div class="diagramm-kopf"><h3 id="grafik-konto-${id}-kategorien">${verband} · Nach Kategorien</h3>
+      <p class="diagramm-kennzahl">${euro(alleA, { rund: true })} <span>Ausgaben · ${zeitraum.text}</span></p>
+      ${groesste ? html`<p class="diagramm-unter">größter Posten: ${groesste.name} (${euro(groesste.ausgaben, { rund: true })})</p>` : ''}</div>
+    ${alleE ? html`<h4 class="konto-teil">Einnahmen</h4>${kategorieBalken(kategorien, 'einnahmen', { ...opt, summe: alleE })}` : ''}
+    ${alleA ? html`<h4 class="konto-teil">Ausgaben</h4>${kategorieBalken(kategorien, 'ausgaben', { ...opt, summe: alleA, farbe: 'aus' })}` : ''}
+    <figcaption class="diagramm-fuss">Die App ordnet jede Buchung beim Einlesen nach Stichworten in Verwendungszweck, Vorgang und Gegenseite zu und
+      behält nur die Summen. Rücklastschriften mindern die Einnahmen ihrer Kategorie.${kategorien.some((k) => k.name === NICHT_ZUGEORDNET)
+      ? ` „${NICHT_ZUGEORDNET}“: Auszüge, die vor den Kategorien eingelesen wurden – noch einmal einlesen, dann ordnet die App sie zu.` : ''}</figcaption>
+  </figure>`;
+
+  return html`<section class="konto" data-konto="${verband}">
+    ${sectionTitle(`Konto ${verband}`)}
+    <p class="small muted konto-quelle">Aus ${liste.length === 1 ? 'einem Kontoauszug' : `${liste.length} Kontoauszügen`}${erster ? ` vom ${tagText(erster)} bis ${tagText(monate.at(-1).stand)}` : ''} · nur Summen</p>
+    <div class="chips konto-zeitraum" role="group" aria-label="Zeitraum">${zeitraeume.map((z) => html`<a class="chip" href="${link({ zeitraum: z.id })}" aria-current="${z === zeitraum ? 'page' : 'false'}">${z.text}</a>`)}</div>
+    <div class="grafiken">${stand}${monatsFigur}${kat}</div>
+  </section>`;
 }
 
 /** „2026-12-15“ → „15.12.2026“ */
@@ -140,26 +262,32 @@ function kassenKarte(app, f, v, kannEinlesen) {
   </section>`;
 }
 
+let letzterSprung = '';
+
 export default async function finanzen(ctx) {
   const { el, app, query } = ctx;
   setHtml(el, html`${hero('Finanzen', 'Kontostände und Summen – keine Einzelbuchungen')}<div data-inhalt>${skeletonList(2, 'sk-card')}</div>`);
   let stand = null;
+  // nach einem Tipp auf Zeitraum oder Kategorie zurück zum Konto – einmal, nicht nach dem Neuladen derselben Adresse
+  let springen = !!query.konto && location.hash !== letzterSprung;
+  letzterSprung = location.hash;
 
   const zeichnen = (f) => {
     if (!ctx.alive()) return;
     stand = f;
     const box = el.querySelector('[data-inhalt]');
     const alle = kassen(f, { immer: KASSEN });
-    const kannEinlesen = !f.auszuegeFehlt;
+    const kannEinlesen = !f.auszuegeFehlt && !f.auszuegeAlt;
     const jahre = jahreVon(f);
     const jahr = jahre.includes(Number(query.jahr)) ? Number(query.jahr) : jahre[0];
     const verlauf = alle.map((v) => verlaufGrafiken(v.verband, verlaufVon(f, v.verband))).filter(Boolean);
     setHtml(box, html`
-      ${f.auszuegeFehlt ? fehltBlattHinweis(app, ['Kontoauszuege']) : ''}
+      ${f.auszuegeFehlt ? fehltBlattHinweis(app, ['Kontoauszuege']) : f.auszuegeAlt ? fehltBlattHinweis(app, [], ['Kontoauszuege']) : ''}
       <div class="grid-2">${alle.map((v) => kassenKarte(app, f, v, kannEinlesen))}</div>
       ${f.uebersicht ? '' : html`<div style="margin-top:1rem">${fehltHinweis(app, 'Die Finanzübersicht')}</div>
         <p class="small muted" style="margin-top:.75rem">Die Übersicht füllt ein kleines Skript in den Kassenbüchern (apps-script/Finanzuebersicht.gs): täglich Kontostand,
         Summen je Kategorie und die Zahl offener Beiträge – ohne Einzelbuchungen und Namen.</p>`}
+      ${KASSEN.map((v) => kontoBereich(f, v, query))}
       ${verlauf.length ? html`${sectionTitle('Verlauf der Jahre')}<div class="grafiken" data-verlauf>${verlauf}</div>` : ''}
       ${jahre.length ? html`
         ${sectionTitle('Nach Kategorien')}
@@ -181,7 +309,13 @@ export default async function finanzen(ctx) {
           </section>`;
         })}</div>` : ''}
       <p class="small muted" style="margin-top:1.25rem">${icon('shield', 'icon-sm')} Die App zeigt nur Summen. Einen Kontoauszug liest sie nur auf diesem Gerät und
-        behält davon nur Saldo und Summen – keine Buchungen, keine Namen. Einzelbuchungen und Beitragsstände einzelner Personen bleiben im Kassenbuch.</p>`);
+        behält davon nur Saldo und Summen je Monat und Kategorie – keine Buchungen, keine Namen, keine Verwendungszwecke. Einzelbuchungen und Beitragsstände
+        einzelner Personen bleiben im Kassenbuch.</p>`);
+    if (springen) {
+      springen = false;
+      const ziel = el.querySelector(query.kategorie ? `[data-konto="${CSS.escape(query.konto)}"] [data-grafik$="-monate"]` : `[data-konto="${CSS.escape(query.konto)}"]`);
+      if (ziel) requestAnimationFrame(() => ziel.scrollIntoView({ block: 'start' }));
+    }
   };
 
   const neuLaden = async () => {
@@ -259,11 +393,12 @@ async function einlesen(app, verband, dateien) {
     }
   }
   gelesen.sort((x, y) => x.von.localeCompare(y.von));
-  const vorhandene = gelesen.length ? auszuegeAus(await app.backend.liste('Kontoauszuege')) : [];
+  const roh = gelesen.length ? await app.backend.liste('Kontoauszuege') : [];
   const neu = [];
+  const ersetzt = new Set();
   const ziel = new Map();
   for (const s of gelesen) {
-    const e = k.einordnen(s, verband, [...vorhandene, ...auszuegeAus(neu)]);
+    const e = k.einordnen(s, verband, auszuegeAus([...roh.filter((r) => !ersetzt.has(r.id)), ...neu]));
     const name = k.auszugName(s);
     if (e.status === 'doppelt') hinweise.push({ text: `${name} ist schon eingelesen.` });
     else if (e.status === 'ueberschneidet') {
@@ -273,24 +408,37 @@ async function einlesen(app, verband, dateien) {
     } else {
       neu.push(...k.zeilenFuer(s, e.verband));
       ziel.set(e.verband, s);
+      if (e.status === 'ersetzen') {
+        e.alte.forEach((x) => ersetzt.add(x.id));
+        hinweise.push({ text: `${name} war schon eingelesen – Summen je Monat und Kategorie sind jetzt dabei.` });
+      }
       if (e.umgeleitet) hinweise.push({ text: `Das Konto ${s.konto} gehört zum ${e.verband} – ${name} dort eingelesen.` });
       if (e.luecke) hinweise.push({ text: `Vor ${name} fehlt wohl ein Auszug: Der alte Saldo passt nicht zum Auszug bis ${k.datumText(e.luecke.nach)}.` });
     }
   }
+  // erst die alten Zeilen eines ersetzten Auszugs archivieren, dann die neuen anlegen: Scheitert das Anlegen, fehlt der
+  // Auszug (noch einmal einlesen) – doppelt gezählt wird er nie
+  const alte = roh.filter((r) => ersetzt.has(r.id));
+  if (alte.length) await archivieren(app, alte);
   let angelegt = [];
   if (neu.length) angelegt = await app.backend.anlegenMehrere('Kontoauszuege', neu);
   for (const h of hinweise) {
     if (h.fehler) showError(Object.assign(new Error(h.text), { code: 'eingabe' }), 'Kontoauszug');
     else toast(h.text, { type: 'info', timeout: 7000 });
   }
-  if (!angelegt.length) return false;
+  if (!angelegt.length) return !!alte.length;
   const stuecke = new Set(neu.map((z) => `${z.konto}|${z.auszug || z.von}`)).size;
   const [v, s] = [...ziel].at(-1);
-  toast(`${stuecke === 1 ? k.auszugName(s) : `${stuecke} Auszüge`} eingelesen – ${v}: ${euro(s.teile.at(-1).neuerSaldo / 100)} am ${k.datumText(s.bis)}`, {
-    action: 'Rückgängig',
-    onAction: () => archivieren(app, angelegt)
-      .then(async () => { toast('Rückgängig gemacht'); await app.forget(FINANZEN_SCHLUESSEL); app.refresh(); })
-      .catch((err) => showError(err)),
-  });
+  const text = `${stuecke === 1 ? k.auszugName(s) : `${stuecke} Auszüge`} eingelesen – ${v}: ${euro(s.teile.at(-1).neuerSaldo / 100)} am ${k.datumText(s.bis)}`;
+  // „Rückgängig“ nur für ganz neue Auszüge – ein ersetzter alter lässt sich nicht zurückholen (archiviert ist archiviert)
+  if (alte.length) toast(text);
+  else {
+    toast(text, {
+      action: 'Rückgängig',
+      onAction: () => archivieren(app, angelegt)
+        .then(async () => { toast('Rückgängig gemacht'); await app.forget(FINANZEN_SCHLUESSEL); app.refresh(); })
+        .catch((err) => showError(err)),
+    });
+  }
   return true;
 }

@@ -1025,13 +1025,14 @@ def finanzen_pruefen(browser, basis, bilder):
         feld.tap()
         page.wait_for_timeout(150)
         page.locator('[data-grafik=hbv-vermoegen] .diagramm-zahlen summary').click()
-        page.evaluate("() => document.querySelectorAll('[data-verlauf] details, details.auszuege').forEach((d) => { d.open = true; })")
+        page.evaluate("() => document.querySelectorAll('[data-verlauf] details, [data-konto] details, details.auszuege').forEach((d) => { d.open = true; })")
         u = ueberstand(page)
-        pruefe(f'Finanzen bei 375 px ({name}): Verlauf mit Wert und Tabellen, Kontoauszüge mit Liste ohne seitlichen Überstand', u['breite'] <= u['fenster'] + 1
-               and not u['beispiele'] and page.locator('details.auszuege[open] li').count() >= 2 and page.locator('.datei-knopf').count() == 2, str(u))
+        pruefe(f'Finanzen bei 375 px ({name}): Verlauf, Konto im Verlauf (V26) mit Tabellen, Kontoauszüge mit Liste ohne seitlichen Überstand', u['breite'] <= u['fenster'] + 1
+               and not u['beispiele'] and page.locator('details.auszuege[open] li').count() >= 2 and page.locator('.datei-knopf').count() == 2
+               and page.locator('[data-konto] [data-grafik]').count() == 6, str(u))
         if bilder:
             page.locator('[data-kasse=HBV]').screenshot(path=str(bilder / f'{name}-finanzen-kontoauszuege.png'))
-        umbruch = page.evaluate("""() => [...document.querySelectorAll('[data-verlauf] .diagramm-zahlen td')].filter((td) => {
+        umbruch = page.evaluate("""() => [...document.querySelectorAll('[data-verlauf] .diagramm-zahlen td, [data-konto] .diagramm-zahlen td')].filter((td) => {
           const r = document.createRange(); r.selectNodeContents(td);
           return new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size > 1 || td.scrollWidth > td.clientWidth + 1;
         }).map((td) => td.textContent)""")
@@ -1045,6 +1046,97 @@ def finanzen_pruefen(browser, basis, bilder):
 
 
 AUSZUEGE = "window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten'].Kontoauszuege"
+
+
+def konto_pruefen(browser, basis, bilder):
+    """Konto im Verlauf (V26): je Kasse mit Kontoauszügen Kontostand je Monat, Einnahmen und Ausgaben je Monat und die
+    Kategorien – Kennzahlen wie in der Fachlogik, Antippen, Kategorie wählen (Verlauf je Monat) und zurück, Zeitraum;
+    Zeilen von vor V26 als „Nicht zugeordnet“; ältere Kopfzeile: lesen ja, Knopf erst nach „Tabelle ergänzen“"""
+    ctx, page, meldungen = neue_seite(browser, basis, 'handy')
+    oeffnen(page, '#/finanzen')
+    page.wait_for_selector('[data-grafik=konto-ahv-stand] .diagramm-bild', timeout=10000)
+    figuren = page.evaluate("() => [...document.querySelectorAll('[data-konto] [data-grafik]')].map((f) => f.dataset.grafik).join()")
+    pruefe('Konto: je Kasse mit Auszügen drei Grafiken', figuren == 'konto-ahv-stand,konto-ahv-monate,konto-ahv-kategorien,konto-hbv-stand,konto-hbv-monate,konto-hbv-kategorien', figuren)
+    soll = page.evaluate("""async () => {
+      const { erzeugeDemo } = await import('./js/backend/demo.js');
+      const { kontoMonate, kontoKategorien } = await import('./js/vorstand/finanzen.js');
+      const { euro } = await import('./js/vorstand/logik.js');
+      const f = await erzeugeDemo({}).backend.finanzen();
+      const m = kontoMonate(f.auszuege, 'AHV').slice(-12);
+      const e = m.reduce((n, x) => n + x.einnahmen, 0), a = m.reduce((n, x) => n + x.ausgaben, 0);
+      const k = kontoKategorien(f.auszuege, 'AHV', m.map((x) => x.monat));
+      return { stand: euro(m.at(-1).kontostand, { rund: true }), ergebnis: euro(e - a, { rund: true }), ausgaben: euro(a, { rund: true }),
+        spenden: euro(k.find((x) => x.name === 'Spenden').einnahmen, { rund: true }), anfang: euro(m[0].anfang, { rund: true }) };
+    }""")
+    kz = lambda g: page.locator(f'[data-grafik={g}] .diagramm-kennzahl').inner_text()
+    pruefe('Konto: Kennzahlen wie in der Fachlogik (Stand, Ergebnis der 12 Monate, Ausgaben)', kz('konto-ahv-stand').startswith(soll['stand'])
+           and soll['ergebnis'] in kz('konto-ahv-monate') and kz('konto-ahv-kategorien').startswith(soll['ausgaben']), f"{soll} / {kz('konto-ahv-stand')} / {kz('konto-ahv-monate')}")
+    bezug = page.locator('[data-grafik=konto-ahv-stand] .diagramm-bezug').inner_text()
+    pruefe('Konto: 12 Monatsenden, Linie für den Stand zu Beginn, zwei Reihen mit Legende je Monat', page.locator('[data-grafik=konto-ahv-stand] .saeule-feld').count() == 12
+           and bezug.startswith('Anfang') and soll['anfang'] in bezug and page.locator('[data-grafik=konto-ahv-monate] .saeule-feld.gruppe').count() == 12
+           and page.locator('[data-grafik=konto-ahv-monate] .diagramm-legende').inner_text().split() == ['Einnahmen', 'Ausgaben'], bezug)
+    feld = page.locator('[data-grafik=konto-ahv-stand] .saeule-feld').nth(4)
+    feld.scroll_into_view_if_needed()
+    feld.tap()
+    page.wait_for_timeout(150)
+    tip = page.locator('[data-grafik=konto-ahv-stand] .diagramm-tip').inner_text().splitlines()
+    pruefe('Konto: Antippen zeigt Monatsende und Kontostand', len(tip) == 2 and tip[0].startswith('Ende ') and tip[1].startswith('Kontostand '), str(tip))
+    if bilder:
+        page.locator('[data-konto=AHV]').screenshot(path=str(bilder / 'handy-konto-ahv.png'))
+
+    # Kategorie antippen: Die Grafik je Monat zeigt nur sie (die Seite springt dorthin) – und zurück zu allen
+    page.locator('[data-grafik=konto-ahv-kategorien] .balken-link', has_text='Spenden').click()
+    page.wait_for_selector('[data-grafik=konto-ahv-kategorien] .balken-link[aria-current=true]', timeout=8000)
+    titel = page.locator('[data-grafik=konto-ahv-monate] h3').inner_text()
+    oben = page.evaluate("() => document.querySelector('[data-grafik=konto-ahv-monate]').getBoundingClientRect().top")
+    pruefe('Kategorie gewählt: Adresse, nur „Spenden“ je Monat (eine Reihe), Betrag wie in der Fachlogik, Grafik im Blick',
+           'kategorie=Spenden' in page.url and 'SPENDEN JE MONAT' in titel.upper() and page.locator('[data-grafik=konto-ahv-monate] .diagramm-legende').count() == 0
+           and kz('konto-ahv-monate').startswith(soll['spenden']) and 40 <= oben < 400, f'{page.url} {titel} {oben}')
+    page.click('[data-alle-kategorien]')
+    page.wait_for_function("() => !location.hash.includes('kategorie=')", timeout=8000)
+    page.wait_for_selector('[data-grafik=konto-ahv-monate] .diagramm-legende', timeout=8000)
+    pruefe('… „Alle Kategorien zeigen“: wieder Einnahmen und Ausgaben', 'EINNAHMEN UND AUSGABEN JE MONAT' in page.locator('[data-grafik=konto-ahv-monate] h3').inner_text().upper())
+
+    # Zeitraum: ein Kalenderjahr und 24 Monate
+    vorjahr = page.evaluate('() => new Date().getFullYear() - 1')
+    page.locator('[data-konto=AHV] .konto-zeitraum .chip', has_text=str(vorjahr)).click()
+    page.wait_for_function(f"() => location.hash.includes('zeitraum={vorjahr}')", timeout=8000)
+    page.wait_for_selector(f'[data-konto=AHV] .konto-zeitraum .chip[aria-current=page] >> text={vorjahr}', timeout=8000)
+    pruefe('Zeitraum Vorjahr: zwölf Monate, Stand Ende Dezember', page.locator('[data-grafik=konto-ahv-stand] .saeule-feld').count() == 12
+           and f'Ende Dezember {vorjahr}' in kz('konto-ahv-stand'), kz('konto-ahv-stand'))
+    page.locator('[data-konto=AHV] .konto-zeitraum .chip', has_text='24 Monate').click()
+    page.wait_for_function("() => location.hash.includes('zeitraum=24')", timeout=8000)
+    page.wait_for_function("() => document.querySelectorAll('[data-grafik=konto-ahv-stand] .saeule-feld').length === 24", timeout=8000)
+    pruefe('Zeitraum 24 Monate: 24 Säulen, HBV (nur dieses Jahr) ohne „24 Monate“', page.locator('[data-konto=HBV] .konto-zeitraum .chip', has_text='24 Monate').count() == 0)
+
+    # Zeilen von vor V26 (ohne Kategorien): „Nicht zugeordnet“ mit dem Weg, sie zuzuordnen
+    page.evaluate(f"() => {{ const t = {AUSZUEGE}; const k = t[0].indexOf('kategorien'), v = t[0].indexOf('verband'); t.slice(1).filter((z) => z[v] === 'HBV').forEach((z) => {{ z[k] = ''; }}); }}")
+    oeffnen(page, '#/finanzen?konto=HBV')
+    page.wait_for_selector('[data-grafik=konto-hbv-kategorien]', timeout=8000)
+    kat = page.locator('[data-grafik=konto-hbv-kategorien]').inner_text()
+    pruefe('Ohne Kategorien gespeichert: „Nicht zugeordnet“ und der Hinweis, noch einmal einzulesen', 'Nicht zugeordnet' in kat and 'noch einmal einlesen' in kat, kat[-300:])
+
+    # Blatt aus V25 ohne die neue Spalte: lesen ja, Hinweis statt Knopf; „Tabelle ergänzen“ ergänzt die Kopfzeile
+    page.evaluate(f"() => {{ const t = {AUSZUEGE}; t.forEach((z, i) => {{ t[i] = z.slice(0, -1); }}); }}")
+    oeffnen(page, '#/finanzen?alt=1')
+    page.wait_for_selector('[data-kasse=AHV]', timeout=8000)
+    inhalt = page.inner_text('[data-inhalt]')
+    pruefe('Ältere Kopfzeile: Finanzen lesbar (Konto da), Hinweis „neue Spalten“, kein Knopf zum Einlesen', 'fehlen neue Spalten' in inhalt and '„Kontoauszuege“' in inhalt
+           and page.locator('.datei-knopf').count() == 0 and page.locator('[data-konto=AHV]').count() == 1, inhalt[:200])
+    oeffnen(page, '#/einrichtung')
+    page.click('[data-action=pruefen]')
+    page.wait_for_selector('[data-action=tabelle-ergaenzen]', timeout=8000)
+    pruefe('Einrichtung: ältere Kopfzeile erkannt', 'Kopfzeile von „Kontoauszuege“ ergänzen' in page.inner_text('[data-ergebnis]'))
+    page.click('[data-action=tabelle-ergaenzen]')
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_selector('[data-ergebnis] .notice-green', timeout=8000)
+    oeffnen(page, '#/finanzen')
+    page.wait_for_selector('.datei-knopf', timeout=8000)
+    pruefe('Nach dem Ergänzen: Knöpfe zum Einlesen wieder da, kein Hinweis', page.locator('.datei-knopf').count() == 2 and 'neue Spalten' not in page.inner_text('[data-inhalt]'))
+    blockiert = page.evaluate('() => window.fbApp.nachbau.blockiert')
+    pruefe('Konto: keine Anfrage blockiert', not blockiert, str(blockiert))
+    pruefe('Konto: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
 
 
 def auszug_pdf(ordner, spec):
@@ -1073,6 +1165,7 @@ def kontoauszug_pruefen(browser, basis, bilder):
            'buchungen': [{'tag': von.strftime('%d.%m.'), 'jahr': von.year, 'cent': 41000, 'name': 'Mieter Erfunden', 'zweck': 'Miete Zimmer 9'},
                          {'tag': bis.strftime('%d.%m.'), 'jahr': bis.year, 'cent': -18250, 'name': 'Stadtwerke Beispiel', 'zweck': 'Abschlag Strom'}]}
     datei = auszug_pdf(ordner, hbv)
+    monate = lambda a, b: (b.year - a.year) * 12 + b.month - a.month + 1  # je Kalendermonat eine Zeile (V26)
     page.focus(feld('HBV'))
     pruefe('Kontoauszug: Knopf mit der Tastatur erreichbar (Markierung am Knopf)', page.evaluate(
         "() => getComputedStyle(document.activeElement.closest('.datei-knopf')).outlineStyle") == 'solid')
@@ -1082,7 +1175,7 @@ def kontoauszug_pruefen(browser, basis, bilder):
     saldo = page.evaluate(f"async () => (await import('./js/vorstand/logik.js')).euro({(alt + 41000 - 18250) / 100})")
     pruefe('Kontoauszug eingelesen: HBV sofort mit neuem Kontostand und Tag', saldo in karte and f'Stand {tt(bis)} · Kontoauszug' in karte, karte[:200])
     pruefe('… Meldung mit „Rückgängig“', page.locator('.toast', has_text='Auszug 98/').locator('button', has_text='Rückgängig').count() == 1)
-    pruefe('… gespeichert: eine Zeile, nur Summen – kein Name, kein Verwendungszweck, keine IBAN', zeilen() == vorher + 1 and not page.evaluate(
+    pruefe('… gespeichert: je Monat eine Zeile, nur Summen – kein Name, kein Verwendungszweck, keine IBAN', zeilen() == vorher + monate(von, bis) and not page.evaluate(
         "() => ['Mieter Erfunden', 'Stadtwerke', 'Miete Zimmer', 'Abschlag', 'DE00'].some((x) => JSON.stringify(window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten']).includes(x))"))
     if bilder:
         page.locator('[data-kasse=HBV]').screenshot(path=str(bilder / 'handy-kontoauszug-eingelesen.png'))
@@ -1095,32 +1188,54 @@ def kontoauszug_pruefen(browser, basis, bilder):
     page.wait_for_selector(feld('HBV'), state='attached', timeout=10000)
     page.set_input_files(feld('HBV'), files=[datei])
     page.wait_for_selector('.toast >> text=ist schon eingelesen', timeout=10000)
-    pruefe('… derselbe noch einmal: „schon eingelesen“, nichts doppelt', zeilen() == vorher + 1)
+    n = vorher + monate(von, bis)
+    pruefe('… derselbe noch einmal: „schon eingelesen“, nichts doppelt', zeilen() == n)
     page.set_input_files(feld('HBV'), files=[auszug_pdf(ordner, {**hbv, 'nummer': '97', 'neu': alt + 1})])
     page.wait_for_selector('.toast.err >> text=Summe stimmt nicht', timeout=10000)
-    pruefe('… falsche Summe: abgelehnt, nichts gespeichert', zeilen() == vorher + 1)
+    pruefe('… falsche Summe: abgelehnt, nichts gespeichert', zeilen() == n)
 
-    # ein Konto, das die App noch nicht kennt, auf der Karte des AHV: jünger als sein Kassenbuch – dann „Rückgängig“
+    # vor V26 ohne Kategorien gespeichert: noch einmal einlesen ersetzt die Zeilen (alte archiviert, neue mit Kategorien)
+    nr98 = f'98/{bis.year}'
+    page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const a = t[0].indexOf('auszug'), k = t[0].indexOf('kategorien');
+      t.slice(1).filter((z) => z[a] === '{nr98}').forEach((z) => {{ z[k] = ''; }}); }}""")
+    page.set_input_files(feld('HBV'), files=[datei])
+    page.wait_for_selector('.toast >> text=Summen je Monat und Kategorie sind jetzt dabei', timeout=10000)
+    page.wait_for_function(f"() => (document.querySelector('[data-kasse=HBV]')?.textContent || '').includes('Stand {tt(bis)}')", timeout=10000)
+    zeilen98 = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
+      return t.slice(1).filter((z) => z[s('auszug')] === '{nr98}').map((z) => [!!z[s('archiviert')], z[s('kategorien')]]); }}""")
+    pruefe('… ohne Kategorien gespeichert: noch einmal eingelesen – alte Zeilen archiviert, neue mit Kategorien',
+           len(zeilen98) == 2 * monate(von, bis) and all(a for a, k in zeilen98[:monate(von, bis)]) and all(not a and k for a, k in zeilen98[monate(von, bis):])
+           and any('Mieten=410.00/0.00' in k for a, k in zeilen98) and any('Energie=0.00/182.50' in k for a, k in zeilen98),
+           str(zeilen98))
+    n = zeilen()
+
+    # Konto des AHV (bekannt aus der Demo): ein Auszug bis heute ist jünger als das Kassenbuch – dann „Rückgängig“
+    ahv_letzter = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
+      const z = t.slice(1).filter((r) => r[s('verband')] === 'AHV').at(-1); return [z[s('bis')], z[s('neuerSaldo')]]; }}""")
     heute = date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
-    ahv = {'nummer': '1', 'von': tt(heute), 'bis': tt(heute), 'altPer': tt(heute - timedelta(days=1)), 'alt': 123456, 'iban': 'DE00 7777 6666 5555 4444 03',
+    ahv_ende = date.fromisoformat(ahv_letzter[0])
+    ahv_alt = round(float(ahv_letzter[1]) * 100)
+    ahv = {'nummer': '13', 'von': tt(ahv_ende + timedelta(days=1)), 'bis': tt(heute), 'altPer': tt(ahv_ende), 'alt': ahv_alt, 'iban': 'DE00 3333 2222 1111 0021 87',
            'buchungen': [{'tag': heute.strftime('%d.%m.'), 'jahr': heute.year, 'cent': 2500, 'name': 'Alter Herr Beispiel', 'zweck': 'AH Beitrag'}]}
     page.set_input_files(feld('AHV'), files=[auszug_pdf(ordner, ahv)])
     page.wait_for_selector('[data-kasse=AHV][data-quelle=kontoauszug]', timeout=10000)
     karte = page.locator('[data-kasse=AHV]').inner_text()
-    pruefe('Konto des AHV: Auszug jünger als das Kassenbuch – sein Saldo, Summen „seit“, offene Beiträge bleiben', 'Konto …4403' in karte
-           and ('EINNAHMEN SEIT' in karte.upper() or (heute.month, heute.day) == (1, 1)) and 'OFFENE BEITRÄGE' in karte.upper() and '1.259,56' in karte, karte[:300])
+    saldo = page.evaluate(f"async () => (await import('./js/vorstand/logik.js')).euro({(ahv_alt + 2500) / 100})")
+    pruefe('Konto des AHV: Auszug jünger als das Kassenbuch – sein Saldo, offene Beiträge bleiben', 'Konto …2187' in karte and saldo in karte
+           and 'OFFENE BEITRÄGE' in karte.upper() and f'Stand {tt(heute)}' in karte, karte[:300])
+    pruefe('… „Konto AHV“ im Verlauf gleich mit dem neuen Stand', f'am {tt(heute)}' in page.locator('[data-grafik=konto-ahv-stand] .diagramm-kopf').inner_text())
     page.locator('.toast', has_text='– AHV:').locator('button', has_text='Rückgängig').click()
     page.wait_for_selector('[data-kasse=AHV][data-quelle=kassenbuch]', timeout=10000)
-    archiviert = page.evaluate(f"() => {{ const t = {AUSZUEGE}; return t.slice(1).filter((z) => z[t[0].indexOf('konto')] === '…4403').map((z) => !!z[t[0].indexOf('archiviert')]); }}")
-    pruefe('… „Rückgängig“: wieder aus dem Kassenbuch, Zeile archiviert (nicht gelöscht)', archiviert == [True], str(archiviert))
+    archiviert = page.evaluate(f"() => {{ const t = {AUSZUEGE}; return t.slice(1).filter((z) => z[t[0].indexOf('auszug')] === '13/{heute.year}').map((z) => !!z[t[0].indexOf('archiviert')]); }}")
+    pruefe('… „Rückgängig“: wieder aus dem Kassenbuch, Zeilen archiviert (nicht gelöscht)', len(archiviert) == monate(ahv_ende + timedelta(days=1), heute) and all(archiviert), str(archiviert))
 
     # Entfernen in der Liste: der jüngste Auszug des HBV – mit Rückfrage
     page.locator('[data-auszuege=HBV] summary').click()
     page.locator('[data-auszuege=HBV] [data-action=auszug-entfernen]').first.click()
     page.locator('.modal-foot .btn-danger').click()
     page.wait_for_function(f"() => (document.querySelector('[data-kasse=HBV]')?.textContent || '').includes('Stand {tt(ende)}')", timeout=10000)
-    pruefe('Entfernen: Auszug archiviert, HBV wieder mit dem Stand davor', zeilen() == vorher + 2 and page.evaluate(
-        f"() => {{ const t = {AUSZUEGE}; return !!t.find((z) => z[t[0].indexOf('auszug')] === '98/{bis.year}')[t[0].indexOf('archiviert')]; }}"))
+    pruefe('Entfernen: Auszug archiviert, HBV wieder mit dem Stand davor', zeilen() == n + monate(ahv_ende + timedelta(days=1), heute) and page.evaluate(
+        f"() => {{ const t = {AUSZUEGE}; return t.slice(1).filter((z) => z[t[0].indexOf('auszug')] === '{nr98}').every((z) => !!z[t[0].indexOf('archiviert')]); }}"))
     blockiert = page.evaluate('() => window.fbApp.nachbau.blockiert')
     pruefe('Kontoauszüge: keine Anfrage blockiert', not blockiert, str(blockiert))
     pruefe('Kontoauszüge: keine Konsolenfehler (Hinweise sind keine Fehler)', not meldungen, '; '.join(meldungen[:3]))
@@ -1481,6 +1596,7 @@ def main():
         grafiken_pruefen(browser, basis, bilder)
         finanzen_pruefen(browser, basis, bilder)
         kontoauszug_pruefen(browser, basis, bilder)
+        konto_pruefen(browser, basis, bilder)
         struktur_pruefen(browser, basis, bilder)
         intro_pruefen(browser, basis, bilder)
         fenster_pruefen(browser, basis, bilder)

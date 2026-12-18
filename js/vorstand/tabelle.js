@@ -106,6 +106,15 @@ export class Tabelle {
     this.geprueft.add(blatt);
   }
 
+  /**
+   * Kopfzeile aus einer älteren Version (V13): Alle vorhandenen Spalten stimmen, nur hinten fehlen neue. Lesen geht dann
+   * (die neuen Felder bleiben leer); geschrieben wird erst nach „Tabelle ergänzen“ – `kopfPruefen` lehnt es bis dahin ab.
+   */
+  kopfAelter(blatt, ist = []) {
+    const soll = spaltenVon(blatt);
+    return ist.length > 0 && ist.length < soll.length && ist.every((k, i) => String(k ?? '').trim() === soll[i]);
+  }
+
   /** Kopfzeile einmal je Blatt prüfen */
   async kopfPruefen(blatt) {
     if (this.geprueft.has(blatt)) return;
@@ -127,7 +136,8 @@ export class Tabelle {
    * Fehlt ein Blatt (eine Tabelle aus einer älteren App-Version), laden die übrigen trotzdem; das fehlende
    * kommt leer zurück und steht in `_fehlend` – die Einrichtung ergänzt es (V13). Schreiben dorthin scheitert
    * mit einer klaren Meldung. `kopfAuch`: von diesen Blättern nur die Kopfzeile lesen (etwa „Verlauf“), damit ein
-   * fehlendes Blatt schon beim Laden auffällt und nicht erst beim Speichern.
+   * fehlendes Blatt schon beim Laden auffällt und nicht erst beim Speichern. Fehlen einem Blatt nur hinten neue Spalten
+   * (Kopfzeile einer älteren Version), wird es trotzdem gelesen und in `_kurz` genannt.
    */
   async mehrere(blaetter, { mitArchiv = false, kopfAuch = [] } = {}) {
     const alle = [...blaetter, ...kopfAuch.filter((b) => !blaetter.includes(b))];
@@ -150,6 +160,7 @@ export class Tabelle {
       r = vorhanden.length ? await holen(vorhanden) : { valueRanges: [] };
     }
     const out = {};
+    const kurz = [];
     vorhanden.forEach((blatt, i) => {
       const werte = r.valueRanges?.[i]?.values || [];
       if (!blaetter.includes(blatt)) {
@@ -157,7 +168,9 @@ export class Tabelle {
         try { this.kopfVergleichen(blatt, werte[0]); } catch { /* beim Speichern */ }
         return;
       }
-      this.kopfVergleichen(blatt, werte[0]);
+      // ältere Kopfzeile (hinten fehlen neue Spalten): lesen ja, nicht als geprüft merken – Speichern meldet es klar
+      if (this.kopfAelter(blatt, werte[0])) kurz.push(blatt);
+      else this.kopfVergleichen(blatt, werte[0]);
       out[blatt] = werte.slice(1)
         .map((z, j) => ({ ...zeileZuDatensatz(blatt, z), _zeile: j + 2 }))
         .filter((d) => d.id && (mitArchiv || !d.archiviert));
@@ -165,6 +178,7 @@ export class Tabelle {
     const fehlend = alle.filter((b) => !vorhanden.includes(b));
     for (const b of fehlend) if (blaetter.includes(b)) out[b] = [];
     if (fehlend.length) out._fehlend = fehlend;
+    if (kurz.length) out._kurz = kurz;
     return out;
   }
 

@@ -63,16 +63,17 @@ export const zahlenTabelle = (kopf, zeilen, { hinweis = '' } = {}) => html`<deta
 
 /**
  * Waagerechte Balken für Kategorien (V22): je Zeile der Name (darunter klein `unter`), Balken und Zahl; `blass` für Sammelzeilen
- * wie „Sonstige“; mit `href` ist die ganze Zeile ein Link (etwa zur gefilterten Mitgliederliste), `aria` ist dann ihr Name.
+ * wie „Sonstige“; mit `href` ist die ganze Zeile ein Link (etwa zur gefilterten Mitgliederliste), `aria` ist dann ihr Name,
+ * `aktiv` die gewählte Zeile. `text` statt der Zahl (etwa ein Betrag in Euro), `farbe` 'aus' für die zweite Reihe (V26).
  * Namen und Zahlen stehen als Text da – die Zeilen sind zugleich die Tabelle der Grafik.
  */
 export function balken(zeilen) {
   const max = Math.max(1, ...zeilen.map((z) => z.wert));
   return html`<ul class="balken balken-liste">${zeilen.map((z) => {
     const inhalt = html`<span class="balken-name">${z.name}${z.unter ? html`<span class="balken-unter">${z.unter}</span>` : ''}</span>
-      <span class="balken-spur" aria-hidden="true"><i class="${z.blass ? 'blass' : 'ein'}" style="width:${prozent(z.wert / max)}"></i></span>
-      <span class="balken-wert balken-anzahl">${fmt(z.wert, 0)}</span>`;
-    return html`<li>${z.href ? html`<a class="balken-zeile balken-link" href="${z.href}" aria-label="${z.aria || z.name}">${inhalt}</a>`
+      <span class="balken-spur" aria-hidden="true"><i class="${z.blass ? 'blass' : z.farbe === 'aus' ? 'aus' : 'ein'}" style="width:${prozent(Math.max(0, z.wert) / max)}"></i></span>
+      <span class="balken-wert balken-anzahl">${z.text ?? fmt(z.wert, 0)}</span>`;
+    return html`<li>${z.href ? html`<a class="balken-zeile balken-link${z.aktiv ? ' aktiv' : ''}" href="${z.href}" aria-label="${z.aria || z.name}" aria-current="${z.aktiv ? 'true' : 'false'}">${inhalt}</a>`
       : html`<div class="balken-zeile">${inhalt}</div>`}</li>`;
   })}</ul>`;
 }
