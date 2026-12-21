@@ -9,6 +9,7 @@ import {
   abschnittAnfragen, ersetzenAnfragen, bereicheVon, dokEnde, letzterAbsatzLeer, ueberschriftBei, anwesendText, ergebnisseText,
 } from '../vorstand/protokolldok.js';
 import { isoDate, addDays, startOfDay } from '../lib/dates.js';
+import { eigeneRegeln, regelnStand } from '../vorstand/finanzen.js';
 import { VorstandBackend } from './backend.js';
 
 const DOMAIN = 'beispiel.de';
@@ -165,6 +166,9 @@ export function demoDaten(jetzt = new Date()) {
   // seine Kasse nicht in Google Tabellen: Seinen Stand gibt es nur aus den Auszügen dieses Jahres, der erste schließt an
   // die Jahresabrechnung des Vorjahres an (Guthaben 36.739,60 € am 31.12.). Konten, Posten und Beträge sind erfunden.
   const ende = new Date(Math.max(addDays(h, -3), new Date(h.getFullYear(), 0, 1)));
+  // Eigene Stichworte (V28): eine Zeile für den AHV; die Auszüge sind nach ihnen eingeordnet (Stand in „regeln“)
+  const stichworte = [{ id: 'sw1', verband: 'AHV', kategorie: 'Bundesbote', stichworte: 'Bundesbote, Rundbrief', nur: 'ausgaben' }];
+  stichworte.forEach((z) => neu('Stichworte', z, -120, V.thomas));
   const euroText = (c) => (c / 100).toFixed(2);
   const katText = (posten) => Object.entries(posten).sort((a, b) => a[0].localeCompare(b[0], 'de'))
     .map(([name, [ein, aus]]) => `${name}=${euroText(ein)}/${euroText(aus)}`).join('; ');
@@ -180,7 +184,7 @@ export function demoDaten(jetzt = new Date()) {
       neu('Kontoauszuege', {
         id: `${kuerzel}${i + 1}`, verband, konto, auszug: `${m.getMonth() + 1}/${m.getFullYear()}`, von: isoDate(m), bis: isoDate(bis),
         alterSaldo: euroText(saldo), neuerSaldo: euroText(saldo + ein - aus), einnahmen: euroText(ein), ausgaben: euroText(aus),
-        buchungen: String(buchungen(m.getMonth() + 1, i)), kategorien: katText(p),
+        buchungen: String(buchungen(m.getMonth() + 1, i)), kategorien: katText(p), regeln: regelnStand(eigeneRegeln(stichworte, verband)),
       }, Math.min(0, Math.round((startOfDay(bis) - h) / 86_400_000) + 1), wer);
       saldo += ein - aus;
     }

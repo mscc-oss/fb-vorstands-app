@@ -1,16 +1,18 @@
 // Ausführen: node tests/kontoauszug-app.test.mjs
 // Kontoauszug in der App (V25): Die Abschrift der Apps-Script-Dateien passt und läuft als ES-Modul (strikter Modus); vom
 // Auszug bleiben nur Summen (auch über den Jahreswechsel); Einordnen (neu, doppelt, überschneidet, anderes Konto,
-// umgeleitet, Lücke); Umsätze laufend einlesen (V27: ersetzen, enthalten, vorn und hinten abschneiden, offener Tag); Stand je Verband und das Zusammenspiel mit Kassenbuch und Jahresabrechnung. Zuletzt der ganze Weg
+// umgeleitet, Lücke); Umsätze laufend einlesen (V27: ersetzen, enthalten, vorn und hinten abschneiden, offener Tag);
+// eigene Stichworte je Kasse (V28: Regeln, Stand, längstes gewinnt, neu einordnen, veraltet); Stand je Verband und das Zusammenspiel mit Kassenbuch und Jahresabrechnung. Zuletzt der ganze Weg
 // im Nachbau: In „Vorstand-Daten“ landen nur Summen – kein Name, kein Verwendungszweck, nichts anderswo.
 // Alle Namen, Konten und Beträge sind frei erfunden.
 import { readFileSync } from 'node:fs';
 import { pdfBauen, auszugBauen, umsaetzeBauen } from './pdf-bauen.mjs';
-import { summenAus, auszugLesen, einordnen, zeilenFuer, auszugName, reihenfolge, STANDARD_REGELN, SONSTIGE } from '../js/vorstand/kontoauszug.js';
+import { summenAus, auszugLesen, einordnen, zeilenFuer, auszugName, reihenfolge, neuEingeordnet, STANDARD_REGELN, SONSTIGE } from '../js/vorstand/kontoauszug.js';
 import { Kontoauszug } from '../js/vorstand/kontoauszug-skript.js';
 import {
   auszuegeAus, auszugStand, auszuegeVon, kassen, finanzenAusZeilen, kategorienText, kategorienAus, kontoMonate, kontoKategorien, kategorieMonate,
-  kontoZeitraeume, NICHT_ZUGEORDNET, monatsEnde, istUmsaetze, umsaetzeStand, auszugTitel,
+  kontoZeitraeume, NICHT_ZUGEORDNET, monatsEnde, istUmsaetze, umsaetzeStand, auszugTitel, eigeneRegeln, regelnStand, STANDARD_STAND, stichworteAus,
+  STICHWORT_MIN, auszuegeVeraltet,
 } from '../js/vorstand/finanzen.js';
 import { datensatzZuZeile, spaltenVon } from '../js/vorstand/schema.js';
 import { erzeugeDemo } from '../js/backend/demo.js';
@@ -318,6 +320,75 @@ gleich('Monatsende auch im Schaltjahr', [monatsEnde('2028-02'), monatsEnde('2026
     [['Umsätze', '2026-12-01', '2026-12-18', 2], ['Auszug 11/2026', '2026-11-01', '2026-11-30', 1]]);
   gleich('Bezeichnung: Umsätze erkennen, Stand lesen', [istUmsaetze('Umsätze 18.12.2026 09:41'), istUmsaetze('12/2026'), umsaetzeStand('Umsätze 18.12.2026 09:41'),
     umsaetzeStand('Umsätze 01.12.2026–18.12.2026'), auszugTitel({ auszug: '' })], [true, false, { tag: '2026-12-18', zeit: '09:41' }, null, 'Auszug']);
+}
+
+// ---- Eigene Stichworte je Kasse (V28)
+{
+  const zeilen = [
+    { verband: 'AHV', kategorie: 'Feste', stichworte: 'Grillfest; Weihnachtsfeier, Grillfest', nur: 'ausgaben' },
+    { verband: 'AHV', kategorie: 'Getränke', stichworte: 'Getränke\nFassbier', nur: '' },
+    { verband: 'AHV', kategorie: 'Kurz', stichworte: 'ab, xy', nur: '' },
+    { verband: 'HBV', kategorie: 'Garten', stichworte: 'Gärtner', nur: 'ausgaben' },
+    { verband: 'AHV', kategorie: '', stichworte: 'Ohne Kategorie', nur: '' },
+    { verband: 'AHV', kategorie: 'A;B=C', stichworte: 'Straße', nur: 'einnahmen' },
+  ];
+  const ahvRegeln = eigeneRegeln(zeilen, 'AHV');
+  gleich('Eigene Regeln: je Verband, Stichworte getrennt und vereinheitlicht, sortiert; zu kurz oder ohne Kategorie fällt weg', ahvRegeln,
+    [{ kategorie: 'A B C', stichworte: ['strasse'], nur: 'einnahmen' }, { kategorie: 'Feste', stichworte: ['grillfest', 'weihnachtsfeier'], nur: 'ausgaben' },
+      { kategorie: 'Getränke', stichworte: ['fassbier', 'getraenke'], nur: '' }]);
+  gleich('… Stichworte einer Zeile lesen', [stichworteAus(' Grillfest ;;ab, GRILLFEST\nFass-Bier '), STICHWORT_MIN], [['fass-bier', 'grillfest'], 3]);
+  const stand = regelnStand(ahvRegeln);
+  pruefe('Stand der Regeln: ohne eigene = eingebaute, gleich bei anderer Reihenfolge und Schreibweise, anders bei anderem Stichwort und Verband',
+    regelnStand([]) === STANDARD_STAND && regelnStand(eigeneRegeln([...zeilen].reverse(), 'AHV')) === stand
+    && regelnStand(eigeneRegeln(zeilen.map((z) => ({ ...z, stichworte: z.stichworte.toUpperCase() })), 'AHV')) === stand
+    && regelnStand(eigeneRegeln([...zeilen, { verband: 'AHV', kategorie: 'Feste', stichworte: 'Zeltlager', nur: 'ausgaben' }], 'AHV')) !== stand
+    && regelnStand(eigeneRegeln(zeilen, 'HBV')) !== stand && stand.length === 10);
+
+  const b28 = [
+    buchung('03.12.2026', -4500, 'SEPA Überweisung an', 'Grillfest Sommer', 'Metzgerei Beispiel'),
+    buchung('05.12.2026', -3000, 'SEPA Überweisung an', 'Weihnachtsfeier Kneipe', 'Gasthaus Beispiel'),
+    buchung('06.12.2026', -2000, 'SEPA Überweisung an', 'Getränke Weihnachtsfeier', 'Getränkehandel Beispiel'),
+    buchung('07.12.2026', 1500, 'SEPA Gutschrift', 'Fassbier Umlage', 'Bruno Berger'),
+    buchung('08.12.2026', 2500, 'SEPA Gutschrift', 'Grillfest Umlage', 'Carl Christ'),
+    buchung('09.12.2026', 1000, 'SEPA Gutschrift', 'Hauptstraße 1 Miete', 'Mieter Beispiel'),
+    buchung('10.12.2026', -999, 'SEPA Lastschrift', 'Hosting Dezember', 'Webhoster Beispiel'),
+    buchung('10.12.2026', -1800, 'SEPA Überweisung an', 'Hecke schneiden', 'Gärtnerei Beispiel'),
+  ];
+  const auszug28 = () => roh('01.12.2026', '10.12.2026', 100000, b28, '12');
+  const kat = (s) => Object.fromEntries([...s.teile[0].kategorien].sort((a, b) => a[0].localeCompare(b[0], 'de')));
+  const mit = summenAus(auszug28(), { eigene: ahvRegeln });
+  gleich('Eigene Stichworte vor den eingebauten (Kneipe), das längste gewinnt (Weihnachtsfeier vor Getränke), „nur“ gilt, ß wie ss', kat(mit), {
+    'A B C': { ein: 1000, aus: 0 }, Feste: { ein: 0, aus: 9500 }, Getränke: { ein: 1500, aus: 0 }, 'Sonstige Ausgaben': { ein: 0, aus: 1800 },
+    'Sonstige Einnahmen': { ein: 2500, aus: 0 }, Verwaltung: { ein: 0, aus: 999 } });
+  gleich('… Stand der Regeln an den Summen und in den Zeilen; ohne eigene: der eingebaute', [mit.regelStand, zeilenFuer(mit, 'AHV')[0].regeln, summenAus(auszug28()).regelStand],
+    [stand, stand, STANDARD_STAND]);
+  pruefe('… nichts aus den Buchungen in den Summen', !/Grillfest|Metzgerei|Fassbier|Hauptstra|Bruno/.test(JSON.stringify(mit)));
+
+  // gespeichert mit den eingebauten Regeln, dann mit eigenen noch einmal eingelesen
+  const ohne = auszuegeAus(zeilenFuer(summenAus(auszug28()), 'AHV').map((z, i) => ({ ...z, id: `o${i}` })));
+  const e1 = einordnen(mit, 'AHV', ohne);
+  gleich('Noch einmal eingelesen mit eigenen Stichworten: ersetzen (derselbe Auszug, neu eingeordnet)', [e1.status, e1.gleicherAuszug, e1.alte.map((x) => x.id)], ['ersetzen', true, ['o0']]);
+  gleich('… mit denselben Regeln: doppelt', einordnen(summenAus(auszug28()), 'AHV', ohne).status, 'doppelt');
+  const vorV28 = auszuegeAus(zeilenFuer(summenAus(auszug28()), 'AHV').map((z, i) => ({ ...z, regeln: '', id: `v${i}` })));
+  gleich('… Zeilen von vor V28 (ohne Stand) gelten als nach den eingebauten eingeordnet', einordnen(summenAus(auszug28()), 'AHV', vorV28).status, 'doppelt');
+  const nurStand = summenAus(auszug28(), { eigene: eigeneRegeln([{ verband: 'AHV', kategorie: 'Zelt', stichworte: 'Zeltlager', nur: '' }], 'AHV') });
+  gleich('… andere Regeln, gleiche Kategorien: trotzdem ersetzen – der Stand der Zeilen wird neu', [JSON.stringify(kat(nurStand)) === JSON.stringify(kat(summenAus(auszug28()))),
+    einordnen(nurStand, 'AHV', ohne).status], [true, 'ersetzen']);
+
+  // das Konto gehört zur anderen Kasse: mit deren Stichworten
+  const hbv = neuEingeordnet(mit, eigeneRegeln(zeilen, 'HBV'));
+  gleich('Neu eingeordnet mit den Stichworten der anderen Kasse', [kat(hbv).Garten, kat(hbv).Feste, hbv.regelStand === regelnStand(eigeneRegeln(zeilen, 'HBV')), hbv.konto, hbv.auszug],
+    [{ ein: 0, aus: 1800 }, undefined, true, mit.konto, mit.auszug]);
+  pruefe('… ohne gelesene Buchungen (Kopie der Summen): bleibt, wie es ist', neuEingeordnet({ ...mit }, []).regelStand === stand);
+
+  // Auszüge nach älteren Stichworten
+  const gespeichert = auszuegeAus(zeilenFuer(mit, 'AHV').map((z, i) => ({ ...z, id: `m${i}` })));
+  gleich('Veraltet: nach den jetzigen Stichworten eingeordnet – nichts; nach älteren – der Auszug',
+    [auszuegeVeraltet(gespeichert, 'AHV', zeilen).length, auszuegeVeraltet(ohne, 'AHV', zeilen).map((g) => g.auszug), auszuegeVeraltet(ohne, 'AHV', []).length,
+      auszuegeVeraltet(vorV28, 'AHV', []).length], [0, ['12/2026'], 0, 0]);
+  gleich('… ohne Kategorien (vor V26) zählt auch', auszuegeVeraltet(auszuegeAus(zeilenFuer(mit, 'AHV').map((z) => ({ ...z, kategorien: '', regeln: '' }))), 'AHV', []).length, 1);
+  gleich('… ein Teil ohne Buchungen (etwa der offene Tag) hat keine Kategorien – das ist nicht veraltet',
+    auszuegeVeraltet(auszuegeAus([...zeilenFuer(mit, 'AHV'), { ...zeilenFuer(mit, 'AHV')[0], von: '2026-12-11', bis: '2026-12-11', buchungen: '0', kategorien: '' }]), 'AHV', zeilen).length, 0);
 }
 
 // ---- Der ganze Weg im Nachbau: lesen, einordnen, speichern, Stand – und nur Summen in „Vorstand-Daten“

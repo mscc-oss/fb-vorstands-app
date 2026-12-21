@@ -99,6 +99,74 @@ export const auszugTitel = (a) => (istUmsaetze(a.auszug) ? 'Umsätze' : a.auszug
 export const NICHT_ZUGEORDNET = 'Nicht zugeordnet';
 
 /**
+ * Eingebaute Kategorien (V26): Stichworte in Vorgang, Gegenseite und Verwendungszweck, die erste passende Regel gilt;
+ * `nur` trennt Einnahmen und Ausgaben. Eine Rücklastschrift zählt zu den Einnahmen, die sie zurückbucht (wie im
+ * Kassenbuch, V24). Die ersten drei sind die Regeln aus apps-script/Kontoauszuege.gs; was nichts trifft, zählt als
+ * „Sonstige …“. Eigene Stichworte je Kasse (V28) gelten davor.
+ */
+export const STANDARD_REGELN = [
+  { kategorie: 'Mitgliedsbeiträge', stichworte: ['Beitrag'], nur: 'einnahmen' },
+  { kategorie: 'Spenden', stichworte: ['Spende', 'Zuwendung'], nur: 'einnahmen' },
+  { kategorie: 'Mieten', stichworte: ['Miete', 'Nebenkosten'], nur: 'einnahmen' },
+  { kategorie: 'Zinsen', stichworte: ['Zinsen', 'Habenzins'], nur: 'einnahmen' },
+  { kategorie: 'Steuern und Abgaben', stichworte: ['Grundsteuer', 'Finanzamt', 'Rundfunkbeitrag', 'Abfall', 'Müllgebühr'], nur: 'ausgaben' },
+  { kategorie: 'Versicherungen', stichworte: ['Versicherung'], nur: 'ausgaben' },
+  { kategorie: 'Bankgebühren', stichworte: ['Abschlussposten', 'Entgelt', 'Kontoführung', 'Gebühr'], nur: 'ausgaben' },
+  { kategorie: 'Beiträge an Verbände', stichworte: ['Beitrag', 'Dachverband'], nur: 'ausgaben' },
+  { kategorie: 'Veranstaltungen', stichworte: ['Stiftungsfest', 'Kommers', 'Kneipe', 'Feier', 'Veranstaltung'], nur: 'ausgaben' },
+  { kategorie: 'Zuschüsse', stichworte: ['Zuschuss', 'Aktivitas'], nur: 'ausgaben' },
+  { kategorie: 'Druck und Porto', stichworte: ['Druck', 'Porto', 'Briefmarke', 'Versand'], nur: 'ausgaben' },
+  { kategorie: 'Energie', stichworte: ['Strom', 'Abschlag', 'Stadtwerke', 'Energie', 'Fernwärme', 'Heizöl'], nur: 'ausgaben' },
+  { kategorie: 'Instandhaltung', stichworte: ['Reparatur', 'Handwerker', 'Instandhaltung', 'Wartung', 'Sanitär'], nur: 'ausgaben' },
+  { kategorie: 'Reinigung', stichworte: ['Reinigung'], nur: 'ausgaben' },
+  { kategorie: 'Internet und Telefon', stichworte: ['Telekom', 'Vodafone', 'Internet', 'Telefon', 'Mobilfunk'], nur: 'ausgaben' },
+  { kategorie: 'Verwaltung', stichworte: ['Hosting', 'Domain', 'Webhoster', 'Software', 'Lizenz', 'Büromaterial'], nur: 'ausgaben' },
+];
+export const SONSTIGE = { ein: 'Sonstige Einnahmen', aus: 'Sonstige Ausgaben' };
+
+/** Ein eigenes Stichwort braucht mindestens so viele Zeichen – sonst träfe es fast jede Buchung */
+export const STICHWORT_MIN = 3;
+/** Stichworte einer Zeile: durch Komma, Semikolon oder Zeilenumbruch getrennt, für den Vergleich vereinheitlicht */
+export const stichworteAus = (text) => [...new Set(String(text ?? '').split(/[,;\n]+/).map((w) => norm(w).replace(/\s+/g, ' '))
+  .filter((w) => w.length >= STICHWORT_MIN))].sort();
+
+/**
+ * Eigene Stichworte eines Verbands (V28) aus den Zeilen des Blatts „Stichworte“: [{ kategorie, stichworte, nur }], die
+ * Stichworte vereinheitlicht (klein, ä → ae, ß → ss) und – wie die Regeln selbst – sortiert, damit Reihenfolge und
+ * Schreibweise in der Tabelle nichts ändern. Zeilen ohne Kategorie oder ohne gültiges Stichwort fallen weg.
+ */
+export function eigeneRegeln(zeilen = [], verband = '') {
+  const regeln = [];
+  for (const z of zeilen || []) {
+    if (verband && !gleich(z.verband, verband)) continue;
+    const kategorie = String(z.kategorie ?? '').replace(/[;=]/g, ' ').replace(/\s+/g, ' ').trim();
+    const stichworte = stichworteAus(z.stichworte);
+    const nur = z.nur === 'einnahmen' || z.nur === 'ausgaben' ? z.nur : '';
+    if (kategorie && stichworte.length) regeln.push({ kategorie, stichworte, nur });
+  }
+  return regeln.sort((a, b) => a.kategorie.localeCompare(b.kategorie, 'de') || a.stichworte.join(',').localeCompare(b.stichworte.join(',')) || a.nur.localeCompare(b.nur));
+}
+
+/**
+ * Stand der Regeln (V28): ein kurzes Kürzel aus den eigenen Stichworten eines Verbands und den eingebauten. Jede Zeile in
+ * „Kontoauszuege“ trägt den Stand, nach dem sie eingeordnet wurde (`regeln`); weicht er vom jetzigen ab, ist sie nach
+ * älteren Stichworten eingeordnet. Leer (vor V28) = nur die eingebauten.
+ */
+export function regelnStand(eigene = [], regeln = STANDARD_REGELN) {
+  const t = JSON.stringify(['V28', eigene.map((r) => [r.kategorie, r.stichworte, r.nur || '']), regeln.map((r) => [r.kategorie, r.stichworte, r.nur || ''])]);
+  let a = 0x811c9dc5;
+  let b = 0x5bd1e995;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    a = Math.imul(a ^ c, 16777619);
+    b = Math.imul(b ^ c, 2246822507);
+  }
+  return ((a >>> 0).toString(36) + (b >>> 0).toString(36)).slice(0, 10);
+}
+/** Stand nur mit den eingebauten Regeln – so gelten Zeilen von vor V28 */
+export const STANDARD_STAND = regelnStand([]);
+
+/**
  * Summen je Kategorie eines Teils als Text (V26): „Name=Einnahmen/Ausgaben; …“ in Euro mit Punkt, nach Namen sortiert –
  * so ist derselbe Auszug immer derselbe Text. `kategorien`: Map oder Objekt Name → { ein, aus } in Cent.
  */
@@ -125,7 +193,8 @@ export function auszuegeAus(liste = []) {
     id: d.id, verband: String(d.verband ?? '').trim(), konto: String(d.konto ?? '').trim(), auszug: String(d.auszug ?? '').trim(),
     von: alsIso(d.von), bis: alsIso(d.bis), alterSaldo: zahl(d.alterSaldo), neuerSaldo: zahl(d.neuerSaldo),
     einnahmen: zahl(d.einnahmen), ausgaben: zahl(d.ausgaben), buchungen: Math.round(zahl(d.buchungen)),
-    kategorien: kategorienAus(d.kategorien), kategorienText: String(d.kategorien ?? '').trim(), geaendert: d.geaendert || '', _zeile: d._zeile,
+    kategorien: kategorienAus(d.kategorien), kategorienText: String(d.kategorien ?? '').trim(), regeln: String(d.regeln ?? '').trim(),
+    geaendert: d.geaendert || '', _zeile: d._zeile,
   })).filter((a) => a.verband && a.von && a.bis)
     .sort((a, b) => a.bis.localeCompare(b.bis) || a.von.localeCompare(b.von) || nummer(a) - nummer(b));
 }
@@ -275,6 +344,16 @@ export function auszuegeVon(auszuege, verband) {
     ...g, id: g.teile[0].id, von: g.teile[0].von, bis: g.teile.at(-1).bis, neuerSaldo: g.teile.at(-1).neuerSaldo,
     einnahmen: summe(g, 'einnahmen'), ausgaben: summe(g, 'ausgaben'), buchungen: g.teile.reduce((n, a) => n + a.buchungen, 0),
   })).reverse();
+}
+
+/**
+ * Eingelesene Auszüge eines Verbands, die nach anderen Stichworten eingeordnet sind als jetzt (V28) – oder mit Buchungen,
+ * aber ohne Kategorien (vor V26; ein Teil ohne Buchungen hat keine). Wie `auszuegeVon` (jüngster zuerst); noch einmal
+ * einlesen ordnet sie neu ein.
+ */
+export function auszuegeVeraltet(auszuege, verband, stichworte = []) {
+  const stand = regelnStand(eigeneRegeln(stichworte, verband));
+  return auszuegeVon(auszuege, verband).filter((g) => g.teile.some((t) => (!t.kategorien?.length && t.buchungen > 0) || (t.regeln || STANDARD_STAND) !== stand));
 }
 
 /**

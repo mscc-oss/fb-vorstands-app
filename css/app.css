@@ -1148,7 +1148,7 @@ button.card.event { width: 100%; text-align: left; font: inherit; color: inherit
 .kasse-zahlen dt { font-size: .75rem; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .3px; }
 .kasse-zahlen dd { margin: 0; font-size: 1.0625rem; font-weight: 600; overflow-wrap: anywhere; }
 /* Kontoauszug einlesen (V25): ein Dateifeld hinter einem Knopf; die Markierung beim Tabben zeigt der Knopf */
-.kasse-knoepfe { margin: 1rem 0 0; }
+.kasse-knoepfe { margin: 1rem 0 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .datei-knopf { cursor: pointer; max-width: 100%; white-space: normal; text-align: left; }
 .datei-knopf:focus-within { outline: 2px solid var(--green); outline-offset: 2px; }
 .datei-knopf.beschaeftigt { cursor: progress; opacity: .75; }
@@ -1167,6 +1167,24 @@ button.card.event { width: 100%; text-align: left; font: inherit; color: inherit
 .konto, .konto [data-grafik] { scroll-margin-top: calc(var(--topbar-h) + .75rem); }
 .konto-teil { font-size: .75rem; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .3px; margin: 1rem 0 .125rem; }
 .konto-kategorien .balken-link.aktiv { background: var(--surface-2); box-shadow: inset .1875rem 0 0 var(--green); }
+/* Eigene Stichworte (V28): Hinweis auf Auszüge nach älteren Stichworten, Fenster mit Zeilen je Kategorie */
+.konto-veraltet { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin: 0 0 .75rem; padding: .625rem .75rem;
+  border-radius: .625rem; background: var(--gold-soft); color: var(--gold-ink); }
+.konto-veraltet p { margin: 0; flex: 1 1 14rem; min-width: 0; }
+.sw-zeilen { display: grid; gap: .5rem; }
+.sw-zeile { display: grid; gap: .375rem; }
+.sw-zeile + .sw-zeile { padding-top: .5rem; border-top: 1px dashed var(--line); }
+.sw-zeile.entfernt { display: none; }
+.sw-details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: .375rem; align-items: center; }
+.sw-details > * { min-width: 0; }
+.sw-zeile.leer .sw-details { display: none; }
+@media (max-width: 30rem) {
+  .sw-details { grid-template-columns: minmax(0, 1fr) auto; }
+  .sw-details [name=nur] { grid-column: 1; grid-row: 2; }
+}
+.sw-eingebaut summary { cursor: pointer; color: var(--ink-2); font-size: .875rem; width: max-content; max-width: 100%; }
+.sw-eingebaut ul { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .375rem; font-size: .8125rem; color: var(--ink-2); }
+.sw-eingebaut li { overflow-wrap: anywhere; }
 .balken { display: grid; gap: .625rem; margin-top: .875rem; }
 .balken-zeile { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .125rem .75rem; align-items: center; }
 .balken-name { grid-column: 1 / -1; font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; }

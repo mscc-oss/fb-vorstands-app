@@ -148,6 +148,14 @@ Gehört das Konto schon zur anderen Kasse, liest die App den Auszug dort ein und
 
 Was die App dabei beachtet: Den Tag, an dem die Liste erstellt wurde, kennt sie nur bis zu dieser Uhrzeit – eine spätere Liste ergänzt ihn. Was schon eingelesen ist, schneidet sie ab: Ein Zeitraum, der vor dem letzten Auszug beginnt, zählt erst ab dem Tag danach. Eine ältere Liste nach einer neueren ändert nichts („schon eingelesen“). Passen die Kontostände nicht zusammen, speichert sie nichts und nennt den Tag, ab dem eine Liste das Eingelesene ersetzen würde. Gespeichert werden wie beim Auszug nur Summen; in der Liste „Eingelesene Kontoauszüge“ steht eine Umsatzliste als ein Eintrag „Umsätze“.
 
+**Eigene Stichworte je Kasse (V28).** Was die eingebauten Stichworte nicht kennen, landet unter „Sonstige Ausgaben“ (oder „Sonstige Einnahmen“). Unter Finanzen hat jede Kasse den Knopf **„Stichworte“** (auch unter den Kategorien: „Eigene Stichworte“). Im Fenster steht je Zeile eine Kategorie mit ihren Stichworten, durch Komma getrennt – etwa „Getränke, Fassbier“ → „Getränke“ oder „Grillfest, Weinprobe“ → „Feste“ –, wahlweise nur für Ausgaben oder Einnahmen. Die nächste Zeile erscheint beim Tippen; das × entfernt eine Zeile.
+
+- Die App sucht die Stichworte beim Einlesen in Verwendungszweck, Vorgang und Gegenseite – Groß- und Kleinschreibung egal, ä wie ae, ß wie ss, auch als Teil eines Worts. Deine gelten vor den eingebauten; treffen mehrere, gilt das längste. Mindestens drei Zeichen.
+- **Keine Namen von Personen** eintragen: Alle im Vorstand sehen die Stichworte. Firmen („Stadtwerke“) sind kein Problem.
+- Neue Stichworte gelten ab dem nächsten Einlesen. Schon eingelesene Auszüge zeigt „Konto AHV“ als „nach älteren Stichworten eingeordnet“ (in der Liste markiert): **„Neu einlesen“** und die PDFs noch einmal wählen – die App ersetzt ihre Summen, doppelt zählt nichts. Wer die alten Dateien nicht mehr hat, blendet den Hinweis aus; er kommt wieder, wenn sich die Stichworte ändern.
+
+**Nach dem Update auf V28 (einmal, Admin):** Einrichtung → „Prüfen“ → **„Tabelle ergänzen“** – das legt das Blatt „Stichworte“ an und ergänzt im Blatt „Kontoauszuege“ die Spalte „regeln“. Bis dahin zeigt „Finanzen“ alles wie bisher, aber keinen Knopf zum Einlesen.
+
 Läuft im Kassenbuch schon das Skript aus Abschnitt 6b, braucht es das nicht: Ist der Stand aus dem Kassenbuch gleich alt oder jünger, zeigt die App ihn (mit Kategorien und offenen Beiträgen). Beides zusammen schadet nicht – es gilt der jüngere Stand.
 
 ## 7. Für den Vorstand
@@ -214,3 +222,5 @@ Wird das Dokument nach Jahren sehr lang, ein neues anlegen und eintragen; die Ab
 | Kein Knopf „Kontoauszug einlesen“, Hinweis auf das Blatt „Kontoauszuege“ | Die Tabelle stammt aus einer älteren Version: Einrichtung → „Prüfen“ → „Tabelle ergänzen“ (Abschnitt 6c). |
 | „In „Vorstand-Daten“ fehlen neue Spalten (Blatt „Kontoauszuege“)“ | Das Blatt stammt aus einer älteren Version (ohne „kategorien“): Einrichtung → „Prüfen“ → „Tabelle ergänzen“. Gelesen wird bis dahin trotzdem (Abschnitt 6c). |
 | Unter „Konto …“ steht „Nicht zugeordnet“ | Auszüge, die vor den Kategorien eingelesen wurden. Noch einmal einlesen – die App ersetzt ihre Summen (Abschnitt 6c). |
+| „… Auszüge sind nach älteren Stichworten eingeordnet“ | Die Stichworte haben sich geändert, seit diese Auszüge eingelesen wurden. „Neu einlesen“ und die PDFs wählen – oder „Ausblenden“, wenn die Dateien fehlen (Abschnitt 6c). |
+| Kein Knopf „Stichworte“, Hinweis auf das Blatt „Stichworte“ | Die Tabelle stammt aus einer älteren Version: Einrichtung → „Prüfen“ → „Tabelle ergänzen“ (Abschnitt 6c). |
