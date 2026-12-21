@@ -666,17 +666,42 @@ export class VorstandBackend {
   }
 
   /**
-   * Finanzen (nur Summen): die Finanzübersicht und die eingelesenen Kontoauszüge (V25) aus „Vorstand-Daten“, beides
-   * gleichzeitig. { verbaende, kategorien, jahre, uebersicht, auszuege, auszuegeFehlt, auszuegeAlt } – `uebersicht`:
-   * false, wenn keine Finanzübersicht eingetragen ist; `auszuegeFehlt`: In „Vorstand-Daten“ fehlt das Blatt,
-   * `auszuegeAlt`: ihm fehlen hinten neue Spalten (ältere Tabelle, V13) – gelesen wird trotzdem, gespeichert erst danach.
+   * Finanzen (nur Summen): die Finanzübersicht und aus „Vorstand-Daten“ die eingelesenen Kontoauszüge (V25) samt den
+   * eigenen Stichworten (V28) – beides gleichzeitig, „Vorstand-Daten“ mit einer Anfrage. { verbaende, kategorien, jahre,
+   * uebersicht, auszuege, auszuegeFehlt, auszuegeAlt, stichworte, stichworteFehlt } – `uebersicht`: false, wenn keine
+   * Finanzübersicht eingetragen ist; `…Fehlt`: In „Vorstand-Daten“ fehlt das Blatt, `auszuegeAlt`: ihm fehlen hinten neue
+   * Spalten (ältere Tabelle, V13) – gelesen wird trotzdem, gespeichert erst danach.
    */
   async finanzen() {
-    const [f, a] = await Promise.all([this.finanzuebersicht(), this.tabelle.mehrere(['Kontoauszuege'])]);
+    const [f, a] = await Promise.all([this.finanzuebersicht(), this.tabelle.mehrere(['Kontoauszuege', 'Stichworte'])]);
     return {
       ...(f || { verbaende: [], kategorien: [], jahre: [] }), uebersicht: !!f,
       auszuege: auszuegeAus(a.Kontoauszuege), auszuegeFehlt: !!a._fehlend?.includes('Kontoauszuege'), auszuegeAlt: !!a._kurz?.includes('Kontoauszuege'),
+      stichworte: a.Stichworte, stichworteFehlt: !!a._fehlend?.includes('Stichworte'),
     };
+  }
+
+  /** Zum Einlesen frisch, mit einer Anfrage: die gespeicherten Zeilen in „Kontoauszuege“ und die eigenen Stichworte (V28) */
+  async einleseStand() {
+    const a = await this.tabelle.mehrere(['Kontoauszuege', 'Stichworte']);
+    return { auszuege: a.Kontoauszuege, stichworte: a.Stichworte };
+  }
+
+  /**
+   * Eigene Stichworte eines Verbands speichern (V28) – aus einem Fenster: neue anlegen, geänderte ändern, entfernte
+   * archivieren, mit einem Verlauf. Erst alles prüfen, dann schreiben. `neu`: [{ kategorie, stichworte, nur }];
+   * `aendern`: [{ id, stand, zeile, felder }]; `entfernen`: [{ id, stand, zeile }]
+   */
+  async stichworteSpeichern(verband, { neu = [], aendern = [], entfernen = [] } = {}) {
+    const zeilen = neu.map((x) => ({ ...x, verband }));
+    this.tabelle.pruefen('Stichworte', [...zeilen, ...aendern.map((x) => ({ verband, ...x.felder }))]);
+    return this.tabelle.mitVerlauf(async (verlauf) => {
+      const liste = [...aendern.map((x) => ({ blatt: 'Stichworte', id: x.id, stand: x.stand, zeile: x.zeile, felder: x.felder })),
+        ...entfernen.map((x) => ({ blatt: 'Stichworte', id: x.id, stand: x.stand, zeile: x.zeile, archivieren: true }))];
+      const geaendert = liste.length ? await this.aendernMehrere(liste, { verlauf }) : [];
+      const angelegt = zeilen.length ? await this.anlegenMehrere('Stichworte', zeilen, { verlauf }) : [];
+      return { angelegt, geaendert };
+    });
   }
 
   /** Finanzübersicht (nur Summen); null, wenn keine eingetragen ist */

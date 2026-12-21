@@ -1328,6 +1328,109 @@ def umsaetze_pruefen(browser, basis, bilder):
     shutil.rmtree(ordner, ignore_errors=True)
 
 
+def stichworte_pruefen(browser, basis, bilder):
+    """Eigene Stichworte je Kasse (V28): Fenster bei 375 px und „Sehr groß“, anlegen, Hinweis auf Auszüge nach älteren
+    Stichworten samt Markierung in der Liste, neue Umsätze nach den neuen eingeordnet, entfernen, „Neu einlesen“ ordnet
+    neu ein – in „Vorstand-Daten“ nur Stichworte und Summen"""
+    ordner = tempfile.mkdtemp()
+    ctx, page, meldungen = neue_seite(browser, basis, 'handy')
+    oeffnen(page, '#/finanzen')
+    knopf = '[data-kasse=AHV] [data-action=stichworte]'
+    page.wait_for_selector(knopf, timeout=10000)
+    pruefe('Stichworte: kein Hinweis, solange alles nach den jetzigen eingeordnet ist', page.locator('[data-veraltet=AHV]').count() == 0)
+    page.locator(knopf).click()
+    page.wait_for_selector('.modal .sw-zeile', timeout=10000)
+    pruefe('Fenster „Stichworte AHV“: die vorhandene Zeile und eine leere, eingebaute zum Nachlesen', page.locator('.modal .sw-zeile:not(.leer)').count() == 1
+           and page.locator('.modal .sw-zeile.leer').count() == 1 and page.locator('.modal .sw-eingebaut li').count() > 10)
+    ue = fenster_ueberstand(page)
+    pruefe('… bei 375 px steht nichts seitlich über', ue['scroll'] <= ue['sichtbar'] + 1 and not ue['beispiele'], str(ue))
+    neu = page.locator('.modal .sw-zeile').nth(1)  # die leere Zeile – fest an ihrer Stelle, sie verliert beim Tippen „leer“
+    neu.locator('[name=stichworte]').fill('Grillabend, Weinprobe')
+    neu.locator('[name=kategorie]').fill('Feste')
+    neu.locator('[name=nur]').select_option('ausgaben')
+    pruefe('… beim Tippen wächst eine leere Zeile nach', page.locator('.modal .sw-zeile.leer').count() == 1 and page.locator('.modal .sw-zeile').count() == 3)
+    page.locator('.modal-foot .btn-primary').click()
+    page.wait_for_selector('.toast >> text=Stichworte gespeichert', timeout=10000)
+    pruefe('… Meldung bietet das Neu-Einlesen an', page.locator('.toast', has_text='Stichworte gespeichert').locator('button', has_text='neu einlesen').count() == 1)
+    page.wait_for_selector('[data-veraltet=AHV]', timeout=10000)
+    tab = "window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten']"
+    gespeichert = page.evaluate(f"() => {tab}.Stichworte.slice(1).filter((z) => !z[5]).map((z) => z.slice(6))")
+    pruefe('Gespeichert: eine Zeile mehr im Blatt „Stichworte“ – nur die Wörter', ['AHV', 'Feste', 'Grillabend, Weinprobe', 'ausgaben'] in gespeichert, str(gespeichert))
+    anzahl = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
+      return new Set(t.slice(1).filter((z) => z[s('verband')] === 'AHV' && !z[s('archiviert')]).map((z) => z[s('auszug')])).size; }}""")
+    hinweis = page.locator('[data-veraltet=AHV]').inner_text()
+    pruefe('Hinweis: die Auszüge des AHV sind nach älteren Stichworten eingeordnet – mit „Neu einlesen“', f'{anzahl} Auszüge sind nach älteren Stichworten' in hinweis
+           and page.locator('[data-veraltet=AHV] [data-action=neu-einlesen]').count() == 1, hinweis[:200])
+    page.locator('[data-auszuege=AHV] summary').click()
+    pruefe('… in der Liste markiert', page.locator('[data-auszuege=AHV] [data-alt-stichworte]').count() == min(12, anzahl))
+    if bilder:
+        page.locator('[data-konto=AHV]').screenshot(path=str(bilder / 'handy-stichworte-hinweis.png'))
+    page.locator('[data-veraltet=AHV] [data-action=hinweis-weg]').click()
+    oeffnen(page, '#/')
+    oeffnen(page, '#/finanzen')
+    page.wait_for_selector('[data-kasse=AHV]', timeout=10000)
+    pruefe('… „Ausblenden“: der Hinweis bleibt weg (auf diesem Gerät), die Markierung in der Liste bleibt', page.locator('[data-veraltet=AHV]').count() == 0
+           and page.locator('[data-auszuege=AHV] [data-alt-stichworte]').count() == min(12, anzahl))
+
+    # Umsätze bis heute mit einem Grillabend: nach den neuen Stichworten eingeordnet
+    letzter = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
+      const z = t.slice(1).filter((r) => r[s('verband')] === 'AHV' && !r[s('archiviert')]).at(-1); return [z[s('bis')], z[s('neuerSaldo')]]; }}""")
+    heute = date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
+    von = date.fromisoformat(letzter[0]) + timedelta(days=1)
+    if von < heute:
+        tt = lambda d: d.strftime('%d.%m.%Y')
+        spec = {'art': 'umsaetze', 'von': tt(von), 'bis': tt(heute), 'erstellt': tt(heute), 'um': '07:30', 'alt': round(float(letzter[1]) * 100),
+                'iban': 'DE00 3333 2222 1111 0021 87', 'buchungen': [{'tag': tt(von), 'cent': -4800, 'name': 'Metzgerei Beispiel', 'zweck': 'Grillabend am Haus'}]}
+        pdf = Path(ordner) / 'umsaetze-grill.pdf'
+        subprocess.run(['node', str(ROOT / 'tests' / 'auszug-pdf.mjs'), str(pdf), json.dumps(spec)], check=True)
+        datei = {'name': 'Umsaetze Grillabend.pdf', 'mimeType': 'application/pdf', 'buffer': pdf.read_bytes()}
+        page.set_input_files('[data-kasse=AHV] input[data-auszug]', files=[datei])
+        page.wait_for_selector('.toast >> text=eingelesen – AHV', timeout=10000)
+        page.wait_for_function("() => (document.querySelector('[data-grafik=konto-ahv-kategorien]')?.textContent || '').includes('Feste')", timeout=10000)
+        pruefe('Neue Umsätze: nach den eigenen Stichworten eingeordnet („Feste“), nicht markiert; der ausgeblendete Hinweis bleibt weg',
+               page.locator('[data-auszuege=AHV] li[data-art=umsaetze]').count() == 1
+               and page.locator('[data-auszuege=AHV] li[data-art=umsaetze] [data-alt-stichworte]').count() == 0
+               and page.locator('[data-auszuege=AHV] [data-alt-stichworte]').count() == min(11, anzahl) and page.locator('[data-veraltet=AHV]').count() == 0)
+        pruefe('… in „Vorstand-Daten“ nur Summen – kein Verwendungszweck, keine Gegenseite', not page.evaluate(
+            f"() => ['Grillabend am Haus', 'Metzgerei'].some((x) => JSON.stringify({tab}).includes(x))"))
+
+        # die neue Zeile wieder entfernen: jetzt ist nur die eben eingelesene Liste nach älteren Stichworten eingeordnet
+        page.locator(knopf).click()
+        page.wait_for_selector('.modal .sw-zeile', timeout=10000)
+        page.locator('.modal .sw-zeile', has=page.locator('[name=kategorie][value="Feste"]')).locator('[data-entfernen]').click()
+        page.locator('.modal-foot .btn-primary').click()
+        page.wait_for_selector('.toast >> text=Stichworte gespeichert', timeout=10000)
+        page.wait_for_function("() => (document.querySelector('[data-veraltet=AHV]')?.textContent || '').includes('Ein Auszug ist')", timeout=10000)
+        archiviert = page.evaluate(f"() => {tab}.Stichworte.slice(1).filter((z) => z[7] === 'Feste').map((z) => !!z[5])")
+        pruefe('Entfernt: archiviert, nicht gelöscht – nur die neue Liste ist jetzt nach älteren Stichworten eingeordnet', archiviert == [True], str(archiviert))
+
+        # „Neu einlesen“: dieselbe Datei – die App ersetzt ihre Summen, der Hinweis verschwindet
+        with page.expect_file_chooser() as wahl:
+            page.locator('[data-veraltet=AHV] [data-action=neu-einlesen]').click()
+        wahl.value.set_files(files=[datei])
+        page.wait_for_selector('.toast >> text=neu eingeordnet', timeout=10000)
+        page.wait_for_function("() => !document.querySelector('[data-veraltet=AHV]')", timeout=10000)
+        pruefe('„Neu einlesen“ öffnet die Dateiauswahl, ordnet neu ein, der Hinweis ist weg', 'Feste' not in page.locator('[data-grafik=konto-ahv-kategorien]').inner_text())
+    ctx.close()
+
+    # „Sehr groß“: das Fenster steht nicht über
+    ctx, page, meldungen2 = neue_seite(browser, basis, 'handy', 'sehr-gross')
+    oeffnen(page, '#/finanzen')
+    page.wait_for_selector(knopf, timeout=10000)
+    page.locator(knopf).click()
+    page.wait_for_selector('.modal .sw-zeile', timeout=10000)
+    page.locator('.modal .sw-zeile.leer [name=stichworte]').fill('Getränke')
+    ue = fenster_ueberstand(page)
+    pruefe('Fenster „Stichworte“ bei 375 px und „Sehr groß“: nichts steht über', ue['scroll'] <= ue['sichtbar'] + 1 and not ue['beispiele'], str(ue))
+    if bilder:
+        page.wait_for_timeout(400)  # nach dem Einblenden
+        page.screenshot(path=str(bilder / 'handy-sehr-gross-stichworte.png'))
+    blockiert = page.evaluate('() => window.fbApp.nachbau.blockiert')
+    pruefe('Stichworte: keine Anfrage blockiert, keine Konsolenfehler', not blockiert and not meldungen and not meldungen2, f'{blockiert} {meldungen[:2]} {meldungen2[:2]}')
+    ctx.close()
+    shutil.rmtree(ordner, ignore_errors=True)
+
+
 def fenster_ueberstand(page):
     return page.evaluate("""() => {
       const vw = document.documentElement.clientWidth;
@@ -1682,6 +1785,7 @@ def main():
         finanzen_pruefen(browser, basis, bilder)
         kontoauszug_pruefen(browser, basis, bilder)
         umsaetze_pruefen(browser, basis, bilder)
+        stichworte_pruefen(browser, basis, bilder)
         konto_pruefen(browser, basis, bilder)
         struktur_pruefen(browser, basis, bilder)
         intro_pruefen(browser, basis, bilder)

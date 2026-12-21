@@ -40,14 +40,22 @@ export const BLAETTER = {
     pflicht: ['titel', 'faellig'],
     werte: { bereich: BEREICHE, wiederholung: ['keine', 'monatlich', 'vierteljährlich', 'halbjährlich', 'jährlich'] },
   },
-  // Kontoauszüge (V25, V26): nur Summen, eine Zeile je Auszug und Kalendermonat – nie Buchungen, Namen oder
+  // Kontoauszüge (V25, V26, V27): nur Summen, eine Zeile je Auszug und Kalendermonat – nie Buchungen, Namen oder
   // Verwendungszwecke. Konto: die letzten vier Stellen der IBAN („…1234“); Beträge in Euro mit Punkt („1234.56“), Tage
   // als JJJJ-MM-TT; kategorien: Summen je Kategorie als „Name=Einnahmen/Ausgaben; …“. Die App liest das PDF nur auf dem
   // Gerät (js/vorstand/kontoauszug.js).
+  // regeln (V28): Kürzel der Stichworte, nach denen eingeordnet wurde – leer heißt: nur die eingebauten (vor V28).
   Kontoauszuege: {
-    spalten: ['verband', 'konto', 'auszug', 'von', 'bis', 'alterSaldo', 'neuerSaldo', 'einnahmen', 'ausgaben', 'buchungen', 'kategorien'],
+    spalten: ['verband', 'konto', 'auszug', 'von', 'bis', 'alterSaldo', 'neuerSaldo', 'einnahmen', 'ausgaben', 'buchungen', 'kategorien', 'regeln'],
     pflicht: ['verband', 'von', 'bis', 'alterSaldo', 'neuerSaldo'],
     werte: { verband: KASSEN },
+  },
+  // Eigene Stichworte je Kasse (V28): je Zeile eine Kategorie mit ihren Stichworten („Getränke, Grillfest“), wahlweise nur
+  // für Einnahmen oder Ausgaben. Gelten beim Einlesen vor den eingebauten; Wörter, keine Buchungen und keine Namen.
+  Stichworte: {
+    spalten: ['verband', 'kategorie', 'stichworte', 'nur'],
+    pflicht: ['verband', 'kategorie', 'stichworte'],
+    werte: { verband: KASSEN, nur: ['einnahmen', 'ausgaben'] },
   },
   // Änderungsprotokoll: schreibt nur die Tabellen-Schicht selbst, und nur durch Anhängen
   Verlauf: {

@@ -38,6 +38,7 @@ const CORE = [
   './js/views/mitglieder.js',
   './js/views/protokollfenster.js',
   './js/views/sitzungen.js',
+  './js/views/stichworte.js',
   './js/views/teile.js',
   './js/views/termine.js',
   './js/views/vermietungen.js',

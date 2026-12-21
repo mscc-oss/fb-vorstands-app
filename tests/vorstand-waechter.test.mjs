@@ -76,6 +76,14 @@ gesperrt('Kontoauszug: Zeilen leeren', 'POST', `${S}/VD/values/'Kontoauszuege'!A
 gesperrt('Kontoauszug: Buchungen ins Kassenbuch', 'POST', `${S}/KB-AHV/values/Kassenbuch!A1:append?${NEU}`);
 gesperrt('Kontoauszug: Stand in die Finanzübersicht', 'POST', `${S}/FU/values/'Stand'!A1:append?${NEU}`);
 
+// ---- Eigene Stichworte (V28): nur im Blatt „Stichworte“ von „Vorstand-Daten“ – anlegen, eine Zeile ändern oder archivieren
+erlaubt('Stichworte anlegen', 'POST', `${S}/VD/values/'Stichworte'!A1:append?${NEU}`);
+erlaubt('Stichworte ändern oder archivieren (eine Zeile)', 'POST', `${S}/VD/values:batchUpdate`, { valueInputOption: 'RAW', data: [{ range: "'Stichworte'!A2:J2" }] });
+gesperrt('Stichworte: Kopfzeile ändern', 'PUT', `${S}/VD/values/'Stichworte'!A1:J1?${RAW}`);
+gesperrt('Stichworte: Zeilen leeren', 'POST', `${S}/VD/values/'Stichworte'!A2:J9:clear`);
+gesperrt('Stichworte in die Finanzübersicht', 'POST', `${S}/FU/values/'Stichworte'!A1:append?${NEU}`);
+gesperrt('Stichworte ins Kassenbuch', 'POST', `${S}/KB-AHV/values/'Stichworte'!A1:append?${NEU}`);
+
 // ---- Kalender
 erlaubt('Sitzung anlegen', 'POST', `${C}/vk@group/events`);
 erlaubt('Sitzung ändern', 'PATCH', `${C}/vk@group/events/e1`, { start: {}, end: {} });

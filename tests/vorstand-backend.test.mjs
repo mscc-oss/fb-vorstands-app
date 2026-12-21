@@ -7,7 +7,7 @@ import { validatePrivateConfig, privateConfigTesten, dateiartPruefen } from '../
 import { isoDate } from '../js/lib/dates.js';
 import { merge } from '../js/config.js';
 import { zimmerAusTabelle } from '../js/vorstand/zimmer.js';
-import { spaltenVon } from '../js/vorstand/schema.js';
+import { spaltenVon, zeileZuDatensatz } from '../js/vorstand/schema.js';
 import { verstorben, ohneVerstorbene } from '../js/vorstand/logik.js';
 import { kassen, verlaufVon } from '../js/vorstand/finanzen.js';
 
@@ -444,12 +444,42 @@ gleich('Wächter: bei der Übernahme nichts blockiert', nachbau.blockiert.length
   const zk3 = await zaehle(() => mit({ finanzuebersicht: '' }).anlegenMehrere('Kontoauszuege', [{ verband: 'HBV', von: '2027-01-01', bis: '2027-01-31', alterSaldo: '1.00', neuerSaldo: '2.00' }]).catch((e) => e));
   pruefe('… Speichern dorthin: klare Meldung, nichts geschrieben', /fehlt das Blatt „Kontoauszuege“/.test(zk3.r?.message) && !zk3.log.some((a) => a.method !== 'GET'), zk3.r?.message);
   vd.Kontoauszuege = auszugBlatt;
-  // Blatt aus V25 ohne die Spalte „kategorien“ (V26): gelesen wird trotzdem, die App nennt es; Speichern erst nach „Tabelle ergänzen“
-  vd.Kontoauszuege = auszugBlatt.map((z) => z.slice(0, -1));
+  // Blatt aus V25 ohne die Spalten „kategorien“ (V26) und „regeln“ (V28): gelesen wird trotzdem, die App nennt es; Speichern erst
+  // nach „Tabelle ergänzen“
+  vd.Kontoauszuege = auszugBlatt.map((z) => z.slice(0, -2));
   const zk4 = await zaehle(() => mit({ finanzuebersicht: '' }).finanzen());
   pruefe('Kopfzeile aus V25 (ohne „kategorien“): Auszüge gelesen, als älter genannt, ohne Kategorien', zk4.r.auszuegeAlt && !zk4.r.auszuegeFehlt
     && zk4.r.auszuege.length === auszugBlatt.length - 1 && zk4.r.auszuege.every((a) => !a.kategorien.length), JSON.stringify(zk4.r).slice(0, 200));
+  vd.Kontoauszuege = auszugBlatt.map((z) => z.slice(0, -1));
+  const zk5 = await zaehle(() => mit({ finanzuebersicht: '' }).finanzen());
+  pruefe('Kopfzeile aus V26/V27 (ohne „regeln“): gelesen, als älter genannt, Kategorien da, Stand leer (nur eingebaute)', zk5.r.auszuegeAlt
+    && zk5.r.auszuege.some((a) => a.kategorien.length) && zk5.r.auszuege.every((a) => a.regeln === ''), JSON.stringify(zk5.r).slice(0, 200));
   vd.Kontoauszuege = auszugBlatt;
+
+  // Eigene Stichworte (V28): mit den Auszügen in derselben Anfrage; speichern aus einem Fenster mit einem Verlauf
+  pruefe('Stichworte: mit den Auszügen gelesen (eine Anfrage), Demo mit einer Zeile für den AHV', zk.r.stichworte?.length === 1 && zk.r.stichworte[0].verband === 'AHV'
+    && zk.r.stichworteFehlt === false, JSON.stringify(zk.r.stichworte));
+  const ze = await zaehle(() => ohneUebersicht.einleseStand());
+  pruefe('Zum Einlesen frisch: Auszüge und Stichworte mit einer Anfrage', ze.n === 1 && ze.r.auszuege.length === auszugBlatt.length - 1 && ze.r.stichworte.length === 1);
+  const sw = zk.r.stichworte[0];
+  const zs = await zaehle(() => ohneUebersicht.stichworteSpeichern('AHV', {
+    neu: [{ kategorie: 'Feste', stichworte: 'Grillfest, Weinprobe', nur: 'ausgaben' }, { kategorie: 'Getränke', stichworte: 'Getränke', nur: '' }],
+    aendern: [{ id: sw.id, stand: sw.geaendert, zeile: sw._zeile, felder: { kategorie: sw.kategorie, stichworte: `${sw.stichworte}, Festschrift`, nur: sw.nur } }],
+  }));
+  const swBlatt = () => vd.Stichworte.slice(1).map((z) => zeileZuDatensatz('Stichworte', z));
+  pruefe('Stichworte speichern: neu angelegt, geändert, ein Verlauf', swBlatt().filter((d) => !d.archiviert).map((d) => `${d.verband}:${d.kategorie}:${d.stichworte}`).join(' | ')
+    === `AHV:${sw.kategorie}:${sw.stichworte}, Festschrift | AHV:Feste:Grillfest, Weinprobe | AHV:Getränke:Getränke` && zs.verlauf === 1, JSON.stringify(swBlatt()));
+  const feste = swBlatt().find((d) => d.kategorie === 'Feste');
+  const za = await zaehle(() => ohneUebersicht.stichworteSpeichern('AHV', { entfernen: [{ id: feste.id, stand: feste.geaendert, zeile: 2 + vd.Stichworte.slice(1).findIndex((z) => z[0] === feste.id) }] }));
+  pruefe('… entfernen: archiviert, nicht gelöscht', swBlatt().find((d) => d.id === feste.id)?.archiviert && za.verlauf === 1);
+  const swFalsch = await zaehle(() => ohneUebersicht.stichworteSpeichern('AHV', { neu: [{ kategorie: 'X', stichworte: 'Etwas', nur: 'immer' }] }).catch((e) => e));
+  pruefe('… ungültig (nur „einnahmen“ oder „ausgaben“): abgelehnt, nichts geschrieben', /nicht erlaubt/.test(swFalsch.r?.message) && !swFalsch.log.some((a) => a.method !== 'GET'),
+    swFalsch.r?.message);
+  const swAlt = vd.Stichworte;
+  delete vd.Stichworte;
+  const zsf = await zaehle(() => ohneUebersicht.finanzen());
+  pruefe('Blatt „Stichworte“ fehlt (ältere Tabelle): genannt, Auszüge trotzdem', zsf.r.stichworteFehlt && zsf.r.stichworte.length === 0 && zsf.r.auszuege.length > 0);
+  vd.Stichworte = swAlt;
 
   // Mitglieder: das Blatt gleich lesen; nur wenn es fehlt, die Blätter nachschlagen
   const zm = await zaehle(() => mitDok.mitglieder());

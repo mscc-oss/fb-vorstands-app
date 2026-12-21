@@ -3,47 +3,45 @@
 // den Kontoauszug oder die Umsätze aus dem Online-Banking mit frei gewähltem Zeitraum (V27).
 // Übrig bleiben nur Summen je Auszug und Kalendermonat: Zeitraum, alter und neuer Saldo, Einnahmen, Ausgaben, Zahl der
 // Buchungen, die letzten vier Stellen der IBAN und – nach Stichworten in Verwendungszweck, Vorgang und Gegenseite – die
-// Summen je Kategorie (V26). Einzelne Buchungen, Namen und Verwendungszwecke werden weder gespeichert noch angezeigt
-// (V6). Die Datei selbst verlässt das Gerät nicht.
+// Summen je Kategorie (V26) – nach den eigenen Stichworten der Kasse, dann den eingebauten (V28). Einzelne Buchungen,
+// Namen und Verwendungszwecke werden weder gespeichert noch angezeigt (V6). Die Datei selbst verlässt das Gerät nicht.
 // Laufend einlesen (V27): Ein neuer Zeitraum ersetzt, was er abdeckt; was schon eingelesen ist, schneidet die App vorn
 // oder hinten ab – beides nur, wo die Kontostände auf den Cent zusammenpassen.
 // Lädt erst, wenn jemand einen Auszug einliest (import() in js/views/finanzen.js) – die Abschrift ist groß.
 import { Kontoauszug } from './kontoauszug-skript.js';
 import { euro } from './logik.js';
-import { kategorienText, monatsEnde, istUmsaetze, umsaetzeStand } from './finanzen.js';
+import {
+  kategorienText, monatsEnde, istUmsaetze, umsaetzeStand, STANDARD_REGELN, SONSTIGE, STANDARD_STAND, regelnStand,
+} from './finanzen.js';
 import { norm } from '../lib/text.js';
 
-/**
- * Kategorien (V26): Stichworte in Vorgang, Gegenseite und Verwendungszweck, die erste passende Regel gilt; `nur` trennt
- * Einnahmen und Ausgaben. Eine Rücklastschrift zählt zu den Einnahmen, die sie zurückbucht (wie im Kassenbuch, V24).
- * Die ersten drei sind die Regeln aus apps-script/Kontoauszuege.gs; was nichts trifft, zählt als „Sonstige …“.
- */
-export const STANDARD_REGELN = [
-  { kategorie: 'Mitgliedsbeiträge', stichworte: ['Beitrag'], nur: 'einnahmen' },
-  { kategorie: 'Spenden', stichworte: ['Spende', 'Zuwendung'], nur: 'einnahmen' },
-  { kategorie: 'Mieten', stichworte: ['Miete', 'Nebenkosten'], nur: 'einnahmen' },
-  { kategorie: 'Zinsen', stichworte: ['Zinsen', 'Habenzins'], nur: 'einnahmen' },
-  { kategorie: 'Steuern und Abgaben', stichworte: ['Grundsteuer', 'Finanzamt', 'Rundfunkbeitrag', 'Abfall', 'Müllgebühr'], nur: 'ausgaben' },
-  { kategorie: 'Versicherungen', stichworte: ['Versicherung'], nur: 'ausgaben' },
-  { kategorie: 'Bankgebühren', stichworte: ['Abschlussposten', 'Entgelt', 'Kontoführung', 'Gebühr'], nur: 'ausgaben' },
-  { kategorie: 'Beiträge an Verbände', stichworte: ['Beitrag', 'Dachverband'], nur: 'ausgaben' },
-  { kategorie: 'Veranstaltungen', stichworte: ['Stiftungsfest', 'Kommers', 'Kneipe', 'Feier', 'Veranstaltung'], nur: 'ausgaben' },
-  { kategorie: 'Zuschüsse', stichworte: ['Zuschuss', 'Aktivitas'], nur: 'ausgaben' },
-  { kategorie: 'Druck und Porto', stichworte: ['Druck', 'Porto', 'Briefmarke', 'Versand'], nur: 'ausgaben' },
-  { kategorie: 'Energie', stichworte: ['Strom', 'Abschlag', 'Stadtwerke', 'Energie', 'Fernwärme', 'Heizöl'], nur: 'ausgaben' },
-  { kategorie: 'Instandhaltung', stichworte: ['Reparatur', 'Handwerker', 'Instandhaltung', 'Wartung', 'Sanitär'], nur: 'ausgaben' },
-  { kategorie: 'Reinigung', stichworte: ['Reinigung'], nur: 'ausgaben' },
-  { kategorie: 'Internet und Telefon', stichworte: ['Telekom', 'Vodafone', 'Internet', 'Telefon', 'Mobilfunk'], nur: 'ausgaben' },
-  { kategorie: 'Verwaltung', stichworte: ['Hosting', 'Domain', 'Webhoster', 'Software', 'Lizenz', 'Büromaterial'], nur: 'ausgaben' },
-];
-export const SONSTIGE = { ein: 'Sonstige Einnahmen', aus: 'Sonstige Ausgaben' };
+export { STANDARD_REGELN, SONSTIGE }; // stehen in finanzen.js (V28) – die Seite braucht sie ohne diese Abschrift
 const RUECK = /retoure|rücklastschrift|rueckgabe|rückgabe/i;
 const OHNE_VERLAUF = new Map();
 
-/** Seite (Einnahme/Ausgabe) und Kategorie einer Buchung – mit `Kontoauszug.vorschlag` wie im Kassenbuch, ohne Gelerntes */
-function einordnenBuchung(b, regeln) {
+/**
+ * Eigene Stichworte (V28): gesucht in Vorgang, Gegenseite und Verwendungszweck, vereinheitlicht (klein, ä → ae, ß → ss),
+ * auch als Teil eines Worts. Treffen mehrere, gilt das längste Stichwort; bei gleicher Länge die Kategorie, die im
+ * Alphabet vorn steht (`eigene` ist sortiert, eigeneRegeln) – so ändert die Reihenfolge in der Tabelle nichts.
+ */
+function eigeneKategorie(b, eigene, plus) {
+  if (!eigene.length) return '';
+  const text = norm(`${b.vorgang} ${b.gegenseite} ${b.zweck}`).replace(/\s+/g, ' ');
+  let treffer = null;
+  for (const r of eigene) {
+    if ((r.nur === 'einnahmen' && !plus) || (r.nur === 'ausgaben' && plus)) continue;
+    for (const w of r.stichworte) if (text.includes(w) && (!treffer || w.length > treffer.laenge)) treffer = { laenge: w.length, kategorie: r.kategorie };
+  }
+  return treffer ? treffer.kategorie : '';
+}
+
+/**
+ * Seite (Einnahme/Ausgabe) und Kategorie einer Buchung: erst die eigenen Stichworte der Kasse (V28), dann die eingebauten
+ * mit `Kontoauszug.vorschlag` wie im Kassenbuch, ohne Gelerntes
+ */
+function einordnenBuchung(b, l) {
   const plus = b.cent >= 0 || RUECK.test(b.vorgang);
-  return { plus, kategorie: Kontoauszug.vorschlag(b, OHNE_VERLAUF, regeln) || (plus ? SONSTIGE.ein : SONSTIGE.aus) };
+  return { plus, kategorie: eigeneKategorie(b, l.eigene, plus) || Kontoauszug.vorschlag(b, OHNE_VERLAUF, l.regeln) || (plus ? SONSTIGE.ein : SONSTIGE.aus) };
 }
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -66,8 +64,8 @@ const monatPlus = (m) => (m.slice(5) === '12' ? `${Number(m.slice(0, 4)) + 1}-01
  */
 const GELESEN = new WeakMap();
 
-/** Buchungen samt Tag im Zeitraum (knapp außerhalb: erster bzw. letzter Tag) und Saldo danach */
-function lesart(a, regeln) {
+/** Buchungen samt Tag im Zeitraum (knapp außerhalb: erster bzw. letzter Tag) und Saldo danach; dazu die Regeln */
+function lesart(a, regeln, eigene = []) {
   const von = iso(a.von);
   const bis = iso(a.bis);
   let saldo = a.alt;
@@ -80,7 +78,7 @@ function lesart(a, regeln) {
   const erstellt = umsaetze && a.erstellt instanceof Date ? `${iso(a.erstellt)}T${zwei(a.erstellt.getHours())}:${zwei(a.erstellt.getMinutes())}` : '';
   // Umsätze, am letzten Tag des Zeitraums erstellt: Dieser Tag kann noch Buchungen bekommen – er wird ein eigener Teil,
   // den eine spätere Liste einfach ersetzt
-  return { a, regeln, von, bis, v, umsaetze, erstellt, offen: !!erstellt && erstellt.slice(0, 10) === bis };
+  return { a, regeln, eigene, stand: regelnStand(eigene, regeln), von, bis, v, umsaetze, erstellt, offen: !!erstellt && erstellt.slice(0, 10) === bis };
 }
 /** Saldo an Stelle p: nach den ersten p Buchungen */
 const saldoBei = (l, p) => (p ? l.v[p - 1].saldo : l.a.alt);
@@ -107,7 +105,7 @@ function summen(l, p, q, von, bis) {
   for (let i = p; i < q; i++) {
     const { b, tag } = l.v[i];
     const t = teile.find((x) => tag <= x.bis) || teile.at(-1);
-    const { plus, kategorie } = einordnenBuchung(b, l.regeln);
+    const { plus, kategorie } = einordnenBuchung(b, l);
     const k = t.kategorien.get(kategorie) || { ein: 0, aus: 0 };
     if (plus) {
       t.einnahmen += b.cent;
@@ -127,7 +125,7 @@ function summen(l, p, q, von, bis) {
   }
   const s = {
     konto: l.a.iban ? `…${l.a.iban.slice(-4)}` : '', auszug: l.a.nummer || l.umsaetze ? l.a.bezeichnung : '', art: l.umsaetze ? 'umsaetze' : 'auszug',
-    erstellt: l.erstellt, von, bis, teile,
+    erstellt: l.erstellt, regelStand: l.stand, von, bis, teile,
   };
   GELESEN.set(s, { l, p, q });
   return s;
@@ -139,17 +137,18 @@ function summen(l, p, q, von, bis) {
  * zu genau einem Monat (V26). Je Teil: Einnahmen und Ausgaben – eine Rücklastschrift mindert die Einnahmen – und die
  * Summen je Kategorie (`regeln`, sonst „Sonstige …“). Eine Buchung mit einem Tag knapp außerhalb des Zeitraums zählt
  * zum ersten oder letzten Teil. Umsätze (V27) tragen als `auszug` ihre Bezeichnung („Umsätze TT.MM.JJJJ HH:MM“); wurden
- * sie am letzten Tag ihres Zeitraums erstellt, ist dieser Tag ein eigener Teil.
- * @returns {{ konto: string, auszug: string, art: 'auszug'|'umsaetze', erstellt: string, von: string, bis: string, teile: object[] }}
+ * sie am letzten Tag ihres Zeitraums erstellt, ist dieser Tag ein eigener Teil. `eigene`: die eigenen Stichworte der
+ * Kasse (eigeneRegeln, V28) – sie gelten vor `regeln`; `regelStand` nennt den Stand beider.
+ * @returns {{ konto: string, auszug: string, art: 'auszug'|'umsaetze', erstellt: string, regelStand: string, von: string, bis: string, teile: object[] }}
  *   Beträge in Cent, Tage als JJJJ-MM-TT; `teile[].kategorien`: Map Name → { ein, aus } in Cent
  */
-export function summenAus(a, { regeln = STANDARD_REGELN } = {}) {
+export function summenAus(a, { regeln = STANDARD_REGELN, eigene = [] } = {}) {
   const summe = a.buchungen.reduce((s, b) => s + b.cent, 0);
   if (a.alt + summe !== a.neu) {
     throw eingabe(`Die Summe stimmt nicht: alter Saldo ${euro(a.alt / 100)} und Buchungen ${euro(summe / 100)} ergeben nicht den neuen Saldo `
       + `${euro(a.neu / 100)}. Nichts gespeichert.`, 'summe');
   }
-  const l = lesart(a, regeln);
+  const l = lesart(a, regeln, eigene);
   if (l.von > l.bis) throw eingabe('Der Zeitraum ist nicht lesbar (Ende vor dem Anfang). Nichts gespeichert.', 'datei');
   return summen(l, 0, l.v.length, l.von, l.bis);
 }
@@ -177,7 +176,9 @@ const schluessel = (t, text) => [t.von, t.bis, t.alterSaldo, t.neuerSaldo, t.ein
 const schluesselNeu = (t) => schluessel(t, kategorienText(t.kategorien));
 const schluesselAlt = (x) => schluessel({ ...x, alterSaldo: cent(x.alterSaldo), neuerSaldo: cent(x.neuerSaldo), einnahmen: cent(x.einnahmen), ausgaben: cent(x.ausgaben) },
   x.kategorienText);
-const gleicheTeile = (zeilen, teile) => zeilen.length === teile.length && zeilen.every((x, i) => schluesselAlt(x) === schluesselNeu(teile[i]));
+/** Gespeicherte Zeilen genau wie die Teile von s – samt dem Stand der Regeln (V28; leer = nur die eingebauten) */
+const gleicheTeile = (zeilen, s) => zeilen.length === s.teile.length && zeilen.every((x, i) => schluesselAlt(x) === schluesselNeu(s.teile[i])
+  && (x.regeln || STANDARD_STAND) === (s.regelStand || STANDARD_STAND));
 
 /** Gespeicherte Zeile einer Umsatzliste, deren Tag am Tag der Liste endet: Er kann unvollständig sein (V27) */
 const offenerTag = (x) => x.von === x.bis && umsaetzeStand(x.auszug)?.tag === x.bis;
@@ -276,7 +277,7 @@ function platzieren(s, zeilen) {
   const luecke = vor && cent(vor.neuerSaldo) !== t.teile[0].alterSaldo ? { nach: vor.bis, vor: t.von } : null;
   const belegt = [...alte, ...hindernisse];
   const mit = belegt.length ? { von: belegt.reduce((m, x) => (x.von < m ? x.von : m), belegt[0].von), bis: belegt.reduce((m, x) => (x.bis > m ? x.bis : m), belegt[0].bis) } : null;
-  return { status: 'neu', s: t, alte, gleich: gleicheTeile(alte, t.teile), luecke, gekuerzt, mit };
+  return { status: 'neu', s: t, alte, gleich: gleicheTeile(alte, t), luecke, gekuerzt, mit };
 }
 
 /**
@@ -297,7 +298,7 @@ export function einordnen(s, verband, vorhandene = []) {
   if (fremd) return { status: 'anderesKonto', verband: ziel, konto: fremd.konto };
   // derselbe Auszug (gleiche Bezeichnung): genauso gespeichert → doppelt; mit denselben Salden am Anfang und Ende → ersetzen
   let gleiche = s.auszug ? eigene.filter((x) => x.auszug === s.auszug) : [];
-  if (gleiche.length && gleicheTeile(gleiche, s.teile)) return { status: 'doppelt', verband: ziel };
+  if (gleiche.length && gleicheTeile(gleiche, s)) return { status: 'doppelt', verband: ziel };
   if (gleiche.length && (cent(gleiche[0].alterSaldo) !== s.teile[0].alterSaldo || cent(gleiche.at(-1).neuerSaldo) !== s.teile.at(-1).neuerSaldo)) gleiche = [];
   const e = platzieren(s, eigene.filter((x) => !gleiche.includes(x)));
   if (e.status !== 'neu') return { status: e.status, verband: ziel, mit: e.mit };
@@ -315,7 +316,21 @@ export function zeilenFuer(s, verband) {
   return s.teile.map((t) => ({
     verband, konto: s.konto, auszug: s.auszug, von: t.von, bis: t.bis, alterSaldo: betrag(t.alterSaldo), neuerSaldo: betrag(t.neuerSaldo),
     einnahmen: betrag(t.einnahmen), ausgaben: betrag(t.ausgaben), buchungen: String(t.buchungen), kategorien: kategorienText(t.kategorien),
+    regeln: s.regelStand || '',
   }));
+}
+
+/**
+ * Dieselben Buchungen mit anderen eigenen Stichworten neu eingeordnet (V28) – etwa wenn das Konto zur anderen Kasse
+ * gehört. Ohne gelesene Buchungen (Kopie der Summen) bleibt s, wie es ist.
+ */
+export function neuEingeordnet(s, eigene = []) {
+  const g = GELESEN.get(s);
+  if (!g) return s;
+  const l = lesart(g.l.a, g.l.regeln, eigene);
+  const t = { ...summen(l, g.p, g.q, s.von, s.bis), konto: s.konto, auszug: s.auszug };
+  GELESEN.set(t, { l, p: g.p, q: g.q });
+  return t;
 }
 
 /** Kurzer Name für Meldungen: „Auszug 12/2026“, „Umsätze 01.12.2026–21.12.2026“ oder „Auszug 01.12.2026–15.12.2026“ */

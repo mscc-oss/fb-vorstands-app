@@ -12,8 +12,8 @@ import { DATEN_BLAETTER } from '../backend/backend.js';
 
 /** Schlüssel im Zwischenspeicher: enthält die Blätter, damit nach einem Update kein Stand im alten Aufbau erscheint */
 export const DATEN_SCHLUESSEL = `daten:${DATEN_BLAETTER.join(',')}`;
-/** dasselbe für die Finanzen: seit V25 mit den eingelesenen Kontoauszügen, seit V26 mit ihren Kategorien – ein Stand ohne sie gehört nicht mehr dazu */
-export const FINANZEN_SCHLUESSEL = 'finanzen:Stand,Kategorien,Jahre,Kontoauszuege(kategorien)';
+/** dasselbe für die Finanzen: seit V25 mit den eingelesenen Kontoauszügen, seit V26 mit ihren Kategorien, seit V28 mit den eigenen Stichworten und dem Stand der Regeln – ein Stand ohne sie gehört nicht mehr dazu */
+export const FINANZEN_SCHLUESSEL = 'finanzen:Stand,Kategorien,Jahre,Kontoauszuege(kategorien,regeln),Stichworte';
 
 /** Jedes Blatt als Liste, auch wenn es (noch) fehlt; `_fehlend` nennt Blätter, die in der Tabelle fehlen, `_kurz` Blätter mit einer älteren Kopfzeile */
 const vollstaendig = (d) => ({
