@@ -82,6 +82,19 @@ const cent = (x) => Math.round(x * 100);
 /** Nummer des Auszugs („12/2026“ → 12) – ordnet Auszüge desselben Tages */
 const nummer = (a) => Number(String(a.auszug).split('/')[0]) || 0;
 
+/**
+ * Umsätze als PDF aus dem Online-Banking (V27): Sie tragen statt einer Nummer die Bezeichnung „Umsätze TT.MM.JJJJ HH:MM“
+ * – Tag und Uhrzeit, zu denen die Liste erstellt wurde (ohne diese Angabe „Umsätze TT.MM.JJJJ–TT.MM.JJJJ“).
+ */
+export const istUmsaetze = (auszug) => /^Umsätze\b/.test(String(auszug ?? '').trim());
+/** Stand einer Umsatzliste aus ihrer Bezeichnung: { tag: 'JJJJ-MM-TT', zeit: 'HH:MM' } oder null */
+export function umsaetzeStand(auszug) {
+  const m = String(auszug ?? '').trim().match(/^Umsätze (\d{2})\.(\d{2})\.(\d{4}) (\d{2}):(\d{2})$/);
+  return m ? { tag: `${m[3]}-${m[2]}-${m[1]}`, zeit: `${m[4]}:${m[5]}` } : null;
+}
+/** Überschrift eines eingelesenen Auszugs: „Auszug 11/2026“, „Umsätze“ oder „Auszug“ */
+export const auszugTitel = (a) => (istUmsaetze(a.auszug) ? 'Umsätze' : a.auszug ? `Auszug ${a.auszug}` : 'Auszug');
+
 /** Name einer Sammelzeile für Auszüge, die vor V26 ohne Kategorien eingelesen wurden */
 export const NICHT_ZUGEORDNET = 'Nicht zugeordnet';
 
@@ -224,6 +237,7 @@ export function kontoZeitraeume(monate) {
  * Jahr dieses Auszugs über die lückenlose Kette davor (alter Saldo = neuer Saldo des Auszugs davor). Beginnt die Kette am
  * 1. Januar oder schließt sie lückenlos an das Vorjahr an, gelten die Summen fürs ganze Jahr (`ab` = 1. Januar), sonst
  * ab ihrem ersten Tag. `luecke`: Vor der Kette fehlt ein Auszug – der alte Saldo passt nicht zum Auszug davor.
+ * `umsaetze`: Der jüngste ist eine Umsatzliste (V27); `zeit`: ihre Uhrzeit, wenn sie am letzten Tag erstellt wurde.
  */
 export function auszugStand(auszuege, verband) {
   const eigene = (auszuege || []).filter((a) => gleich(a.verband, verband));
@@ -237,10 +251,11 @@ export function auszugStand(auszuege, verband) {
   const anschluss = !!vorher && cent(vorher.neuerSaldo) === cent(kette[0].alterSaldo);
   const ganzesJahr = kette[0].von <= `${jahr}-01-01` || (anschluss && !vorher.bis.startsWith(`${jahr}-`));
   const summe = (feld) => kette.reduce((n, a) => n + cent(a[feld]), 0) / 100;
+  const erstellt = umsaetzeStand(letzter.auszug);
   return {
     verband, konto: letzter.konto, stand: letzter.bis, kontostand: letzter.neuerSaldo, jahr, ab: ganzesJahr ? `${jahr}-01-01` : kette[0].von,
     einnahmenJahr: summe('einnahmen'), ausgabenJahr: summe('ausgaben'), luecke: vorher && !anschluss ? { nach: vorher.bis, vor: kette[0].von } : null,
-    anzahl: eigene.length,
+    anzahl: eigene.length, umsaetze: istUmsaetze(letzter.auszug), zeit: erstellt?.tag === letzter.bis ? erstellt.zeit : '',
   };
 }
 
