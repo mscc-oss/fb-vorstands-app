@@ -325,27 +325,32 @@ function watchVisibility() {
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
     // nach längerer Pause neu laden – aber nicht, solange ein Dialog offen ist; wartet eine neue Version, gleich mit ihr
     if (!hiddenAt || Date.now() - hiddenAt <= 5 * 60_000 || Date.now() - lastRenderTime() <= 60_000 || document.querySelector('.modal-backdrop')) return;
-    if (neueVersionWartet()) versionWechseln();
+    if (neueVersionWartet() || laeuftNochAlt()) versionWechseln();
     else if (app.user) refresh();
   });
 }
 
 /* ------------------------------------------------------------------ Service Worker (V18) */
 // Die App startet aus dem Speicher des Service Workers. Eine neue Version lädt er im Hintergrund; sie übernimmt, wenn
-// man „Neu laden“ tippt, nach einer Pause von über fünf Minuten (ohne offenen Dialog) oder beim nächsten Start.
+// man „Neu laden“ tippt, nach einer Pause von über fünf Minuten (ohne offenen Dialog) oder beim nächsten Start. Hat sie
+// übernommen, während diese Seite lief, bleibt die Seite bis zum Neuladen bei ihrer Version (V29, sw.js).
 
 let swRegistrierung = null;
 let wechselGewuenscht = false;
+// Der Service Worker, mit dem diese Seite gestartet ist – wechselt er, läuft die Seite noch mit der alten Version
+const startController = 'serviceWorker' in navigator ? navigator.serviceWorker.controller : null;
 
 const neueVersionWartet = () => !!(swRegistrierung?.waiting && navigator.serviceWorker?.controller);
+const laeuftNochAlt = () => !!startController && navigator.serviceWorker.controller !== startController;
 
-/** Die wartende Version übernehmen lassen und neu laden */
+/** Die wartende Version übernehmen lassen und neu laden – erst, wenn sie wirklich übernommen hat */
 function versionWechseln() {
   const wartend = swRegistrierung?.waiting;
   if (!wartend) { location.reload(); return; }
   wechselGewuenscht = true;
+  wartend.addEventListener('statechange', () => { if (wartend.state === 'activated') location.reload(); });
   wartend.postMessage('skipWaiting');
-  setTimeout(() => location.reload(), 4000); // falls der Wechsel nicht gemeldet wird
+  setTimeout(() => location.reload(), 10_000); // falls weder Wechsel noch Zustand gemeldet werden
 }
 
 function registerServiceWorker() {
@@ -365,6 +370,8 @@ function registerServiceWorker() {
   });
   navigator.serviceWorker.register('sw.js').then((reg) => {
     swRegistrierung = reg;
+    // Diese Seite steht: Seiten der Vorversion sind meist zu – ihren Speicher darf der Service Worker jetzt löschen
+    navigator.serviceWorker.controller?.postMessage('aufraeumen');
     const melden = () => {
       if (neueVersionWartet()) toast('Neue Version der App verfügbar', { type: 'info', action: 'Neu laden', onAction: versionWechseln, timeout: 15000 });
     };

@@ -8,7 +8,8 @@ Prüft auf Handy, Tablet und Computer: jede Seite lädt ohne Fehlermeldung und o
 seitlich über (auch bei Schriftgröße „Sehr groß“), und die wichtigsten Abläufe funktionieren – Aufgabe anlegen
 und abhaken, Sitzung anlegen (Tagesordnung auch im Kalendertermin), Ergebnis und Beschluss, Protokoll und Protokoll-Dokument,
 Beschlussbuch, Frist und Termin, Zimmer und Übernahme, Mitglieder (Filter, alle Angaben), Einrichtung prüfen. Alle Schreibzugriffe laufen dabei durch den Wächter (kein einziger darf blockiert werden).
-Dazu der Service Worker wie veröffentlicht (V18): erneutes Öffnen ohne Anfrage an den Server, offline, Wechsel auf eine neue Version.
+Dazu der Service Worker wie veröffentlicht (V18): erneutes Öffnen ohne Anfrage an den Server, offline, Wechsel auf eine neue Version –
+auch während Seiten laufen, ohne je Dateien zweier Versionen zu mischen (V29).
 
 Benötigt: pip install playwright; Chrome oder `playwright install chromium`.
 """
@@ -1694,7 +1695,8 @@ class WiePages(Leise):
 
 
 def versionswechsel(browser):
-    """Service Worker wie veröffentlicht (ohne Entwicklungsmodus): App aus dem Speicher, offline, neue Version (V18)"""
+    """Service Worker wie veröffentlicht (ohne Entwicklungsmodus): App aus dem Speicher, offline, neue Version (V18), Wechsel
+    während Seiten laufen (V29)"""
     ziel = Path(tempfile.mkdtemp(prefix='fbv-sw-')) / 'app'
     ziel.mkdir(parents=True)
     for f in ['index.html', 'manifest.webmanifest', 'sw.js', 'config.js']:
@@ -1706,6 +1708,10 @@ def versionswechsel(browser):
         if marke:
             boot = ziel / 'js' / 'boot.js'
             boot.write_text(boot.read_text(encoding='utf-8') + f"\nwindow.__marke = '{marke}';\n", encoding='utf-8')
+            # auch in einem Modul, das die App erst bei Bedarf lädt (V29)
+            spaet = ziel / 'js' / 'views' / 'stichworte.js'
+            text = re.sub(r"\nexport const __marke = '[^']*';\n", '', spaet.read_text(encoding='utf-8'))
+            spaet.write_text(text + f"\nexport const __marke = '{marke}';\n", encoding='utf-8')
         subprocess.run([sys.executable, str(ziel / 'tools' / 'update_sw.py'), '--version', version], check=True, capture_output=True)
         sw = ziel / 'sw.js'
         sw.write_text(re.sub(r"const DEV = [^\n]*;", "const DEV = false;", sw.read_text(encoding='utf-8'), count=1), encoding='utf-8')
@@ -1742,7 +1748,8 @@ def versionswechsel(browser):
                 page.get_by_role('button', name='Neu laden').first.click()
             page.wait_for_selector('.kpi', timeout=30000)
             pruefe('Service Worker: „Neu laden“ wechselt auf die neue Version', page.evaluate("() => window.__marke === 'v2'"))
-            pruefe('Service Worker: alter Speicher aufgeräumt', page.evaluate('() => caches.keys()') == ['fbv-v2'])
+            page.wait_for_function("() => caches.keys().then((k) => !k.includes('fbv-v1'))", timeout=15000)
+            pruefe('Service Worker: alter Speicher aufgeräumt', sorted(page.evaluate('() => caches.keys()')) == ['fbv-seiten', 'fbv-v2'])
             ctx.set_offline(True)
             offline = ctx.new_page()
             offline.goto(basis + '#/termine')
@@ -1758,6 +1765,44 @@ def versionswechsel(browser):
             page.wait_for_function("() => window.__marke === 'v3'", timeout=20000)
             page.wait_for_selector('.kpi', timeout=30000)
             pruefe('Service Worker: beim nächsten Öffnen übernimmt die neue Version von selbst', page.evaluate("() => window.__marke === 'v3'"))
+            # V29: Die neue Version übernimmt, während Seiten laufen (etwa „Neu laden“ in einem anderen Fenster oder ein zu
+            # spät gemeldeter Wechsel) – jede offene Seite lädt bis zum Neuladen weiter nur Dateien ihrer Version nach
+            veroeffentlichen('v4', 'v4')
+            page.evaluate('() => navigator.serviceWorker.getRegistration().then((r) => r.update())')
+            page.wait_for_selector('text=Neue Version der App verfügbar', timeout=30000)
+            zweite = ctx.new_page()
+            zweite.goto(basis + '#/aufgaben')
+            zweite.wait_for_selector('.main .view', timeout=30000)
+            # Die zweite möchte beim Start übernehmen, aber die erste ist noch offen: nur der Hinweis
+            zweite.wait_for_selector('text=Neue Version der App verfügbar', timeout=15000)
+            zweite.evaluate('() => { window.__vorher = navigator.serviceWorker.controller; }')
+            page.evaluate("""() => new Promise((fertig) => {
+              navigator.serviceWorker.addEventListener('controllerchange', fertig, { once: true });
+              navigator.serviceWorker.getRegistration().then((r) => r.waiting.postMessage('skipWaiting'));
+            })""")
+            zweite.wait_for_function('() => navigator.serviceWorker.controller !== window.__vorher', timeout=15000)
+            nachgeladen = "() => import('./js/views/stichworte.js').then((m) => m.__marke)"
+            pruefe('Service Worker: Wechsel, während die Seite läuft – sie bleibt bei ihrer Version', page.evaluate("() => window.__marke === 'v3'"))
+            pruefe('… und lädt Module nur aus ihr nach (nie gemischt)', page.evaluate(nachgeladen) == 'v3')
+            pruefe('… auch eine weitere offene Seite', zweite.evaluate(nachgeladen) == 'v3')
+            page.goto(basis + '#/finanzen')
+            page.wait_for_selector('.main .view .card', timeout=30000)
+            pruefe('… die Seite läuft dabei weiter', page.evaluate("() => window.__marke === 'v3'") and page.locator('text=Etwas ist schiefgelaufen').count() == 0)
+            dritte = ctx.new_page()
+            dritte.goto(basis + '#/termine')
+            dritte.wait_for_selector('.main .view', timeout=30000)
+            pruefe('Service Worker: neue Seite nach dem Wechsel ganz mit der neuen Version',
+                   dritte.evaluate("() => window.__marke === 'v4'") and dritte.evaluate(nachgeladen) == 'v4')
+            pruefe('… alter Speicher bleibt, solange alte Seiten offen sind', 'fbv-v3' in page.evaluate('() => caches.keys()'))
+            zweite.close()
+            page.reload()
+            page.wait_for_function("() => window.__marke === 'v4'", timeout=20000)
+            page.wait_for_selector('.main .view .card', timeout=30000)
+            pruefe('Service Worker: nach dem Neuladen die neue Version – auch was die alte Seite schon geladen hatte',
+                   page.evaluate(nachgeladen) == 'v4')
+            page.wait_for_function("() => caches.keys().then((k) => !k.includes('fbv-v3'))", timeout=15000)
+            pruefe('… und der alte Speicher weg, sobald keine alte Seite mehr offen ist', 'fbv-v4' in page.evaluate('() => caches.keys()'))
+            dritte.close()
         finally:
             ctx.close()
             httpd.shutdown()

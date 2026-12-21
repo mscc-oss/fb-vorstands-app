@@ -199,7 +199,7 @@ Bei der Übernahme gilt: Ohne Blattangabe sucht die App das erste Blatt mit eine
 
 **Folgen:** Nach einem Merge dauert es einige Minuten, bis die App online ist. Neue Tests müssen auch auf den Rechnern von GitHub laufen (keine festen Pfade, keine lokalen Dienste, Schriften aus `assets/fonts`). Wer verhindern will, dass ein Pull Request mit roten Tests überhaupt zusammengeführt wird, macht die Prüfungen „Node-Tests“ und „Klicktest“ in den Einstellungen des Repositorys zur Pflicht ([EINRICHTUNG.md](EINRICHTUNG.md), Abschnitt 5).
 
-## V18 · Leistung: App aus dem Speicher, weniger Wege übers Netz (ergänzt: neue Version beim nächsten Öffnen)
+## V18 · Leistung: App aus dem Speicher, weniger Wege übers Netz (ergänzt: neue Version beim nächsten Öffnen; ergänzt durch V29)
 
 **Kontext:** Die App fragte bei jedem Start alle gut 30 Code-Dateien beim Server nach (V7: zuerst das Netz) – im Mobilnetz über zwei Sekunden, bevor überhaupt etwas zu sehen war. Beim Speichern liefen die Anfragen an Google alle nacheinander, und nach jedem Schritt kam eine eigene für den Verlauf: eine neue Sitzung mit Tagesordnung brauchte 12 Wege übers Netz hintereinander, ein Protokoll 14. Jeder kostet im Mobilnetz eine Viertel- bis eine halbe Sekunde.
 
@@ -359,3 +359,37 @@ Die Grafiken sind aus HTML und CSS gebaut, ohne Bibliothek (Regel 6): schmale S�
 - **Datenschutz:** Gespeichert werden nur die Stichworte, keine Buchungen. Alle im Vorstand sehen die Stichworte; das Fenster bittet, keine Namen von Personen einzutragen (Firmen wie „Stadtwerke“ sind kein Problem).
 
 **Folgen:** Kein neuer Scope, kein neues Schreibziel, keine Änderung der CSP. Vorhandene Installationen brauchen einmal „Tabelle ergänzen“ (Blatt „Stichworte“, Spalte `regeln`); bis dahin liest „Finanzen“ wie bisher und nennt es, eingelesen wird erst danach (V13). Die eingebauten Regeln stehen jetzt in `js/vorstand/finanzen.js` (die Seite braucht sie ohne die große Abschrift), `kontoauszug.js` reicht sie weiter. Ältere Auszüge ordnet die App nicht von selbst neu ein – ohne gespeicherte Buchungen geht das nur mit der Datei. Das Kassenbuch-Skript (V24) kennt die Stichworte der App nicht: Dort lernt es aus dem, was der Kassenwart von Hand einträgt, und aus seinen `regeln`. Getestet: `tests/kontoauszug-app.test.mjs` (Regeln lesen, Stand, längstes gewinnt, „nur“, ß wie ss, neu einordnen für die andere Kasse, ersetzen bei geändertem Stand, veraltete Auszüge, Teil ohne Buchungen), `tests/vorstand-backend.test.mjs` (mit den Auszügen in einer Anfrage, speichern mit einem Verlauf, archivieren, ungültig, Blatt fehlt, ältere Kopfzeile), `tests/vorstand-waechter.test.mjs` (Blatt „Stichworte“ erlaubt, Kopfzeile, Leeren und andere Tabellen gesperrt) und der Klicktest (Fenster bei 375 px und „Sehr groß“, anlegen, Hinweis und Markierung, ausblenden, neue Umsätze nach den neuen Stichworten, entfernen, „Neu einlesen“).
+
+## V29 · Eine Seite, eine Version – auch wenn die neue übernimmt, während die Seite läuft
+
+**Kontext:** Nach dem Update auf V28 zeigte „Finanzen“ auf einem iPhone „Unbekanntes Blatt: Stichworte“, und „Erneut versuchen“ half nicht. Die Seite war mit der alten Version gestartet, darin `js/vorstand/schema.js` ohne das neue Blatt. Das Backend lud sie erst danach (`import()` nach der Anmeldung), und zwar schon aus der neuen Version. Der Wechsel des Service Workers ist nicht an das Neuladen gebunden. Übernimmt die neue Version, während eine Seite läuft oder gerade startet, gehen deren weitere Abrufe an die neue Version, und den Speicher der alten hatte sie beim Aktivieren gelöscht. So kann es kommen:
+- Nach „Neu laden“ lud die App spätestens nach 4 s neu, auch wenn der Wechsel noch nicht fertig war.
+- Beim Start gab sie dem Wechsel nur 2 s.
+- Ein anderes Fenster kann wechseln.
+
+Der Klicktest stellt das nach. Chrome beantwortet solche Abrufe sogar, bevor „activate“ fertig ist. Außerdem gibt der Browser eine Datei, die eine alte Seite eben bekommen hat, nach dem Neuladen auch der neuen Seite aus seinem Arbeitsspeicher, denn GitHub Pages erlaubt 10 Minuten Wiederverwenden (`max-age=600`).
+
+**Entscheidung:** Der Service Worker gibt jeder offenen Seite bis zum Neuladen die Dateien der Version, mit der sie gestartet ist.
+- **Merkzettel:** Im Speicher `fbv-seiten` (Eintrag `__seiten.json`) steht dreierlei:
+  - welche Seite mit welcher früheren Version läuft (Kennung des Fensters, `clientId`),
+  - welche Version zuletzt übernommen hat,
+  - ob gerade eine übernimmt.
+
+  Er liegt im Speicher, weil der Browser den Service Worker nach Sekunden beendet, eine Seite aber tagelang im Hintergrund laufen kann.
+- **Gemerkt wird vor dem Wechsel:** Auf `skipWaiting` oder `skipWaitingWennAllein` hin schreibt die neue Version zuerst alle offenen Fenster mit der vorigen Version auf und übernimmt erst dann. Bis der Wechsel fertig ist, gilt jede Seite als alt, die sie nicht selbst geladen hat, etwa nach einem zu frühen Neuladen. Beim Aktivieren kommen diese Seiten auf den Merkzettel. Hat eine Seite schon ihre `index.html` von der neuen Version bekommen (`resultingClientId`), ist sie neu.
+- **Ausliefern:** Abrufe einer gemerkten Seite kommen aus dem Speicher ihrer Version. Fehlt eine Datei dort, gilt dasselbe wie bisher. Jede Antwort aus dem Speicher trägt `Cache-Control: no-cache`, damit der Browser sie keiner späteren Seite ungefragt weitergibt.
+- **Aufräumen:** Den Speicher einer früheren Version löscht der Service Worker erst, wenn keine gemerkte Seite mehr offen ist. Er sieht nach:
+  - beim Aktivieren,
+  - wenn eine neue Seite fertig gestartet ist (Nachricht `aufraeumen`),
+  - nebenbei bei deren Abrufen, höchstens alle 2 s.
+
+  Gelöscht werden nur Speicher, die für alte Seiten aufgehoben wurden, nie der einer neueren, wartenden Version.
+- **Ohne Merkzettel** (Wechsel von V28 oder älter): Als vorige Version gilt der einzige frühere Speicher mit `index.html`. Gibt es mehrere, bekommt jede Seite wie bisher die neue Version.
+- **Seite:** Nach „Neu laden“ lädt die App erst neu, wenn die neue Version wirklich übernommen hat (`statechange` auf „activated“ oder `controllerchange`, spätestens nach 10 s). Läuft sie noch mit der alten, weil ein anderes Fenster gewechselt hat, lädt sie nach einer Pause von über fünf Minuten neu, wie bei einer wartenden Version.
+
+**Folgen:**
+- Nach einem Wechsel läuft jede offene Seite stimmig weiter, bis sie neu lädt. Gemischte Dateien und Fehler wie „Unbekanntes Blatt“ kann es nicht mehr geben. Dafür bleibt der Speicher der Vorversion so lange auf dem Gerät (einige hundert KB).
+- Kein neuer Scope, keine Änderung der CSP.
+- Die Regeln stecken im neuen Service Worker. Darum schützen sie schon den Wechsel von V28 auf diese Version.
+- Abgesichert durch `tests/service-worker.test.mjs`: gemerkt vor dem Wechsel, spät gestartete alte Seite, Neustart des Service Workers, Aufräumen, wartende neuere Version, Wechsel ohne Merkzettel, `no-cache`.
+- Abgesichert durch den Klicktest `versionswechsel`: Die neue Version übernimmt, während zwei Seiten laufen. Nachgeladene Module kommen dann aus der Version der jeweiligen Seite, und eine neue Seite läuft ganz mit der neuen. Nach dem Neuladen ist auch das schon Geladene neu, und erst danach verschwindet der alte Speicher.
