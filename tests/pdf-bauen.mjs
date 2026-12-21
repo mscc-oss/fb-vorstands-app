@@ -296,3 +296,76 @@ export function auszugBauen(a, pdfOptionen = {}) {
   for (const v of vonTexte) v.text = String(seiten.length);
   return pdfBauen(seiten, pdfOptionen);
 }
+
+// ── Umsätze aus dem Online-Banking (V27) im Aufbau der Postbank – Lage der Spalten wie im Original, Inhalte erfunden ──
+/**
+ * u: { von, bis, erstellt ('TT.MM.JJJJ'), um ('HH:MM'), alt (Cent), neu (Cent, sonst errechnet), iban, aufsteigend, unten,
+ *      buchungen (älteste zuerst): [{ tag: 'TT.MM.JJJJ', wert, vorgang, cent, name, zweck, zweck2, mandat, referenz, teilen }] }
+ * Wie im Original: neueste Buchung zuerst, Soll mit Minus, Haben ohne Vorzeichen, dahinter „EUR“; darunter die Angaben mit
+ * rechtsbündigem Etikett (auch IBAN und Kundenreferenz der Gegenseite); Kopf und Fuß auf jeder Seite, am Ende ein Hinweis.
+ */
+export function umsaetzeBauen(u, pdfOptionen = {}) {
+  const S = { buchung: 71, wert: 117, umsatz: 167, soll: 397, haben: 485, waehrung: 499, etikett: 164, zeile: 14.2, abstand: 25.6 };
+  const g = 8;
+  const unten = u.unten || 770;
+  const neu = u.neu != null ? u.neu : u.alt + u.buchungen.reduce((s, b) => s + b.cent, 0);
+  const seiten = [];
+  const t = (s, x, y, text, opt = {}) => s.texte.push(Object.assign({ x, y, text, groesse: g }, opt));
+  const rechts = (s, xr, y, text, opt = {}) => t(s, xr - textBreite(text, opt.groesse || g), y, text, opt);
+  const betragText = (c) => `${c < 0 ? '-' : ''}${euroText(c)}`;
+  const neueSeite = () => {
+    const s = { texte: [] };
+    seiten.push(s);
+    const erste = seiten.length === 1;
+    t(s, 20, 600, 'XX00TEST BEISPIEL 20260101 0000', { gedreht: true, groesse: 3.3 });
+    t(s, 71, erste ? 161 : 100, 'Kundennummer: 000 0000000', { fett: true });
+    t(s, 71, erste ? 238 : 129, 'Gebuchte Umsätze: Beispielbank Geschäftskonto 00', { fett: true, groesse: erste ? 11 : 9 });
+    if (erste) {
+      t(s, 77, 272, 'Zeitraum', { fett: true });
+      t(s, 235, 272, `von ${u.von} bis ${u.bis} (nach Buchungstag ${u.aufsteigend ? 'aufsteigend' : 'absteigend'})`);
+      t(s, 77, 287, 'Konto (IBAN)', { fett: true });
+      t(s, 235, 287, u.iban || 'DE00 1234 5678 9012 3456 78');
+      [[u.von, u.alt], [u.bis, neu]].forEach(([tag, c], i) => {
+        t(s, 77, 301 + 15 * i, 'Kontostand', { fett: true });
+        t(s, 130, 301 + 15 * i, tag, { fett: true });
+        t(s, 235, 301 + 15 * i, `${betragText(c)} EUR`);
+      });
+    }
+    const kopf = erste ? 352 : 154;
+    t(s, S.buchung, kopf, 'Buchung', { fett: true });
+    t(s, 113, kopf, 'Wertstellung', { fett: true });
+    t(s, S.umsatz, kopf, 'Umsatz', { fett: true });
+    rechts(s, S.soll, kopf, 'Soll', { fett: true });
+    rechts(s, S.haben, kopf, 'Haben', { fett: true });
+    rechts(s, 525, kopf, 'Währung', { fett: true });
+    return { s, y: kopf + 20 };
+  };
+
+  let p = neueSeite();
+  for (const b of u.aufsteigend ? u.buchungen : [...u.buchungen].reverse()) {
+    const angaben = [['Verwendungszweck', b.zweck], ...(b.zweck2 ? [['', b.zweck2]] : []), ['Begünstigter/Auftraggeber', b.name],
+      ['IBAN', b.iban || 'DE00111122223333444455'], ['Kundenreferenz', b.referenz || 'NOTPROVIDED'], ...(b.mandat ? [['Mandatsreferenz', b.mandat]] : [])];
+    if (!b.teilen && p.y + angaben.length * S.zeile > unten) p = neueSeite();
+    t(p.s, S.buchung, p.y, b.tag);
+    t(p.s, S.wert, p.y, b.wert || b.tag);
+    t(p.s, S.umsatz, p.y, b.vorgang || (b.cent < 0 ? 'SEPA Überweisung' : 'SEPA Gutschrift'));
+    rechts(p.s, b.cent < 0 ? S.soll : S.haben, p.y, betragText(b.cent));
+    t(p.s, S.waehrung, p.y, 'EUR');
+    p.y += S.zeile;
+    for (const [etikett, wert] of angaben) {
+      if (p.y > unten) p = neueSeite(); // Angaben über den Seitenrand: weiter auf der nächsten Seite
+      if (etikett) rechts(p.s, S.etikett, p.y, etikett, { fett: true });
+      if (wert) t(p.s, S.umsatz, p.y, wert);
+      p.y += S.zeile;
+    }
+    p.y += S.abstand - S.zeile;
+  }
+  if (p.y + 40 > unten) p = neueSeite();
+  t(p.s, 71, p.y + 14, 'Hinweis:', { fett: true });
+  t(p.s, 71, p.y + 28, 'Bitte beachten Sie, dass vorgemerkte und noch nicht gebuchte Umsätze kein Bestandteil dieser Übersicht sind.');
+  seiten.forEach((s, i) => {
+    if (u.erstellt) t(s, 71, 805, `Erstellt am ${u.erstellt} um ${u.um || '08:15'} Uhr.`);
+    t(s, 478, 805, `Seite ${i + 1} von ${seiten.length}`);
+  });
+  return pdfBauen(seiten, pdfOptionen);
+}

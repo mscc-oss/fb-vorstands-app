@@ -2,12 +2,14 @@
 // Verlauf der Jahre (V21): Einnahmen und Ausgaben, Guthaben und Darlehen am Jahresende, als Säulen mit Tabelle. Ein
 // Verband ohne Kassenbuch in Google Tabellen (HBV) kommt mit seinen Jahresabrechnungen aus dem Blatt „Jahre“.
 // Kontoauszüge (V25): Je Kasse lässt sich der PDF-Auszug der Postbank einlesen – nur auf dem Gerät gelesen, gespeichert
-// werden nur Saldo und Summen in „Vorstand-Daten“. Ist er jünger als das Kassenbuch, gilt sein Saldo.
+// werden nur Saldo und Summen in „Vorstand-Daten“. Ist er jünger als das Kassenbuch, gilt sein Saldo. Ebenso die Umsätze
+// als PDF mit frei gewähltem Zeitraum, laufend zwischen zwei Auszügen (V27).
 import { html, setHtml, icon, hero, sectionTitle, skeletonList, errorBox, on, toast, showError, confirmDialog, setBusy } from '../ui.js';
 import { fehltHinweis, fehltBlattHinweis, FINANZEN_SCHLUESSEL } from './teile.js';
 import { euro, alsDatum } from '../vorstand/logik.js';
 import {
   kategorienVon, jahreVon, kassen, verlaufVon, auszuegeAus, auszuegeVon, kontoMonate, kontoKategorien, kategorieMonate, kontoZeitraeume, NICHT_ZUGEORDNET,
+  istUmsaetze, auszugTitel,
 } from '../vorstand/finanzen.js';
 import { KASSEN } from '../vorstand/schema.js';
 import { fDateShort } from '../lib/dates.js';
@@ -191,7 +193,7 @@ function kontoBereich(f, verband, query) {
 
   return html`<section class="konto" data-konto="${verband}">
     ${sectionTitle(`Konto ${verband}`)}
-    <p class="small muted konto-quelle">Aus ${liste.length === 1 ? 'einem Kontoauszug' : `${liste.length} Kontoauszügen`}${erster ? ` vom ${tagText(erster)} bis ${tagText(monate.at(-1).stand)}` : ''} · nur Summen</p>
+    <p class="small muted konto-quelle">Aus ${herkunft(liste)}${erster ? ` vom ${tagText(erster)} bis ${tagText(monate.at(-1).stand)}` : ''} · nur Summen</p>
     <div class="chips konto-zeitraum" role="group" aria-label="Zeitraum">${zeitraeume.map((z) => html`<a class="chip" href="${link({ zeitraum: z.id })}" aria-current="${z === zeitraum ? 'page' : 'false'}">${z.text}</a>`)}</div>
     <div class="grafiken">${stand}${monatsFigur}${kat}</div>
   </section>`;
@@ -200,6 +202,14 @@ function kontoBereich(f, verband, query) {
 /** „2026-12-15“ → „15.12.2026“ */
 const tagText = (s) => (alsDatum(s) ? fDateShort(alsDatum(s)) : s);
 const QUELLE = { kassenbuch: 'Kassenbuch', jahresabschluss: 'Jahresabrechnung', kontoauszug: 'Kontoauszug' };
+
+/** „einem Kontoauszug“, „3 Kontoauszügen und einer Umsatzliste“ … (V27) */
+function herkunft(liste) {
+  const u = liste.filter((a) => istUmsaetze(a.auszug)).length;
+  const k = liste.length - u;
+  const teile = [k ? (k === 1 ? 'einem Kontoauszug' : `${k} Kontoauszügen`) : '', u ? (u === 1 ? 'einer Umsatzliste' : `${u} Umsatzlisten`) : ''];
+  return teile.filter(Boolean).join(' und ');
+}
 
 /** Knopf zum Einlesen (V25): ein Feld für PDF-Dateien hinter einem Knopf – Tastatur und Bildschirmleser erreichen das Feld */
 const einleseKnopf = (verband) => html`<label class="btn btn-sm datei-knopf">
@@ -213,11 +223,11 @@ function auszugListe(f, verband) {
   const zeigen = liste.slice(0, 12);
   return html`<details class="auszuege" data-auszuege="${verband}">
     <summary>Eingelesene Kontoauszüge (${liste.length})</summary>
-    <ul>${zeigen.map((a) => html`<li>
-      <div class="grow"><strong>${a.auszug ? `Auszug ${a.auszug}` : 'Auszug'}</strong> <span class="muted">${tagText(a.von)} – ${tagText(a.bis)}</span>
+    <ul>${zeigen.map((a) => html`<li data-art="${istUmsaetze(a.auszug) ? 'umsaetze' : 'auszug'}">
+      <div class="grow"><strong>${auszugTitel(a)}</strong> <span class="muted">${tagText(a.von)} – ${tagText(a.bis)}</span>
         <span class="small tabular">Saldo ${euro(a.neuerSaldo)} · +${euro(a.einnahmen)} · −${euro(a.ausgaben)} · ${a.buchungen === 1 ? '1\u00a0Buchung' : `${a.buchungen}\u00a0Buchungen`}</span></div>
       <button type="button" class="btn btn-ghost btn-sm" data-action="auszug-entfernen" data-verband="${verband}" data-id="${a.id}"
-        aria-label="${a.auszug ? `Auszug ${a.auszug}` : `Auszug ${tagText(a.von)} – ${tagText(a.bis)}`} entfernen">Entfernen</button>
+        aria-label="${auszugTitel(a)} ${tagText(a.von)} – ${tagText(a.bis)} entfernen">Entfernen</button>
     </li>`)}</ul>
     ${liste.length > zeigen.length ? html`<p class="small muted">… und ${liste.length - zeigen.length} ältere</p>` : ''}
   </details>`;
@@ -233,7 +243,7 @@ function kassenKarte(app, f, v, kannEinlesen) {
     return html`<section class="card card-pad kasse" data-kasse="${v.verband}">
       <h2 class="card-title">${v.verband}</h2>
       <p class="kasse-stand tabular">–</p>
-      <p class="small muted">${kannEinlesen && kasse ? 'Noch kein Kontostand. Lies den Kontoauszug als PDF ein – die App liest ihn nur auf diesem Gerät und behält nur die Summen.'
+      <p class="small muted">${kannEinlesen && kasse ? 'Noch kein Kontostand. Lies den Kontoauszug oder die Umsätze als PDF ein – die App liest sie nur auf diesem Gerät und behält nur die Summen.'
         : 'Noch kein Kontostand.'}</p>
       ${fuss}
     </section>`;
@@ -243,10 +253,13 @@ function kassenKarte(app, f, v, kannEinlesen) {
   const jahrText = v.jahr ?? new Date().getFullYear();
   const zeitraum = auszug && v.ab !== `${v.jahr}-01-01` ? `seit ${tagText(v.ab)}` : jahrText;
   const ergebnis = v.einnahmenJahr != null && v.ausgabenJahr != null ? v.einnahmenJahr - v.ausgabenJahr : null;
-  const quelle = `${QUELLE[v.quelle] || ''}${auszug && v.auszug?.konto ? ` · Konto ${v.auszug.konto}` : ''}`;
+  const quelle = auszug && v.auszug?.umsaetze ? 'Umsätze' : QUELLE[v.quelle] || '';
+  const konto = auszug && v.auszug?.konto ? v.auszug.konto : '';
+  const zeit = auszug && v.auszug?.zeit ? `, ${v.auszug.zeit} Uhr` : '';
   const luecke = auszug ? v.auszug?.luecke : null;
   return html`<section class="card card-pad kasse" data-kasse="${v.verband}" data-quelle="${v.quelle}">
-    <div class="row between wrap"><h2 class="card-title">${v.verband}</h2>${v.stand ? html`<span class="small muted">Stand ${tagText(v.stand)}${quelle ? ` · ${quelle}` : ''}</span>` : ''}</div>
+    <div class="row between wrap"><h2 class="card-title">${v.verband}</h2>${v.stand ? html`<span class="small muted">Stand ${tagText(v.stand)}${zeit}${quelle ? ` · ${quelle}` : ''}${konto
+      ? html` · <span class="nowrap">Konto ${konto}</span>` : ''}</span>` : ''}</div>
     <p class="kasse-stand tabular">${v.kontostand != null ? euro(v.kontostand) : '–'}</p>
     <p class="small muted" style="margin-top:-.5rem">${abschluss ? 'Guthaben am Jahresende' : 'Kontostand'}</p>
     <dl class="kasse-zahlen">
@@ -308,9 +321,11 @@ export default async function finanzen(ctx) {
               : html`<p class="small muted">Für ${jahr} gibt es keine Zahlen.</p>`}
           </section>`;
         })}</div>` : ''}
-      <p class="small muted" style="margin-top:1.25rem">${icon('shield', 'icon-sm')} Die App zeigt nur Summen. Einen Kontoauszug liest sie nur auf diesem Gerät und
-        behält davon nur Saldo und Summen je Monat und Kategorie – keine Buchungen, keine Namen, keine Verwendungszwecke. Einzelbuchungen und Beitragsstände
-        einzelner Personen bleiben im Kassenbuch.</p>`);
+      <p class="small muted" style="margin-top:1.25rem">${icon('shield', 'icon-sm')} Die App zeigt nur Summen. Einen Kontoauszug oder die Umsätze liest sie nur auf diesem
+        Gerät und behält davon nur Saldo und Summen je Monat und Kategorie – keine Buchungen, keine Namen, keine Verwendungszwecke. Einzelbuchungen und
+        Beitragsstände einzelner Personen bleiben im Kassenbuch.</p>
+      ${kannEinlesen ? html`<p class="small muted">${icon('info', 'icon-sm')} Zwischen zwei Kontoauszügen: die Umsätze im Online-Banking ab dem Monatsersten als PDF
+        speichern und einlesen. Jede neue Liste ersetzt die vorige, der Kontoauszug später alle; was schon eingelesen ist, zählt die App nie doppelt.</p>` : ''}`);
     if (springen) {
       springen = false;
       const ziel = el.querySelector(query.kategorie ? `[data-konto="${CSS.escape(query.konto)}"] [data-grafik$="-monate"]` : `[data-konto="${CSS.escape(query.konto)}"]`);
@@ -341,13 +356,13 @@ export default async function finanzen(ctx) {
   on(el, 'click', '[data-action=auszug-entfernen]', async (e, btn) => {
     const a = auszuegeVon(stand?.auszuege, btn.dataset.verband).find((x) => x.id === btn.dataset.id);
     if (!a) return;
-    const name = `${a.auszug ? `Auszug ${a.auszug}` : 'Den Auszug'} (${tagText(a.von)} – ${tagText(a.bis)})`;
-    if (!(await confirmDialog(`${name} entfernen? Der Kontostand und die Summen zählen dann ohne ihn. Er lässt sich jederzeit wieder einlesen.`,
+    const name = `${a.auszug ? auszugTitel(a) : 'Den Auszug'} (${tagText(a.von)} – ${tagText(a.bis)})`;
+    if (!(await confirmDialog(`${name} entfernen? Der Kontostand und die Summen zählen dann ohne ${istUmsaetze(a.auszug) ? 'sie. Sie lassen' : 'ihn. Er lässt'} sich jederzeit wieder einlesen.`,
       { title: 'Kontoauszug entfernen', ok: 'Entfernen', danger: true }))) return;
     setBusy(btn, true);
     try {
       await archivieren(app, a.teile);
-      toast(`${a.auszug ? `Auszug ${a.auszug}` : 'Auszug'} entfernt`);
+      toast(`${auszugTitel(a)} entfernt`);
       await neuLaden();
     } catch (err) {
       setBusy(btn, false);
@@ -377,9 +392,10 @@ function knopfBeschaeftigt(knopf, an) {
 }
 
 /**
- * Kontoauszüge einlesen (V25): jede Datei nur im Speicher lesen und auf den Cent prüfen, dann einordnen (schon
- * eingelesen? anderes Konto?) und alle neuen mit einer Anfrage speichern – nur die Summen. Meldet alles mit kurzen
- * Hinweisen; „Rückgängig“ archiviert, was gerade gespeichert wurde. true, wenn etwas gespeichert wurde.
+ * Kontoauszüge und Umsätze einlesen (V25, V27): jede Datei nur im Speicher lesen und auf den Cent prüfen, dann einordnen
+ * – der ältere Stand zuerst, so gewinnt der neueste: schon eingelesen? ersetzt sie Eingelesenes? anderes Konto? – und alle
+ * neuen mit einer Anfrage speichern, nur die Summen. Meldet alles mit kurzen Hinweisen; „Rückgängig“ archiviert, was
+ * gerade gespeichert wurde. true, wenn etwas gespeichert oder ersetzt wurde.
  */
 async function einlesen(app, verband, dateien) {
   const [k] = await Promise.all([import('../vorstand/kontoauszug.js'), new Promise((r) => setTimeout(r, 40))]); // erst den Knopf zeichnen
@@ -392,26 +408,37 @@ async function einlesen(app, verband, dateien) {
       hinweise.push({ fehler: true, text: dateien.length > 1 ? `${d.name}: ${err.message}` : err.message });
     }
   }
-  gelesen.sort((x, y) => x.von.localeCompare(y.von));
+  gelesen.sort(k.reihenfolge);
   const roh = gelesen.length ? await app.backend.liste('Kontoauszuege') : [];
-  const neu = [];
+  let neu = []; // { id: 'neu:…', zeile } – noch nicht gespeichert; eine spätere Datei kann sie wieder ersetzen
+  let nr = 0;
   const ersetzt = new Set();
   const ziel = new Map();
+  const zeitraum = (zeilen) => `vom ${k.datumText(zeilen[0].von)} bis ${k.datumText(zeilen.reduce((m, x) => (x.bis > m ? x.bis : m), zeilen[0].bis))}`;
   for (const s of gelesen) {
-    const e = k.einordnen(s, verband, auszuegeAus([...roh.filter((r) => !ersetzt.has(r.id)), ...neu]));
+    const e = k.einordnen(s, verband, auszuegeAus([...roh.filter((r) => !ersetzt.has(r.id)), ...neu.map((n) => ({ ...n.zeile, id: n.id }))]));
     const name = k.auszugName(s);
     if (e.status === 'doppelt') hinweise.push({ text: `${name} ist schon eingelesen.` });
-    else if (e.status === 'ueberschneidet') {
-      hinweise.push({ fehler: true, text: `${name} überschneidet sich mit dem Auszug vom ${k.datumText(e.mit.von)} bis ${k.datumText(e.mit.bis)} – nicht gespeichert.` });
+    else if (e.status === 'enthalten') {
+      hinweise.push({ text: `${name} liegt im schon eingelesenen Zeitraum ${zeitraum([e.mit])} – nichts Neues.` });
+    } else if (e.status === 'ueberschneidet') {
+      hinweise.push({
+        fehler: true,
+        text: `${name} überschneidet sich mit dem Eingelesenen ${zeitraum([e.mit])}, und die Kontostände passen nicht zusammen – nicht gespeichert. `
+          + `Ein Zeitraum ab dem ${k.datumText(e.mit.von)} ersetzt ihn.`,
+      });
     } else if (e.status === 'anderesKonto') {
       hinweise.push({ fehler: true, text: `${name} ist vom Konto ${s.konto}, der ${e.verband} hat schon Auszüge vom Konto ${e.konto}. Ein zweites Konto je Verband kennt die App noch nicht – nicht gespeichert.` });
     } else {
-      neu.push(...k.zeilenFuer(s, e.verband));
-      ziel.set(e.verband, s);
-      if (e.status === 'ersetzen') {
-        e.alte.forEach((x) => ersetzt.add(x.id));
-        hinweise.push({ text: `${name} war schon eingelesen – Summen je Monat und Kategorie sind jetzt dabei.` });
-      }
+      const raus = new Set(e.alte.map((x) => x.id));
+      neu = neu.filter((n) => !raus.has(n.id));
+      e.alte.forEach((x) => { if (!String(x.id).startsWith('neu:')) ersetzt.add(x.id); });
+      neu.push(...k.zeilenFuer(e.s, e.verband).map((zeile) => ({ id: `neu:${nr++}`, zeile })));
+      ziel.set(e.verband, e.s);
+      if (e.gleicherAuszug) hinweise.push({ text: `${name} war schon eingelesen – Summen je Monat und Kategorie sind jetzt dabei.` });
+      else if (e.alte.length) hinweise.push({ text: `${name} ersetzt das Eingelesene ${zeitraum(e.alte)}.` });
+      if (e.gekuerzt?.vorn) hinweise.push({ text: `${name}: bis ${k.datumText(e.gekuerzt.vorn)} war schon eingelesen – übernommen ab ${k.datumText(e.s.von)}.` });
+      if (e.gekuerzt?.hinten) hinweise.push({ text: `${name}: ab ${k.datumText(e.gekuerzt.hinten)} war schon eingelesen – übernommen bis ${k.datumText(e.s.bis)}.` });
       if (e.umgeleitet) hinweise.push({ text: `Das Konto ${s.konto} gehört zum ${e.verband} – ${name} dort eingelesen.` });
       if (e.luecke) hinweise.push({ text: `Vor ${name} fehlt wohl ein Auszug: Der alte Saldo passt nicht zum Auszug bis ${k.datumText(e.luecke.nach)}.` });
     }
@@ -421,13 +448,13 @@ async function einlesen(app, verband, dateien) {
   const alte = roh.filter((r) => ersetzt.has(r.id));
   if (alte.length) await archivieren(app, alte);
   let angelegt = [];
-  if (neu.length) angelegt = await app.backend.anlegenMehrere('Kontoauszuege', neu);
+  if (neu.length) angelegt = await app.backend.anlegenMehrere('Kontoauszuege', neu.map((n) => n.zeile));
   for (const h of hinweise) {
     if (h.fehler) showError(Object.assign(new Error(h.text), { code: 'eingabe' }), 'Kontoauszug');
     else toast(h.text, { type: 'info', timeout: 7000 });
   }
   if (!angelegt.length) return !!alte.length;
-  const stuecke = new Set(neu.map((z) => `${z.konto}|${z.auszug || z.von}`)).size;
+  const stuecke = new Set(neu.map((n) => `${n.zeile.konto}|${n.zeile.auszug || n.zeile.von}`)).size;
   const [v, s] = [...ziel].at(-1);
   const text = `${stuecke === 1 ? k.auszugName(s) : `${stuecke} Auszüge`} eingelesen – ${v}: ${euro(s.teile.at(-1).neuerSaldo / 100)} am ${k.datumText(s.bis)}`;
   // „Rückgängig“ nur für ganz neue Auszüge – ein ersetzter alter lässt sich nicht zurückholen (archiviert ist archiviert)

@@ -2,13 +2,15 @@
  * Kontoauszüge ins Kassenbuch (V24 in docs/ENTSCHEIDUNGEN.md)
  * ============================================================
  * Läuft im Kassenbuch (Google Tabelle) im Konto des Kassenwarts – wie Finanzuebersicht.gs – und liest die
- * Kontoauszüge aus einem Drive-Ordner ein: die PDF-Auszüge der Postbank und CSV-Dateien aus dem Online-Banking.
+ * Kontoauszüge aus einem Drive-Ordner ein: die PDF-Auszüge der Postbank, die Umsätze als PDF aus dem Online-Banking
+ * (Zeitraum frei gewählt, V27) und CSV-Dateien aus dem Online-Banking.
  * Jede Buchung wird eine Zeile im Kassenbuch, die Kategorie schlägt das Skript vor. Danach schreibt Finanzuebersicht.gs
  * (im selben Projekt) gleich die neuen Summen – in die Vorstands-App kommen weiter nur Summen, nie Buchungen (V6).
  *
  * Damit nichts Falsches ins Kassenbuch kommt:
- *  - Ein PDF-Auszug wird nur übernommen, wenn alter Saldo + Buchungen = neuer Saldo (auf den Cent).
- *  - Jede Buchung trägt eine Kennung: Doppelt kommt nichts ins Kassenbuch, auch nicht bei derselben Datei zweimal.
+ *  - Ein PDF wird nur übernommen, wenn alter Saldo + Buchungen = neuer Saldo (auf den Cent).
+ *  - Jede Buchung trägt eine Kennung: Doppelt kommt nichts ins Kassenbuch, auch nicht bei derselben Datei zweimal oder
+ *    bei Umsätzen, deren Zeiträume sich überschneiden.
  *  - Passt der alte Saldo nicht zum Auszug davor, steht im Blatt „Kontoauszüge“ ein Hinweis auf die Lücke.
  *  - Ist `iban` eingetragen, bleiben Auszüge anderer Konten liegen.
  *  - IBAN und BIC der Gegenseite kommen nicht ins Kassenbuch. Spalten, die das Skript nicht kennt, fasst es nicht an.
@@ -20,8 +22,8 @@
  *  3. Unten in AUSZUG_EINSTELLUNGEN eintragen: die ID des Ordners, die IBAN des Kontos und – wenn das Kassenbuch schon
  *     Buchungen von Hand hat – `ab`. Die Regeln an die eigenen Kategorien anpassen.
  *  4. Oben „kontoauszuegeEinrichten“ auswählen und ausführen (Berechtigungen bestätigen).
- * Danach jeden Monat den Auszug (PDF) aus dem Online-Banking in den Ordner legen. Das Skript liest ihn nachts ein –
- * oder gleich über das Menü „Kontoauszüge → Jetzt einlesen“ im Kassenbuch.
+ * Danach jeden Monat den Auszug (PDF) aus dem Online-Banking in den Ordner legen – dazwischen nach Belieben die Umsätze
+ * als PDF. Das Skript liest sie nachts ein – oder gleich über das Menü „Kontoauszüge → Jetzt einlesen“ im Kassenbuch.
  * Getestet mit erfundenen Auszügen im Aufbau der Postbank: tests/kontoauszuege.test.mjs
  */
 
@@ -163,6 +165,13 @@ const Kontoauszug = (() => {
     return ((a >>> 0).toString(36) + (b >>> 0).toString(36)).slice(0, 10);
   }
 
+  /**
+   * Zweiter Abgleich (V27): Tag, Betrag und die Wörter der Gegenseite ohne Reihenfolge – so erkennt das Skript dieselbe
+   * Buchung auch, wenn Auszug und Umsätze den Namen verschieden schreiben („Nachname, Vorname“). Wird nicht gespeichert.
+   */
+  const aehnlich = (datum, c, gegenseite, vorgang) => `${iso(datum)}|${c}|${String(gegenseite || vorgang || '').toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').split(/[^a-z0-9]+/).filter(Boolean).sort().join(' ')}`;
+
   /** Kennung je Buchung: Tag, Betrag und Gegenseite – gleiche Buchungen eines Auszugs werden durchgezählt */
   function kennungenSetzen(buchungen) {
     const zaehler = new Map();
@@ -275,10 +284,14 @@ const Kontoauszug = (() => {
     };
   }
 
-  /** PDF-Kontoauszug der Postbank lesen: Kopf (Nummer, Zeitraum, IBAN, Salden) und alle Buchungen */
+  /**
+   * PDF der Postbank lesen: den Kontoauszug – Kopf (Nummer, Zeitraum, IBAN, Salden) und alle Buchungen – oder die Umsätze
+   * aus dem Online-Banking (umsaetzePdf, V27)
+   */
   function postbankPdf(bytes) {
     const seiten = PdfText.seiten(bytes);
     if (!seiten.some((s) => s.woerter.length)) throw new Error('keine Textebene – bitte den Auszug als PDF aus dem Online-Banking laden, nicht scannen');
+    if (istUmsatzliste(seiten)) return umsaetzePdf(seiten);
     const a = { quelle: 'pdf', nummer: '', iban: '', von: null, bis: null, alt: null, neu: null, buchungen: [] };
     let offen = null;
     let schluss = false;
@@ -345,6 +358,138 @@ const Kontoauszug = (() => {
     schliessen();
     if (!a.von || a.alt == null || a.neu == null) throw new Error('kein Kontoauszug der Postbank erkannt (Zeitraum oder Saldo fehlt)');
     a.bezeichnung = a.nummer ? `${a.nummer}/${a.bis.getFullYear()}` : `${datumText(a.von)}–${datumText(a.bis)}`;
+    kennungenSetzen(a.buchungen);
+    return a;
+  }
+
+  // ── Umsätze als PDF aus dem Online-Banking (V27) ──────────────────────────────────────────────────────────────────
+  // „Gebuchte Umsätze“: Zeitraum frei gewählt, Kontostand am Anfang und am Ende, die Buchungen nach Buchungstag absteigend.
+  // Je Buchung eine Zeile mit Buchungstag, Wertstellung, Umsatzart und Betrag (Soll mit Minus, Haben ohne Vorzeichen,
+  // dahinter die Währung), darunter Angaben mit rechtsbündigem Etikett. Übernommen werden Verwendungszweck, Gegenseite
+  // und Mandatsreferenz – IBAN, BIC und Kundenreferenz nicht. „Erstellt am … um …“: der Stand der Liste.
+  const DATUM_VOLL = /^\d{2}\.\d{2}\.\d{4}$/;
+  const UMSATZ_ANGABEN = {
+    verwendungszweck: 'zweck', beguenstigterauftraggeber: 'gegenseite', auftraggeberbeguenstigter: 'gegenseite', beguenstigter: 'gegenseite',
+    auftraggeber: 'gegenseite', zahlungsempfaenger: 'gegenseite', zahlungspflichtiger: 'gegenseite', mandatsreferenz: 'mandat',
+  };
+
+  /** Umsätze statt Kontoauszug: oben „Zeitraum von … bis …“ und „Kontostand …“ */
+  function istUmsatzliste(seiten) {
+    const texte = PdfText.zeilen(seiten[0]).map((z) => z.text);
+    return texte.some((t) => /^Zeitraum von \d{2}\.\d{2}\.\d{4} bis \d{2}\.\d{2}\.\d{4}/.test(t)) && texte.some((t) => /^Kontostand \d{2}\.\d{2}\.\d{4}/.test(t));
+  }
+
+  function umsatzSpalten(z) {
+    const wort = (w) => z.woerter.find((x) => x.text === w);
+    const [wert, umsatz, soll, haben, waehrung] = ['Wertstellung', 'Umsatz', 'Soll', 'Haben', 'Währung'].map(wort);
+    return {
+      wert: wert ? wert.x : 113, umsatz: umsatz ? umsatz.x : 167, soll: soll ? soll.x2 : null, haben: haben ? haben.x2 : null,
+      waehrung: waehrung ? waehrung.x : null,
+    };
+  }
+
+  /** Zeile einer Buchung: Buchungstag ganz vorn, Wertstellung, Umsatzart, Betrag unter „Soll“ oder „Haben“ – sonst null */
+  function umsatzZeile(z, sp) {
+    const ws = z.woerter;
+    if (ws.length < 2 || !DATUM_VOLL.test(ws[0].text) || ws[0].x >= sp.wert - 2) return null;
+    const wert = DATUM_VOLL.test(ws[1].text) && ws[1].x >= sp.wert - 2 && ws[1].x < sp.umsatz - 2 ? ws[1] : null;
+    const vorn = wert ? 2 : 1;
+    const bisWaehrung = ws.filter((w) => sp.waehrung == null || w.x2 <= sp.waehrung - 1);
+    let treffer = null;
+    for (let k = bisWaehrung.length - 1; k >= Math.max(vorn, bisWaehrung.length - 2); k--) {
+      const m = bisWaehrung.slice(k).map((w) => w.text).join(' ').match(/^([-+−–])?\s*(\d{1,3}(?:\.\d{3})*,\d{2})$/);
+      if (m) treffer = { k, vz: m[1] || '', zahl: m[2] };
+    }
+    if (!treffer) return null;
+    const x2 = bisWaehrung[bisWaehrung.length - 1].x2;
+    const abstand = (ziel) => (ziel == null ? Infinity : Math.abs(x2 - ziel));
+    if (Math.min(abstand(sp.soll), abstand(sp.haben)) > 30) return null;
+    const vz = treffer.vz || (abstand(sp.soll) < abstand(sp.haben) ? '-' : '+');
+    return {
+      tag: ws[0].text,
+      valuta: wert ? wert.text : '',
+      vorgang: PdfText.verbinden(ws.slice(vorn).filter((w) => w.x < bisWaehrung[treffer.k].x - 0.5)),
+      cent: centAus(vz, treffer.zahl),
+    };
+  }
+
+  /** Umsätze lesen: Zeitraum, Konto, Kontostand am Anfang und am Ende, Stand der Liste, Buchungen (älteste zuerst) */
+  function umsaetzePdf(seiten) {
+    const a = { quelle: 'pdf', art: 'umsaetze', nummer: '', iban: '', von: null, bis: null, alt: null, neu: null, erstellt: null, buchungen: [] };
+    let absteigend = false;
+    let offen = null;
+    let feld = '';
+    let ende = false;
+    const schliessen = () => {
+      if (offen) {
+        a.buchungen.push({
+          datum: alsDatum(offen.tag), valuta: alsDatum(offen.valuta), vorgang: offen.vorgang, gegenseite: offen.gegenseite.join(' '),
+          zweck: offen.zweck.join(' ').slice(0, 500), mandat: offen.mandat.join(' '), cent: offen.cent,
+        });
+      }
+      offen = null;
+      feld = '';
+    };
+    for (const seite of seiten) {
+      let sp = null;
+      for (const z of PdfText.zeilen(seite)) {
+        const t = z.text;
+        let m;
+        if ((m = t.match(/^Erstellt am (\d{2}\.\d{2}\.\d{4})(?: um (\d{1,2}):(\d{2}))?/))) {
+          const d = alsDatum(m[1]);
+          if (d && !a.erstellt) a.erstellt = new Date(d.getFullYear(), d.getMonth(), d.getDate(), m[2] ? Number(m[2]) : 12, m[3] ? Number(m[3]) : 0);
+          continue;
+        }
+        if (ende) continue;
+        if (!a.von && (m = t.match(/^Zeitraum von (\d{2}\.\d{2}\.\d{4}) bis (\d{2}\.\d{2}\.\d{4})/))) {
+          a.von = alsDatum(m[1]);
+          a.bis = alsDatum(m[2]);
+          absteigend = /absteigend/i.test(t);
+          continue;
+        }
+        if (!a.iban && /^Konto\b/.test(t) && (m = t.match(/\b([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?)\b/))) {
+          a.iban = ibanNormal(m[1]);
+          continue;
+        }
+        if ((m = t.match(/^Kontostand \d{2}\.\d{2}\.\d{4}:?\s+([-+−–]?\s*\d{1,3}(?:\.\d{3})*,\d{2})/))) {
+          if (a.alt == null) a.alt = cent(m[1].replace(/\s/g, ''));
+          else if (a.neu == null) a.neu = cent(m[1].replace(/\s/g, ''));
+          continue;
+        }
+        if (/\bBuchung\b/.test(t) && /\bWertstellung\b/.test(t) && /\bUmsatz\b/.test(t)) {
+          sp = umsatzSpalten(z);
+          continue;
+        }
+        if (/^Hinweis\b/.test(t)) { // nach den Buchungen: der Hinweis auf vorgemerkte Umsätze
+          schliessen();
+          ende = true;
+          continue;
+        }
+        if (!sp || /^(?:Kundennummer|Gebuchte Umsätze)\b/.test(t)) continue;
+        const b = umsatzZeile(z, sp);
+        if (b) {
+          schliessen();
+          offen = Object.assign(b, { gegenseite: [], zweck: [], mandat: [] });
+          continue;
+        }
+        if (!offen) continue;
+        const etikett = PdfText.verbinden(z.woerter.filter((w) => w.x2 <= sp.umsatz - 1));
+        const wert = PdfText.verbinden(z.woerter.filter((w) => w.x2 > sp.umsatz - 1));
+        if (etikett) feld = UMSATZ_ANGABEN[normal(etikett)] || 'weg'; // IBAN, BIC, Kundenreferenz …: nicht übernehmen
+        if (feld && feld !== 'weg' && wert) offen[feld].push(wert);
+      }
+    }
+    schliessen();
+    if (!a.von || a.alt == null || a.neu == null) throw new Error('keine Umsätze der Postbank erkannt (Zeitraum oder Kontostand fehlt)');
+    let liste = a.buchungen;
+    if (absteigend || (liste.length > 1 && liste[0].datum > liste[liste.length - 1].datum)) liste = liste.reverse();
+    a.buchungen = liste.map((b, i) => [b, i]).sort((x, y) => x[0].datum - y[0].datum || x[1] - y[1]).map((x) => x[0]);
+    if (a.erstellt) { // nach dem Stand der Liste kann nichts gebucht sein: der Zeitraum endet spätestens an diesem Tag
+      const stand = tag(a.erstellt.getFullYear(), a.erstellt.getMonth() + 1, a.erstellt.getDate());
+      if (a.bis > stand) a.bis = stand;
+    }
+    a.bezeichnung = a.erstellt ? `Umsätze ${datumText(a.erstellt)} ${zwei(a.erstellt.getHours())}:${zwei(a.erstellt.getMinutes())}`
+      : `Umsätze ${datumText(a.von)}–${datumText(a.bis)}`;
     kennungenSetzen(a.buchungen);
     return a;
   }
@@ -527,6 +672,7 @@ const Kontoauszug = (() => {
     const eigene = Array.from(new Set(Object.keys(i).map((k) => i[k]).filter((x) => x >= 0))).sort((x, y) => x - y);
     const betragVon = (z) => (i.betrag >= 0 ? cent(z[i.betrag]) || 0 : (cent(z[i.einnahme]) || 0) - Math.abs(cent(z[i.ausgabe]) || 0));
     const kennungen = new Set();
+    const aehnliche = new Map(); // nur eingelesene Zeilen (mit Kennung) – von Hand Eingetragenes zählt nicht
     const verlauf = new Map();
     let letzte = 0;
     for (let r = 1; r < werte.length; r++) {
@@ -534,6 +680,11 @@ const Kontoauszug = (() => {
       if (eigene.some((c) => String(z[c] == null ? '' : z[c]) !== '' || (formeln[r] && formeln[r][c]))) letzte = r;
       const k = String(z[i.kennung] == null ? '' : z[i.kennung]).trim();
       if (k) kennungen.add(k);
+      const datum = alsDatum(z[i.datum]);
+      if (k && datum) {
+        const a = aehnlich(datum, betragVon(z), i.gegenseite >= 0 ? z[i.gegenseite] : '', i.vorgang >= 0 ? z[i.vorgang] : '');
+        aehnliche.set(a, (aehnliche.get(a) || 0) + 1);
+      }
       if (i.kategorie >= 0) {
         merken(verlauf, {
           gegenseite: i.gegenseite >= 0 ? String(z[i.gegenseite] || '') : '',
@@ -542,19 +693,36 @@ const Kontoauszug = (() => {
         }, String(z[i.kategorie] == null ? '' : z[i.kategorie]).trim());
       }
     }
-    return { sh, i, eigene, kennungen, verlauf, naechste: letzte + 2 };
+    return { sh, i, eigene, kennungen, aehnliche, verlauf, naechste: letzte + 2 };
   }
 
-  /** Neue Buchungen unten anfügen – nur in die eigenen Spalten; was in anderen Spalten steht, bleibt unberührt */
+  /**
+   * Neue Buchungen unten anfügen – nur in die eigenen Spalten; was in anderen Spalten steht, bleibt unberührt. Schon da ist
+   * eine Buchung mit derselben Kennung oder – je Zeile im Kassenbuch nur einmal – mit Tag, Betrag und denselben Wörtern
+   * der Gegenseite (zweiter Abgleich, V27).
+   */
   function eintragen(kb, a, buchungen, e) {
+    const frei = new Map(kb.aehnliche);
+    const nehmen = (k) => {
+      const n = frei.get(k) || 0;
+      if (n) frei.set(k, n - 1);
+      return n > 0;
+    };
+    const schluessel = (b) => aehnlich(b.datum, b.cent, b.gegenseite, b.vorgang);
+    const offen = buchungen.filter((b) => {
+      if (!kb.kennungen.has(b.kennung)) return true;
+      nehmen(schluessel(b)); // dieselbe Zeile zählt nicht noch einmal für den zweiten Abgleich
+      return false;
+    });
     const neu = [];
-    for (const b of buchungen) {
-      if (kb.kennungen.has(b.kennung)) continue;
+    for (const b of offen) {
+      if (kb.kennungen.has(b.kennung) || nehmen(schluessel(b))) continue;
       kb.kennungen.add(b.kennung);
       const kategorie = vorschlag(b, kb.verlauf, e.regeln);
       merken(kb.verlauf, b, kategorie);
       neu.push(Object.assign({ kategorie }, b));
     }
+    for (const b of neu) kb.aehnliche.set(schluessel(b), (kb.aehnliche.get(schluessel(b)) || 0) + 1);
     if (!neu.length) return 0;
     const i = kb.i;
     const zeilen = neu.map((b) => {
@@ -591,7 +759,7 @@ const Kontoauszug = (() => {
     const werte = sh.getDataRange().getValues();
     const k = (werte[0] || []).map(normal);
     const c = (n) => k.indexOf(normal(n));
-    const [iId, iBis, iNeu, iStatus, iKonto] = [c('Datei-ID'), c('Bis'), c('Neuer Saldo'), c('Status'), c('Konto')];
+    const [iId, iVon, iBis, iNeu, iStatus, iKonto] = [c('Datei-ID'), c('Von'), c('Bis'), c('Neuer Saldo'), c('Status'), c('Konto')];
     const ids = new Set();
     const auszuege = [];
     for (const z of werte.slice(1)) {
@@ -599,7 +767,7 @@ const Kontoauszug = (() => {
       if (id) ids.add(id);
       const bis = alsDatum(z[iBis]);
       if (/^eingelesen/i.test(String(z[iStatus] || '')) && bis && cent(z[iNeu]) != null) {
-        auszuege.push({ bis, neu: cent(z[iNeu]), konto: String(z[iKonto] || '') });
+        auszuege.push({ von: iVon >= 0 ? alsDatum(z[iVon]) : null, bis, neu: cent(z[iNeu]), konto: String(z[iKonto] || '') });
       }
     }
     return { ids, auszuege };
@@ -616,15 +784,23 @@ const Kontoauszug = (() => {
     return '';
   }
 
-  /** Hinweis, wenn der alte Saldo nicht zum neuen Saldo des Auszugs davor passt */
+  /**
+   * Hinweis, wenn der alte Saldo nicht zum neuen Saldo des Auszugs davor passt. Davor heißt: endet spätestens am ersten Tag
+   * (Auszüge der Bank schließen am selben Tag an). Beginnt die Datei mitten in einer schon eingelesenen (Umsätze mit
+   * frei gewähltem Zeitraum, V27), gibt es keine Lücke zu melden – die Kennungen halten das Kassenbuch frei von Doppelten.
+   */
   function lueckeVor(a, auszuege) {
     if (a.alt == null || !a.von) return '';
     const konto = kontoKurz(a.iban);
+    const passend = auszuege.filter((x) => !x.konto || !konto || x.konto === konto);
+    if (passend.some((x) => x.von && x.von < a.von && x.bis > a.von)) return '';
     let vor = null;
-    for (const x of auszuege) {
-      if (x.bis < a.von && (!x.konto || !konto || x.konto === konto) && (!vor || x.bis > vor.bis)) vor = x;
+    for (const x of passend) {
+      if (x.bis <= a.von && (!vor || x.bis > vor.bis)) vor = x;
     }
     if (!vor || vor.neu === a.alt) return '';
+    // am selben Tag: Umsätze beginnen mit dem Stand am Morgen – passt der Stand nach den Buchungen dieses Tages?
+    if (vor.bis.getTime() === a.von.getTime() && a.buchungen.reduce((s, b) => s + (b.datum <= vor.bis ? b.cent : 0), a.alt) === vor.neu) return '';
     return `Lücke: Der alte Saldo (${euro(a.alt)}) passt nicht zum neuen Saldo des Auszugs bis ${datumText(vor.bis)} (${euro(vor.neu)}) – fehlt ein Auszug?`;
   }
 
@@ -682,7 +858,7 @@ const Kontoauszug = (() => {
       const buchungen = a.buchungen.filter((b) => !ab || b.datum >= ab);
       const n = eintragen(kb, a, buchungen, e);
       const luecke = lueckeVor(a, bisher.auszuege);
-      if (a.neu != null) bisher.auszuege.push({ bis: a.bis, neu: a.neu, konto: kontoKurz(a.iban) });
+      if (a.neu != null) bisher.auszuege.push({ von: a.von, bis: a.bis, neu: a.neu, konto: kontoKurz(a.iban) });
       let status = 'eingelesen';
       if (buchungen.length < a.buchungen.length) status += ` – ${a.buchungen.length - buchungen.length} vor dem ${datumText(ab)} ausgelassen`;
       if (n < buchungen.length) status += ` – ${n ? `${buchungen.length - n} standen` : 'alle standen'} schon im Kassenbuch`;

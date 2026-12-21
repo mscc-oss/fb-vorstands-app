@@ -1,16 +1,16 @@
 // Ausführen: node tests/kontoauszug-app.test.mjs
 // Kontoauszug in der App (V25): Die Abschrift der Apps-Script-Dateien passt und läuft als ES-Modul (strikter Modus); vom
 // Auszug bleiben nur Summen (auch über den Jahreswechsel); Einordnen (neu, doppelt, überschneidet, anderes Konto,
-// umgeleitet, Lücke); Stand je Verband und das Zusammenspiel mit Kassenbuch und Jahresabrechnung. Zuletzt der ganze Weg
+// umgeleitet, Lücke); Umsätze laufend einlesen (V27: ersetzen, enthalten, vorn und hinten abschneiden, offener Tag); Stand je Verband und das Zusammenspiel mit Kassenbuch und Jahresabrechnung. Zuletzt der ganze Weg
 // im Nachbau: In „Vorstand-Daten“ landen nur Summen – kein Name, kein Verwendungszweck, nichts anderswo.
 // Alle Namen, Konten und Beträge sind frei erfunden.
 import { readFileSync } from 'node:fs';
-import { pdfBauen, auszugBauen } from './pdf-bauen.mjs';
-import { summenAus, auszugLesen, einordnen, zeilenFuer, auszugName, STANDARD_REGELN, SONSTIGE } from '../js/vorstand/kontoauszug.js';
+import { pdfBauen, auszugBauen, umsaetzeBauen } from './pdf-bauen.mjs';
+import { summenAus, auszugLesen, einordnen, zeilenFuer, auszugName, reihenfolge, STANDARD_REGELN, SONSTIGE } from '../js/vorstand/kontoauszug.js';
 import { Kontoauszug } from '../js/vorstand/kontoauszug-skript.js';
 import {
   auszuegeAus, auszugStand, auszuegeVon, kassen, finanzenAusZeilen, kategorienText, kategorienAus, kontoMonate, kontoKategorien, kategorieMonate,
-  kontoZeitraeume, NICHT_ZUGEORDNET, monatsEnde,
+  kontoZeitraeume, NICHT_ZUGEORDNET, monatsEnde, istUmsaetze, umsaetzeStand, auszugTitel,
 } from '../js/vorstand/finanzen.js';
 import { datensatzZuZeile, spaltenVon } from '../js/vorstand/schema.js';
 import { erzeugeDemo } from '../js/backend/demo.js';
@@ -90,7 +90,9 @@ pruefe('… nur AHV und HBV', /nicht erlaubt/.test(andererVerband), andererVerba
 // ---- Einordnen
 const ahv = (s) => auszuegeAus(zeilenFuer(s, 'AHV'));
 const vorhanden = ahv(s1);
-gleich('Einordnen: neu, schließt an (keine Lücke)', einordnen(s2, 'AHV', vorhanden), { status: 'neu', verband: 'AHV', umgeleitet: false, luecke: null });
+const kurz = (e) => ({ status: e.status, verband: e.verband, umgeleitet: e.umgeleitet, luecke: e.luecke, alte: e.alte?.length, gekuerzt: e.gekuerzt });
+gleich('Einordnen: neu, schließt an (keine Lücke)', kurz(einordnen(s2, 'AHV', vorhanden)), { status: 'neu', verband: 'AHV', umgeleitet: false, luecke: null, alte: 0, gekuerzt: null });
+pruefe('… gespeichert wird der Auszug selbst (nicht gekürzt)', einordnen(s2, 'AHV', vorhanden).s === s2);
 gleich('… derselbe Auszug noch einmal: doppelt', einordnen(s1, 'AHV', vorhanden).status, 'doppelt');
 gleich('… derselbe Zeitraum ohne Nummer: doppelt', einordnen({ ...s1, auszug: '' }, 'AHV', vorhanden).status, 'doppelt');
 const teil = (von, bis, alterSaldo = 262450) => ({ von, bis, alterSaldo, neuerSaldo: alterSaldo, einnahmen: 0, ausgaben: 0, buchungen: 0 });
@@ -100,10 +102,10 @@ gleich('… überschneidet sich mit einem eingelesenen', [ue.status, ue.mit?.aus
 const grenze = { konto: '…5678', auszug: '12/2026', von: '2026-11-30', bis: '2026-12-14', teile: [teil('2026-11-30', '2026-12-14')] };
 gleich('… gleicher Tag an der Grenze ist erlaubt', einordnen(grenze, 'AHV', vorhanden).status, 'neu');
 gleich('… zweites Konto für denselben Verband: abgelehnt', einordnen({ ...s2, konto: '…1111' }, 'AHV', vorhanden), { status: 'anderesKonto', verband: 'AHV', konto: '…5678' });
-gleich('… Konto gehört zum anderen Verband: dorthin (vorgeschlagen, nicht gefragt)', einordnen(s2, 'HBV', vorhanden), { status: 'neu', verband: 'AHV', umgeleitet: true, luecke: null });
+gleich('… Konto gehört zum anderen Verband: dorthin (vorgeschlagen, nicht gefragt)', kurz(einordnen(s2, 'HBV', vorhanden)), { status: 'neu', verband: 'AHV', umgeleitet: true, luecke: null, alte: 0, gekuerzt: null });
 const dez = { konto: '…5678', auszug: '12/2026', von: '2026-12-01', bis: '2026-12-31', teile: [teil('2026-12-01', '2026-12-31', 300000)] };
-gleich('… alter Saldo passt nicht zum Auszug davor: Lücke gemeldet, trotzdem neu', einordnen(dez, 'AHV', vorhanden),
-  { status: 'neu', verband: 'AHV', umgeleitet: false, luecke: { nach: '2026-11-30', vor: '2026-12-01' } });
+gleich('… alter Saldo passt nicht zum Auszug davor: Lücke gemeldet, trotzdem neu', kurz(einordnen(dez, 'AHV', vorhanden)),
+  { status: 'neu', verband: 'AHV', umgeleitet: false, luecke: { nach: '2026-11-30', vor: '2026-12-01' }, alte: 0, gekuerzt: null });
 gleich('… ohne eingelesene: neu', einordnen(s1, 'HBV', []).status, 'neu');
 
 // ---- Stand je Verband
@@ -211,6 +213,112 @@ gleich('Eine Kategorie je Monat', kategorieMonate(reihe, 'AHV', 'Mitgliedsbeitr�
   [['2026-10', 120, 0], ['2026-11', 0, 0], ['2026-12', -124.5, 0]]);
 gleich('Zeiträume: 12 Monate, dann die Jahre (24 Monate erst ab mehr als 12)', kontoZeitraeume(km).map((z) => [z.id, z.monate.length]), [['12', 5], ['2027', 2], ['2026', 3]]);
 gleich('Monatsende auch im Schaltjahr', [monatsEnde('2028-02'), monatsEnde('2026-12')], ['2028-02-29', '2026-12-31']);
+
+// ---- Umsätze als PDF (V27): laufend einlesen – neuere ersetzen ältere, Eingelesenes wird abgeschnitten, nie doppelt
+{
+  const U = (tag, cent, name, zweck) => ({ tag, cent, name, zweck, vorgang: cent < 0 ? 'SEPA Überweisung' : 'SEPA Gutschrift' });
+  const alsAuszug = (b) => ({ tag: b.tag.slice(0, 6), jahr: Number(b.tag.slice(6)), cent: b.cent,
+    zeilen: [b.cent < 0 ? 'SEPA Überweisung an' : 'SEPA Überweisung von', b.name, 'Verwendungszweck/ Kundenreferenz', b.zweck] });
+  const summeU = (l) => l.reduce((n, x) => n + x.cent, 0);
+  const NOV_ALT = 400000;
+  const FRUEH = [U('05.11.2026', 2000, 'Erich Erfunden', 'Spende')];
+  const NOV_U = [U('26.11.2026', 12000, 'Frieda Fiktiv', 'AH Beitrag 2026'), U('28.11.2026', -3000, 'Beispiel Getränke', 'Kneipe')];
+  const NOV_NEU = NOV_ALT + summeU([...FRUEH, ...NOV_U]);
+  const DEZ_U = [U('03.12.2026', 12000, 'Hans Hilfreich', 'AH Beitrag 2026'), U('09.12.2026', -999, 'Webhoster Beispiel', 'Hosting Dezember'),
+    U('14.12.2026', -4550, 'Druckerei Beispiel', 'Druck Einladung'), U('18.12.2026', -2500, 'Beispiel Post', 'Briefmarken')];
+  const SPAETER = [U('18.12.2026', -750, 'Beispiel Post', 'Porto nachgereicht'), U('21.12.2026', 5000, 'Gönner Beispiel', 'Spende'),
+    U('22.12.2026', -1240, 'Beispielbank', 'Entgelt Kontoführung')];
+  const umsatz = (von, bis, erstellt, um, alt, buchungen, iban = KONTO) => auszugLesen(umsaetzeBauen({ von, bis, erstellt, um, alt, iban, buchungen }));
+  const nov = auszugLesen(pdf({ nummer: '11', von: '01.11.2026', bis: '30.11.2026', altPer: '31.10.2026', alt: NOV_ALT, buchungen: [...FRUEH, ...NOV_U].map(alsAuszug) }));
+  let nr = 0;
+  const speichern = (...s) => s.flatMap((x) => zeilenFuer(x, 'AHV').map((z) => ({ ...z, id: `z${++nr}` })));
+  const teileKurz = (s) => s.teile.map((t) => [t.von, t.bis, t.alterSaldo, t.neuerSaldo, t.buchungen]);
+
+  const a = umsatz('01.12.2026', '09.12.2026', '09.12.2026', '12:00', NOV_NEU, DEZ_U.slice(0, 2));
+  gleich('Umsätze: Art, Bezeichnung mit Stand der Liste, Konto', [a.art, a.auszug, a.erstellt, a.konto, a.von, a.bis],
+    ['umsaetze', 'Umsätze 09.12.2026 12:00', '2026-12-09T12:00', '…5678', '2026-12-01', '2026-12-09']);
+  gleich('… am letzten Tag erstellt: dieser Tag als eigener Teil (er kann noch Buchungen bekommen)', teileKurz(a),
+    [['2026-12-01', '2026-12-08', NOV_NEU, NOV_NEU + 12000, 1], ['2026-12-09', '2026-12-09', NOV_NEU + 12000, NOV_NEU + 11001, 1]]);
+  gleich('… Name für Meldungen', auszugName(a), 'Umsätze 01.12.2026–09.12.2026');
+  pruefe('… nichts aus den Buchungen', !/Hans|Hilfreich|Webhoster|Hosting|DE00/.test(JSON.stringify(a)), JSON.stringify(a));
+  gleich('… erst am Tag danach erstellt: ein Teil', umsatz('01.12.2026', '09.12.2026', '10.12.2026', '07:30', NOV_NEU, DEZ_U.slice(0, 2)).teile.length, 1);
+  gleich('… nur der eine Tag, an dem sie erstellt wurde: ein Teil', teileKurz(umsatz('09.12.2026', '09.12.2026', '09.12.2026', '12:00', NOV_NEU + 12000, DEZ_U.slice(1, 2))),
+    [['2026-12-09', '2026-12-09', NOV_NEU + 12000, NOV_NEU + 11001, 1]]);
+  wirft('… Summe stimmt nicht: nichts gespeichert', () => auszugLesen(umsaetzeBauen({ von: '01.12.2026', bis: '09.12.2026', erstellt: '09.12.2026', alt: NOV_NEU, neu: NOV_NEU + 1,
+    iban: KONTO, buchungen: DEZ_U.slice(0, 2) })), /Summe stimmt nicht/, 'summe');
+
+  // Kontoauszug November, dann die Umsätze bis zum 9.: schließen an
+  const vNov = auszuegeAus(speichern(nov));
+  const e1 = einordnen(a, 'AHV', vNov);
+  gleich('Einordnen: Umsätze nach dem Kontoauszug – neu, schließen an', [e1.status, e1.luecke, e1.alte.length, e1.s === a], ['neu', null, 0, true]);
+  const vA = auszuegeAus(speichern(nov, a));
+  gleich('… dieselbe Liste noch einmal: doppelt', einordnen(a, 'AHV', vA).status, 'doppelt');
+  // die Umsätze bis zum 18. (ab dem Monatsersten) ersetzen die bis zum 9.
+  const b = umsatz('01.12.2026', '18.12.2026', '18.12.2026', '09:41', NOV_NEU, DEZ_U);
+  const e2 = einordnen(b, 'AHV', vA);
+  gleich('Neuere Liste ab dem Monatsersten: ersetzt die ältere (beide Teile), sonst nichts', [e2.status, e2.alte.map((x) => [x.von, x.bis]), e2.s === b, e2.gekuerzt, e2.gleicherAuszug],
+    ['ersetzen', [['2026-12-01', '2026-12-08'], ['2026-12-09', '2026-12-09']], true, null, false]);
+  const vB = auszuegeAus(speichern(nov, b));
+  gleich('… ältere Liste danach noch einmal: liegt im Eingelesenen – nichts Neues', [einordnen(a, 'AHV', vB).status, einordnen(a, 'AHV', vB).mit?.von], ['enthalten', '2026-12-01']);
+  const b2 = umsatz('01.12.2026', '18.12.2026', '18.12.2026', '09:45', NOV_NEU, DEZ_U);
+  gleich('… dieselben Umsätze, ein paar Minuten später erstellt: doppelt', einordnen(b2, 'AHV', vB).status, 'doppelt');
+  // am selben Tag später erstellt, mit einer Buchung mehr am offenen Tag: ersetzt – umgekehrt bleibt die neuere
+  const bSpaet = umsatz('01.12.2026', '18.12.2026', '18.12.2026', '17:30', NOV_NEU, [...DEZ_U, SPAETER[0]]);
+  const eSpaet = einordnen(bSpaet, 'AHV', vB);
+  gleich('Am selben Tag später erstellt (eine Buchung mehr am offenen Tag): ersetzt', [eSpaet.status, eSpaet.alte.length], ['ersetzen', 2]);
+  const eFrueh = einordnen(b, 'AHV', auszuegeAus(speichern(nov, bSpaet)));
+  gleich('… die frühere danach: der neuere offene Tag bleibt – nichts Neues', [eFrueh.status, eFrueh.mit], ['enthalten', { von: '2026-12-01', bis: '2026-12-18' }]);
+
+  // frei gewählter Zeitraum über die Monatsgrenze: vorn abgeschnitten, wo der Kontoauszug endet; ersetzt die Liste
+  const r = umsatz('25.11.2026', '22.12.2026', '22.12.2026', '16:05', NOV_ALT + summeU(FRUEH), [...NOV_U, ...DEZ_U, ...SPAETER]);
+  const e3 = einordnen(r, 'AHV', vB);
+  gleich('Zeitraum ab dem 25.11.: bis 30.11. war eingelesen – übernommen ab 01.12., ersetzt die Liste bis zum 18.', [e3.status, e3.gekuerzt, e3.s.von, e3.alte.length, e3.luecke],
+    ['ersetzen', { vorn: '2026-11-30' }, '2026-12-01', 2, null]);
+  gleich('… was gespeichert wird: ab dem 1., der offene 22. für sich, Salden auf den Cent', teileKurz(e3.s),
+    [['2026-12-01', '2026-12-21', NOV_NEU, NOV_NEU + summeU(DEZ_U) + summeU(SPAETER.slice(0, 2)), 6], ['2026-12-22', '2026-12-22', NOV_NEU + summeU(DEZ_U) + summeU(SPAETER.slice(0, 2)),
+      NOV_NEU + summeU(DEZ_U) + summeU(SPAETER), 1]]);
+  pruefe('… gekürzte Summen enthalten keine Buchung', !/Frieda|Kneipe|Gönner|Spende/.test(JSON.stringify(e3.s)));
+  gleich('… Kategorien nur aus dem übernommenen Teil (Kneipe vom November nicht dabei)', zeilenFuer(e3.s, 'AHV').map((z) => z.kategorien).join('; ').includes('Veranstaltungen'), false);
+
+  // der offene Tag: eine spätere Liste ab dem 18. ersetzt ihn – die Liste bis zum 18. hatte nur einen Teil seiner Buchungen
+  const e = umsatz('18.12.2026', '23.12.2026', '23.12.2026', '10:00', NOV_NEU + summeU(DEZ_U.slice(0, 3)), [DEZ_U[3], ...SPAETER]);
+  const e4 = einordnen(e, 'AHV', vB);
+  gleich('Offener Tag: die spätere Liste ab diesem Tag ersetzt ihn, der Teil davor bleibt', [e4.status, e4.alte.map((x) => [x.von, x.bis]), e4.luecke, e4.gekuerzt],
+    ['ersetzen', [['2026-12-18', '2026-12-18']], null, null]);
+  const ab5 = umsatz('05.12.2026', '20.12.2026', '21.12.2026', '08:00', NOV_NEU + 12000, [...DEZ_U.slice(1), SPAETER[0]]);
+  const e5 = einordnen(ab5, 'AHV', vB);
+  gleich('… beginnt sie mitten im Eingelesenen: abgeschnitten nach dem letzten ganzen Tag, ersetzt den offenen', [e5.status, e5.gekuerzt, e5.alte.map((x) => x.von), teileKurz(e5.s)],
+    ['ersetzen', { vorn: '2026-12-17' }, ['2026-12-18'], [['2026-12-18', '2026-12-20', NOV_NEU + summeU(DEZ_U.slice(0, 3)), NOV_NEU + summeU(DEZ_U) - 750, 2]]]);
+
+  // passt nicht: der Kontostand am Ende des Eingelesenen stimmt nicht – nichts gespeichert
+  const falsch = umsatz('25.11.2026', '05.12.2026', '05.12.2026', '08:00', NOV_ALT + 999, [...NOV_U, DEZ_U[0]]);
+  gleich('Zeitraum über das Eingelesene, Kontostände passen nicht: überschneidet', [einordnen(falsch, 'AHV', vB).status, einordnen(falsch, 'AHV', vB).mit?.auszug], ['ueberschneidet', '11/2026']);
+
+  // hinten abgeschnitten: November nachgereicht, als Umsätze bis in den Dezember – endet, wo die Liste beginnt
+  const m = umsatz('20.11.2026', '03.12.2026', '03.12.2026', '18:00', NOV_ALT + summeU(FRUEH), [...NOV_U, DEZ_U[0]]);
+  const e6 = einordnen(m, 'AHV', auszuegeAus(speichern(b)));
+  gleich('Nachgereicht bis in den Dezember: hinten abgeschnitten, endet am 30.11.', [e6.status, e6.gekuerzt, e6.s.von, e6.s.bis, teileKurz(e6.s).at(-1)[3]],
+    ['neu', { hinten: '2026-12-01' }, '2026-11-20', '2026-11-30', NOV_NEU]);
+
+  // der Kontoauszug Dezember (vom letzten Tag des Vormonats) ersetzt alle Listen des Monats
+  const dez = auszugLesen(pdf({ nummer: '12', von: '30.11.2026', bis: '31.12.2026', altPer: '30.11.2026', alt: NOV_NEU, buchungen: [...DEZ_U, ...SPAETER].map(alsAuszug) }));
+  const vR = auszuegeAus([...speichern(nov), ...zeilenFuer(e3.s, 'AHV').map((z) => ({ ...z, id: `z${++nr}` }))]);
+  const e7 = einordnen(dez, 'AHV', vR);
+  gleich('Kontoauszug Dezember: ersetzt die Umsätze des Monats, der November bleibt', [e7.status, e7.alte.map((x) => x.auszug), e7.luecke, e7.s === dez],
+    ['ersetzen', ['Umsätze 22.12.2026 16:05', 'Umsätze 22.12.2026 16:05'], null, true]);
+  gleich('… danach eine ältere Liste: nichts Neues', einordnen(b, 'AHV', auszuegeAus(speichern(nov, dez))).status, 'enthalten');
+  gleich('Reihenfolge beim Einlesen mehrerer Dateien: älterer Stand zuerst', [dez, r, a, b].sort(reihenfolge).map(auszugName),
+    ['Umsätze 01.12.2026–09.12.2026', 'Umsätze 01.12.2026–18.12.2026', 'Umsätze 25.11.2026–22.12.2026', 'Auszug 12/2026']);
+
+  // Stand, Liste und Bezeichnung
+  const st = auszugStand(vB, 'AHV');
+  gleich('Stand aus Umsätzen: Tag und Uhrzeit der Liste', [st.stand, st.umsaetze, st.zeit, st.kontostand], ['2026-12-18', true, '09:41', (NOV_NEU + summeU(DEZ_U)) / 100]);
+  gleich('… nach dem Kontoauszug: keine Uhrzeit', [auszugStand(auszuegeAus(speichern(nov, dez)), 'AHV').umsaetze, auszugStand(auszuegeAus(speichern(nov, dez)), 'AHV').zeit], [false, '']);
+  gleich('Liste: eine Umsatzliste mit zwei Teilen als ein Eintrag', auszuegeVon(vB, 'AHV').map((x) => [auszugTitel(x), x.von, x.bis, x.teile.length]),
+    [['Umsätze', '2026-12-01', '2026-12-18', 2], ['Auszug 11/2026', '2026-11-01', '2026-11-30', 1]]);
+  gleich('Bezeichnung: Umsätze erkennen, Stand lesen', [istUmsaetze('Umsätze 18.12.2026 09:41'), istUmsaetze('12/2026'), umsaetzeStand('Umsätze 18.12.2026 09:41'),
+    umsaetzeStand('Umsätze 01.12.2026–18.12.2026'), auszugTitel({ auszug: '' })], [true, false, { tag: '2026-12-18', zeit: '09:41' }, null, 'Auszug']);
+}
 
 // ---- Der ganze Weg im Nachbau: lesen, einordnen, speichern, Stand – und nur Summen in „Vorstand-Daten“
 const { backend, nachbau, cfg } = erzeugeDemo({});

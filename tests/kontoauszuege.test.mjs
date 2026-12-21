@@ -5,7 +5,7 @@
 // CSV-Dateien – und alles zusammen mit Finanzuebersicht.gs in einem Projekt wie in Apps Script (keine doppelten Namen).
 import { readFileSync } from 'node:fs';
 import { deflateSync, deflateRawSync, constants } from 'node:zlib';
-import { pdfBauen, auszugBauen, textBreite } from './pdf-bauen.mjs';
+import { pdfBauen, auszugBauen, umsaetzeBauen, textBreite } from './pdf-bauen.mjs';
 
 let ok = 0;
 let fehler = 0;
@@ -274,6 +274,68 @@ const juni = () => auszugBauen({ nummer: '6', von: '01.06.2026', bis: '30.06.202
 }
 wirft('kein Auszug der Postbank', () => Kontoauszug.postbankPdf(pdfBauen([{ texte: [{ x: 72, y: 100, text: 'Einladung zum Stiftungsfest' }] }])), /kein Kontoauszug der Postbank/);
 
+// ── Umsätze als PDF aus dem Online-Banking (V27) ──────────────────────────────────────────────────────────────────
+const U = (tag, cent, name, zweck, mehr = {}) => Object.assign({ tag, cent, name, zweck }, mehr);
+const DEZ = [
+  U('02.12.2026', -12450, 'Nagel, Kurt', 'OAMT+120,00 CHGS+4,50 AH Beitrag 2026', { vorgang: 'SEPA Lastschrift Retoure', mandat: '7', referenz: 'MANDAT-7' }),
+  U('07.12.2026', 12000, 'Anton Adler', 'AH Beitrag 2026', { vorgang: 'SEPA Lastschrift', wert: '08.12.2026' }),
+  U('07.12.2026', 12000, 'Bruno Berger', 'AH Beitrag 2026', { vorgang: 'SEPA Lastschrift', wert: '08.12.2026' }),
+  U('09.12.2026', -999, 'Webhoster GmbH', 'Kunden-Nr. 4711 Rechnung 2026-12', { vorgang: 'SEPA Lastschrift', mandat: 'WEB-123', referenz: '000111222333' }),
+  U('14.12.2026', -4990, 'Carl Christ', 'A12 Druck Einladung Stiftungsfest', { zweck2: 'zweite Zeile Rechnung 2026-77' }),
+  U('14.12.2026', -10000, 'Dankwart Dachs', 'Rechnung 2026-01'),
+  U('14.12.2026', -10000, 'Dankwart Dachs', 'Rechnung 2026-02'),
+  U('14.12.2026', -10000, 'Dankwart Dachs', 'Rechnung 2026-03'),
+  U('18.12.2026', -2500, 'Emil Eberle', 'Briefmarken'),
+];
+const ALT_DEZ = 700000;
+const NEU_DEZ = ALT_DEZ + summe(DEZ);
+const umsaetze = (o = {}) => umsaetzeBauen(Object.assign({ von: '01.12.2026', bis: '18.12.2026', erstellt: '18.12.2026', um: '09:41', alt: ALT_DEZ, iban: KONTO, buchungen: DEZ }, o), o.pdf || {});
+{
+  const a = Kontoauszug.postbankPdf(umsaetze());
+  gleich('Umsätze: Kopf – Art, keine Nummer, Bezeichnung mit Stand, Konto, Kontostand am Anfang und Ende', [a.art, a.nummer, a.bezeichnung, a.iban, a.alt, a.neu],
+    ['umsaetze', '', 'Umsätze 18.12.2026 09:41', 'DE00123456789012345678', ALT_DEZ, NEU_DEZ]);
+  gleich('Umsätze: Zeitraum und Stand der Liste', [a.von.toDateString(), a.bis.toDateString(), a.erstellt.getDate(), a.erstellt.getHours(), a.erstellt.getMinutes()],
+    [new Date(2026, 11, 1).toDateString(), new Date(2026, 11, 18).toDateString(), 18, 9, 41]);
+  gleich('Umsätze: älteste zuerst (die Liste steht absteigend), Soll mit Minus, Haben ohne Vorzeichen', a.buchungen.map((b) => b.cent), DEZ.map((b) => b.cent));
+  pruefe('Umsätze: alter Saldo + Buchungen = neuer Saldo', a.alt + summe(a.buchungen) === a.neu);
+  const nach = (g) => a.buchungen.find((b) => b.gegenseite === g);
+  gleich('Lastschrift: Umsatzart, Gegenseite, Zweck, Wertstellung', [nach('Anton Adler').vorgang, nach('Anton Adler').zweck, nach('Anton Adler').valuta.getDate(), nach('Anton Adler').mandat],
+    ['SEPA Lastschrift', 'AH Beitrag 2026', 8, '']);
+  gleich('Rücklastschrift: drei Wörter Umsatzart, Mandat ohne Kundenreferenz', [nach('Nagel, Kurt').vorgang, nach('Nagel, Kurt').mandat, nach('Nagel, Kurt').zweck, nach('Nagel, Kurt').cent],
+    ['SEPA Lastschrift Retoure', '7', 'OAMT+120,00 CHGS+4,50 AH Beitrag 2026', -12450]);
+  gleich('Verwendungszweck über zwei Zeilen', nach('Carl Christ').zweck, 'A12 Druck Einladung Stiftungsfest zweite Zeile Rechnung 2026-77');
+  gleich('Mandatsreferenz der Lastschrift', nach('Webhoster GmbH').mandat, 'WEB-123');
+  pruefe('nichts aus IBAN, Kundenreferenz, Kopf, Fuß oder Hinweis', !JSON.stringify(a.buchungen).match(/DE00|NOTPROVIDED|MANDAT-7|000111222333|Kundennummer|Erstellt|Seite \d|Hinweis|vorgemerkte|Beispielbank/),
+    JSON.stringify(a.buchungen).slice(0, 300));
+  pruefe('Umsätze: Datum mittags, Kennungen eindeutig (dreimal derselbe Betrag am selben Tag)', a.buchungen.every((b) => b.datum.getHours() === 12)
+    && new Set(a.buchungen.map((b) => b.kennung)).size === a.buchungen.length);
+  gleich('aufsteigend sortiert oder anders gesetzt: dieselben Buchungen und Kennungen',
+    [Kontoauszug.postbankPdf(umsaetze({ aufsteigend: true })).buchungen, Kontoauszug.postbankPdf(umsaetze({ pdf: { schrift: 'einfach', packen: false } })).buchungen].map((x) => JSON.stringify(x)),
+    [JSON.stringify(a.buchungen), JSON.stringify(a.buchungen)]);
+  const b = Kontoauszug.postbankPdf(umsaetze({ bis: '31.12.2026' }));
+  gleich('Zeitraum über den Stand hinaus: endet am Tag der Liste', [b.bis.getDate(), b.neu], [18, NEU_DEZ]);
+  const c = Kontoauszug.postbankPdf(umsaetze({ erstellt: '' }));
+  gleich('ohne „Erstellt am“: Bezeichnung mit Zeitraum', [c.bezeichnung, c.erstellt], ['Umsätze 01.12.2026–18.12.2026', null]);
+  // viele Buchungen: mehrere Seiten, die Angaben von Buchungen laufen über den Seitenrand
+  const viele = Array.from({ length: 40 }, (_, i) => U(`${String(1 + (i % 28)).padStart(2, '0')}.12.2026`, (i % 2 ? -1 : 1) * (1000 + i), `Person ${i}`, `Zweck ${i}`,
+    { teilen: true, zweck2: `Fortsetzung ${i}` })).sort((x, y) => x.tag.localeCompare(y.tag));
+  const pdf = umsaetzeBauen({ von: '01.12.2026', bis: '28.12.2026', erstellt: '29.12.2026', alt: ALT_DEZ, iban: KONTO, buchungen: viele });
+  const seiten = PdfText.seiten(pdf);
+  const ueberRand = seiten.slice(1).some((s) => {
+    const z = PdfText.zeilen(s);
+    const k = z.findIndex((x) => /^Buchung Wertstellung Umsatz/.test(x.text));
+    return k >= 0 && z[k + 1] && !/^\d\d\.\d\d\.\d{4}/.test(z[k + 1].text);
+  });
+  const d = Kontoauszug.postbankPdf(pdf);
+  pruefe('viele Buchungen: mehrere Seiten, mindestens eine Buchung über den Seitenrand', seiten.length > 2 && ueberRand);
+  gleich('… alle gelesen, Summe stimmt', [d.buchungen.length, d.alt + summe(d.buchungen) === d.neu], [40, true]);
+  pruefe('… jede mit Gegenseite und ganzem Zweck – auch über den Rand', d.buchungen.every((x) => {
+    const i = x.gegenseite.replace('Person ', '');
+    return /^Person \d+$/.test(x.gegenseite) && x.zweck === `Zweck ${i} Fortsetzung ${i}`;
+  }), JSON.stringify(d.buchungen.find((x) => !/^Zweck (\d+) Fortsetzung \1$/.test(x.zweck))));
+  pruefe('… kein Kontoauszug wird für Umsätze gehalten', !Kontoauszug.postbankPdf(maerz()).art);
+}
+
 // ── Einlesen ins Kassenbuch ───────────────────────────────────────────────────────────────────────────────────────
 Object.assign(gs.AUSZUG_EINSTELLUNGEN, { ordner: 'ORDNER', iban: KONTO });
 Object.assign(gs.EINSTELLUNGEN, { verband: 'AHV', finanzuebersicht: 'FINANZEN', anfangsbestand: ALT / 100 });
@@ -439,6 +501,54 @@ const CSV_SOLL_HABEN = '﻿' + [
   const kat = Object.fromEntries(zeilenKb().map((x) => [x.Gegenseite, x.Kategorie]));
   gleich('CSV: Kategorien nach Regeln, Unbekanntes bleibt leer', kat,
     { 'Hans Hausmeister': '', 'Jürgen Mühlstein': 'Spenden', 'Beispielbund e. V.': '', 'Webhoster GmbH': '', 'Günter Weiß': 'Mitgliedsbeiträge', 'Anton Adler': 'Mitgliedsbeiträge' });
+}
+
+// ── Umsätze und Kontoauszug im Kassenbuch (V27): überlappend, Namen anders geschrieben – nichts doppelt ────────────
+{
+  aktiv = tabelle();
+  const tagNr = (b) => Number(b.tag.slice(0, 2));
+  const status = (id) => prot().find((x) => x[1] === id)[11];
+  // November als Kontoauszug; im Dezember erst die Umsätze bis zum 9., dann bis zum 18. – beide ab dem Monatsersten
+  const nov = auszugBauen({ nummer: '11', von: '01.11.2026', bis: '30.11.2026', altPer: '31.10.2026', alt: ALT_DEZ - 5000, iban: KONTO, anlage: false,
+    buchungen: [{ tag: '15.11.', jahr: 2026, zeilen: ['SEPA Überweisung von', 'Fritz Falk', 'Verwendungszweck/ Kundenreferenz', 'Spende'], cent: 5000 }] });
+  const bis9 = DEZ.filter((b) => tagNr(b) <= 9);
+  ordner = [
+    datei('pdf-11', 'Kontoauszug 2026-11.pdf', nov),
+    datei('ums-1', 'Umsaetze bis 09.12.pdf', umsaetze({ bis: '09.12.2026', erstellt: '09.12.2026', um: '12:00', buchungen: bis9 })),
+    datei('ums-2', 'Umsaetze bis 18.12.pdf', umsaetze()),
+  ];
+  let r = gs.kontoauszuegeEinlesen(); // mit dem Auffrischen der Finanzübersicht
+  gleich('Umsätze bis zum 9. und bis zum 18.: jede Buchung einmal, keine Lücke', [r.auszuege, r.neu, r.fehler, r.luecken, zeilenKb().length], [3, 1 + DEZ.length, 0, 0, 1 + DEZ.length]);
+  gleich('… die zweite Liste: die ersten standen schon im Kassenbuch', status('ums-2'), `eingelesen – ${bis9.length} standen schon im Kassenbuch`);
+  gleich('… Protokoll: Zeitraum und Kontostand der Liste', prot().find((x) => x[1] === 'ums-2').slice(4, 9).map((v) => (v instanceof Date ? v.getDate() : v)),
+    ['Umsätze 18.12.2026 09:41', 1, 18, ALT_DEZ / 100, NEU_DEZ / 100]);
+  gleich('… im Kassenbuch als „Auszug“ die Bezeichnung der Liste', zeilenKb().filter((x) => x.Auszug === 'Umsätze 18.12.2026 09:41').length, DEZ.length - bis9.length);
+  gleich('… Rücklastschrift → Mitgliedsbeiträge', zeilenKb().find((x) => x.Gegenseite === 'Nagel, Kurt').Kategorie, 'Mitgliedsbeiträge');
+  gleich('… Finanzübersicht: Stand am Tag der Liste', standAhv()[1], '2026-12-18');
+
+  // von Hand eingetragen (ohne Kennung) – zählt nicht für den zweiten Abgleich
+  kb().werte.push([new Date(2026, 11, 20, 12), '', 'Bareinzahlung', 'Gregor Gans', 'Spende bar', 50, 'Spenden', '', '', '']);
+  // der Kontoauszug für Dezember: vom letzten Tag des Vormonats, Namen „Nachname, Vorname“, dazu Neues
+  const amtlich = (b) => ({ tag: b.tag.slice(0, 6), jahr: 2026, cent: b.cent,
+    zeilen: [b.vorgang || (b.cent < 0 ? 'SEPA Überweisung an' : 'SEPA Überweisung von'), b.name, 'Verwendungszweck/ Kundenreferenz', b.zweck] });
+  const umgedreht = (n) => (n.includes(',') ? n : n.split(' ').reverse().join(', '));
+  const neue = [U('14.12.2026', -10000, 'Dankwart Dachs', 'Rechnung 2026-04'), U('20.12.2026', 5000, 'Gregor Gans', 'Spende'), U('22.12.2026', 2500, 'Fritz Falk', 'Spende')];
+  const dezAuszug = [...DEZ, ...neue].map((b, i) => [b, i]).sort((x, y) => tagNr(x[0]) - tagNr(y[0]) || x[1] - y[1]).map(([b]) => amtlich({ ...b, name: umgedreht(b.name) }));
+  ordner.push(datei('pdf-12', 'Kontoauszug 2026-12.pdf', auszugBauen({ nummer: '12', von: '30.11.2026', bis: '31.12.2026', altPer: '30.11.2026', alt: ALT_DEZ, iban: KONTO,
+    anlage: false, buchungen: dezAuszug })));
+  r = Kontoauszug.einlesen(aktiv, gs.AUSZUG_EINSTELLUNGEN, Kontoauszug.dateienImOrdner('ORDNER'), new Date(2027, 0, 2));
+  gleich('Kontoauszug Dezember: dieselben Buchungen (Namen anders geschrieben) nicht doppelt, nur das Neue', [r.auszuege, r.neu, r.luecken, zeilenKb().length],
+    [1, neue.length, 0, 1 + DEZ.length + 1 + neue.length]);
+  gleich('… Protokoll', status('pdf-12'), `eingelesen – ${DEZ.length} standen schon im Kassenbuch`);
+  gleich('… viermal derselbe Betrag am selben Tag: drei standen da, einer ist neu', zeilenKb().filter((x) => /Dachs/.test(x.Gegenseite)).length, 4);
+  gleich('… von Hand Eingetragenes zählt nicht: die Gutschrift am selben Tag mit demselben Betrag ist neu',
+    zeilenKb().filter((x) => /Gans/.test(x.Gegenseite)).map((x) => [x.Vorgang, x.Kennung ? 'mit Kennung' : '']), [['Bareinzahlung', ''], ['SEPA Überweisung von', 'mit Kennung']]);
+
+  // Umsätze mitten aus dem Monat (frei gewählter Zeitraum): alles schon da, keine falsche Lücke
+  const ab5 = [...DEZ, ...neue].filter((b) => tagNr(b) >= 5).map((b, i) => [b, i]).sort((x, y) => tagNr(x[0]) - tagNr(y[0]) || x[1] - y[1]).map(([b]) => b);
+  ordner.push(datei('ums-3', 'Umsaetze ab 05.12.pdf', umsaetze({ von: '05.12.2026', bis: '22.12.2026', erstellt: '23.12.2026', alt: ALT_DEZ - 12450, buchungen: ab5 })));
+  r = Kontoauszug.einlesen(aktiv, gs.AUSZUG_EINSTELLUNGEN, Kontoauszug.dateienImOrdner('ORDNER'), new Date(2027, 0, 3));
+  gleich('Umsätze vom 5. bis 22.: nichts neu, keine Lücke gemeldet', [r.auszuege, r.neu, r.luecken, status('ums-3')], [1, 0, 0, 'eingelesen – alle standen schon im Kassenbuch']);
 }
 
 // ── Finanzübersicht: Stand nur aus eingelesenen Auszügen ──────────────────────────────────────────────────────────

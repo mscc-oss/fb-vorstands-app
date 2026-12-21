@@ -100,7 +100,7 @@ Statt jede Buchung abzutippen, liest das Kassenbuch die Kontoauszüge selbst ein
 
 **Jeden Monat**
 
-1. Im Online-Banking der Postbank den Kontoauszug als **PDF** herunterladen (nicht scannen) und in den Ordner legen. Statt des PDFs geht auch der Umsatz-Export als **CSV**.
+1. Im Online-Banking der Postbank den Kontoauszug als **PDF** herunterladen (nicht scannen) und in den Ordner legen. Statt des PDFs gehen auch die Umsätze als **PDF** (Zeitraum frei gewählt, V27) oder als **CSV** – auch sich überschneidende Zeiträume: Was schon im Kassenbuch steht, kommt nicht noch einmal hinein.
 2. Das Skript liest ihn nachts ein; sofort geht es im Kassenbuch über **Kontoauszüge → Jetzt einlesen**.
 3. Leere Kategorien im Kassenbuch nachtragen. Das Skript merkt es sich: Beim nächsten Mal schlägt es für dasselbe Mandat oder dieselbe Gegenseite dieselbe Kategorie vor.
 
@@ -139,6 +139,14 @@ Gehört das Konto schon zur anderen Kasse, liest die App den Auszug dort ein und
 **Konto im Verlauf (V26):** Unter den Karten zeigt „Finanzen“ für jede Kasse mit Auszügen den Bereich „Konto AHV“: Kontostand am Monatsende, Einnahmen und Ausgaben je Monat und die Kategorien (wofür das Geld hereinkam und hinausging). Oben wählst du den Zeitraum (12 oder 24 Monate, ein Kalenderjahr); ein Tipp auf eine Kategorie zeigt sie je Monat. Die Kategorie ermittelt die App beim Einlesen auf dem Gerät aus Stichworten in Verwendungszweck, Vorgang und Gegenseite – etwa „Beitrag“ bei Einnahmen → Mitgliedsbeiträge, „Spende“ → Spenden, „Entgelt“ oder „Abschlussposten“ → Bankgebühren, „Beitrag“ bei Ausgaben → Beiträge an Verbände. Was nichts trifft, steht unter „Sonstige …“. Gespeichert werden nur die Summen je Monat und Kategorie; einzelne Verwendungszwecke sieht niemand in der App.
 
 **Nach dem Update auf V26 (einmal, Admin):** Einrichtung → „Prüfen“ → **„Tabelle ergänzen“** – das ergänzt im Blatt „Kontoauszuege“ die neue Spalte „kategorien“. Bis dahin zeigt „Finanzen“ die Grafiken mit den vorhandenen Zahlen, aber keinen Knopf zum Einlesen. Auszüge, die schon vorher eingelesen waren, stehen unter „Nicht zugeordnet“: einfach noch einmal einlesen – die App ersetzt dann ihre Summen durch die Summen je Monat und Kategorie.
+
+**Laufend einlesen: die Umsätze zwischen zwei Auszügen (V27).** Derselbe Knopf nimmt auch die **Umsätze** aus dem Online-Banking: die Liste der gebuchten Umsätze für einen gewählten Zeitraum, als PDF gespeichert (oben „Zeitraum von … bis …“ und der Kontostand am Anfang und am Ende). So geht es:
+
+1. Im Online-Banking die Umsätze des Kontos öffnen, als Zeitraum **ab dem Monatsersten bis heute** wählen und als **PDF** speichern (auf dem iPhone: Teilen → „In Dateien sichern“).
+2. In der App: Finanzen → bei der Kasse **„Kontoauszug einlesen“** → die Datei wählen. Die Karte zeigt „Stand TT.MM.JJJJ, HH:MM Uhr · Umsätze“.
+3. So oft du willst wiederholen: Jede neue Liste ersetzt die vorige. Kommt am Monatsende der Kontoauszug, ersetzt er die Listen des Monats.
+
+Was die App dabei beachtet: Den Tag, an dem die Liste erstellt wurde, kennt sie nur bis zu dieser Uhrzeit – eine spätere Liste ergänzt ihn. Was schon eingelesen ist, schneidet sie ab: Ein Zeitraum, der vor dem letzten Auszug beginnt, zählt erst ab dem Tag danach. Eine ältere Liste nach einer neueren ändert nichts („schon eingelesen“). Passen die Kontostände nicht zusammen, speichert sie nichts und nennt den Tag, ab dem eine Liste das Eingelesene ersetzen würde. Gespeichert werden wie beim Auszug nur Summen; in der Liste „Eingelesene Kontoauszüge“ steht eine Umsatzliste als ein Eintrag „Umsätze“.
 
 Läuft im Kassenbuch schon das Skript aus Abschnitt 6b, braucht es das nicht: Ist der Stand aus dem Kassenbuch gleich alt oder jünger, zeigt die App ihn (mit Kategorien und offenen Beiträgen). Beides zusammen schadet nicht – es gilt der jüngere Stand.
 
@@ -199,7 +207,9 @@ Wird das Dokument nach Jahren sehr lang, ein neues anlegen und eintragen; die Ab
 | Vorstandskalender „nur lesbar“ | Freigabe für die Gruppe auf „Änderungen an Terminen vornehmen“ stellen. |
 | Finanzen leer | Läuft das Skript in den Kassenbüchern? In Apps Script unter „Ausführungen“ nachsehen, ggf. `aktualisieren` von Hand starten. |
 | „Bitte prüfen: Die Summe stimmt nicht …“ (Kontoauszug) | Alter Saldo und Buchungen ergeben nicht den neuen Saldo – nichts gespeichert. Meist hat die Postbank den Aufbau des Auszugs geändert: Datei aufheben und den Admins Bescheid geben (Abschnitt 6c). |
-| „Bitte prüfen: Kein lesbarer Kontoauszug der Postbank …“ / „… Das ist keine PDF-Datei …“ | Ein Scan, ein Bildschirmfoto, eine CSV-Datei oder ein Auszug einer anderen Bank. Den Auszug als PDF aus dem Online-Banking laden. |
+| „Bitte prüfen: Kein lesbarer Kontoauszug der Postbank …“ / „… Das ist keine PDF-Datei …“ | Ein Scan, ein Bildschirmfoto, eine CSV-Datei oder ein Auszug einer anderen Bank. Den Auszug oder die Umsätze als PDF aus dem Online-Banking laden. |
+| „… überschneidet sich mit dem Eingelesenen …, und die Kontostände passen nicht zusammen“ | Die Liste deckt einen schon eingelesenen Zeitraum nur teilweise ab, und an der Grenze stimmt der Kontostand nicht. Eine Liste ab dem genannten Tag einlesen – sie ersetzt dann das Eingelesene (Abschnitt 6c). |
+| „Vor … fehlt wohl ein Auszug“ nach Umsätzen | Die Liste davor wurde am selben Tag erstellt, an dem sie endet; später an diesem Tag Gebuchtes fehlt. Eine Liste einlesen, die an diesem Tag beginnt (oder früher). |
 | „Bitte prüfen: Auszug … ist vom Konto …1234, der AHV hat schon Auszüge vom Konto …5678 …“ | Je Kasse nimmt die App die Auszüge eines Kontos. Bei der richtigen Kasse einlesen; war der erste Auszug falsch zugeordnet: unter „Eingelesene Kontoauszüge“ entfernen und neu einlesen. |
 | Kein Knopf „Kontoauszug einlesen“, Hinweis auf das Blatt „Kontoauszuege“ | Die Tabelle stammt aus einer älteren Version: Einrichtung → „Prüfen“ → „Tabelle ergänzen“ (Abschnitt 6c). |
 | „In „Vorstand-Daten“ fehlen neue Spalten (Blatt „Kontoauszuege“)“ | Das Blatt stammt aus einer älteren Version (ohne „kategorien“): Einrichtung → „Prüfen“ → „Tabelle ergänzen“. Gelesen wird bis dahin trotzdem (Abschnitt 6c). |

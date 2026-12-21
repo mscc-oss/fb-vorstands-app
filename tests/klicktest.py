@@ -1243,6 +1243,91 @@ def kontoauszug_pruefen(browser, basis, bilder):
     shutil.rmtree(ordner, ignore_errors=True)
 
 
+def umsaetze_pruefen(browser, basis, bilder):
+    """Umsätze laufend einlesen (V27): die Liste bis heute (am selben Tag erstellt) gibt den Stand mit Uhrzeit, eine spätere
+    Liste ab demselben Tag ersetzt sie, die ältere danach ist „schon eingelesen“; Liste, Cockpit, Entfernen – nur Summen"""
+    ordner = tempfile.mkdtemp()
+    ctx, page, meldungen = neue_seite(browser, basis, 'handy')
+    oeffnen(page, '#/finanzen')
+    feld = '[data-kasse=AHV] input[data-auszug]'
+    page.wait_for_selector(feld, state='attached', timeout=10000)
+    pruefe('Umsätze: Hinweis, wie man zwischen zwei Auszügen laufend einliest', 'die Umsätze im Online-Banking ab dem Monatsersten' in page.locator('#main, main').first.inner_text())
+    letzter = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
+      const z = t.slice(1).filter((r) => r[s('verband')] === 'AHV' && !r[s('archiviert')]).at(-1); return [z[s('bis')], z[s('neuerSaldo')]]; }}""")
+    heute = date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
+    von = date.fromisoformat(letzter[0]) + timedelta(days=1)
+    if von >= heute:  # Jahresanfang: die Demo endet erst heute – dann gibt es nichts zwischen Auszug und heute
+        ctx.close()
+        return
+    tt = lambda d: d.strftime('%d.%m.%Y')
+    alt = round(float(letzter[1]) * 100)
+    zeilen = lambda: page.evaluate(f"() => {AUSZUEGE}.slice(1).filter((z) => !z[{AUSZUEGE}[0].indexOf('archiviert')]).length")
+    vorher = zeilen()
+    monate = lambda a, b: (b.year - a.year) * 12 + b.month - a.month + 1
+    teile = monate(von, heute) + (1 if max(von, heute.replace(day=1)) < heute else 0)  # je Monat eine Zeile, der heutige Tag für sich
+
+    def liste(um, buchungen):
+        spec = {'art': 'umsaetze', 'von': tt(von), 'bis': tt(heute), 'erstellt': tt(heute), 'um': um, 'alt': alt, 'iban': 'DE00 3333 2222 1111 0021 87',
+                'buchungen': buchungen}
+        ziel = Path(ordner) / f"umsaetze-{um.replace(':', '')}.pdf"
+        subprocess.run(['node', str(ROOT / 'tests' / 'auszug-pdf.mjs'), str(ziel), json.dumps(spec)], check=True)
+        return {'name': f"Umsaetze {um.replace(':', '-')}.pdf", 'mimeType': 'application/pdf', 'buffer': ziel.read_bytes()}
+
+    frueh = [{'tag': tt(von), 'cent': 2500, 'name': 'Alter Herr Beispiel', 'zweck': 'AH Beitrag'},
+             {'tag': tt(heute), 'cent': -1240, 'name': 'Beispielbank', 'zweck': 'Entgelt Kontoführung'}]
+    erste = liste('07:15', frueh)
+    euro = lambda c: page.evaluate(f"async () => (await import('./js/vorstand/logik.js')).euro({c / 100})")
+    page.set_input_files(feld, files=[erste])
+    page.wait_for_selector('[data-kasse=AHV][data-quelle=kontoauszug]', timeout=10000)
+    karte = page.locator('[data-kasse=AHV]').inner_text()
+    pruefe('Umsätze bis heute: Stand mit Uhrzeit, Quelle „Umsätze“, neuer Kontostand', f'Stand {tt(heute)}, 07:15 Uhr · Umsätze · Konto …2187' in karte
+           and euro(alt + 2500 - 1240) in karte, karte[:200])
+    pruefe('… Meldung mit „Rückgängig“', page.locator('.toast', has_text='Umsätze ').locator('button', has_text='Rückgängig').count() == 1)
+    pruefe('… gespeichert: je Monat eine Zeile, der heutige Tag für sich – nur Summen', zeilen() == vorher + teile and not page.evaluate(
+        "() => ['Alter Herr Beispiel', 'Entgelt Kontoführung', 'Beispielbank', 'DE00'].some((x) => JSON.stringify(window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten']).includes(x))"),
+           f'{zeilen()} statt {vorher + teile}')
+    page.locator('[data-auszuege=AHV] summary').click()
+    pruefe('… in der Liste als ein Eintrag „Umsätze“', page.locator('[data-auszuege=AHV] li[data-art=umsaetze]').count() == 1
+           and page.locator('[data-auszuege=AHV] li[data-art=umsaetze] strong').inner_text() == 'Umsätze')
+    if bilder:
+        page.locator('[data-kasse=AHV]').screenshot(path=str(bilder / 'handy-umsaetze-eingelesen.png'))
+
+    # später am Tag: dieselbe Liste mit einer Buchung mehr – ersetzt die frühere
+    spaeter = liste('16:40', frueh + [{'tag': tt(heute), 'cent': -750, 'name': 'Beispiel Post', 'zweck': 'Porto'}])
+    page.set_input_files(feld, files=[spaeter])
+    page.wait_for_selector('.toast >> text=ersetzt das Eingelesene', timeout=10000)
+    page.wait_for_function("() => (document.querySelector('[data-kasse=AHV]')?.textContent || '').includes('16:40 Uhr')", timeout=10000)
+    karte = page.locator('[data-kasse=AHV]').inner_text()
+    beschriftung = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
+      return t.slice(1).filter((z) => String(z[s('auszug')]).startsWith('Umsätze')).map((z) => [z[s('auszug')].slice(-5), !!z[s('archiviert')]]); }}""")
+    pruefe('Spätere Liste: ersetzt die frühere (archiviert), neuer Stand', euro(alt + 2500 - 1240 - 750) in karte and zeilen() == vorher + teile
+           and sorted(set(map(tuple, beschriftung))) == [('07:15', True), ('16:40', False)], str(beschriftung))
+    page.locator('[data-auszuege=AHV] summary').click()
+    pruefe('… weiter ein Eintrag in der Liste', page.locator('[data-auszuege=AHV] li[data-art=umsaetze]').count() == 1)
+
+    # die frühere noch einmal: nichts Neues
+    page.set_input_files(feld, files=[erste])
+    page.wait_for_selector('.toast >> text=liegt im schon eingelesenen Zeitraum', timeout=10000)
+    pruefe('Frühere Liste noch einmal: „schon eingelesen“, nichts gespeichert', zeilen() == vorher + teile)
+    oeffnen(page, '#/')
+    page.wait_for_selector('.kpi >> text=Kasse AHV', timeout=10000)
+    pruefe('Cockpit: „Kasse AHV“ mit dem Stand aus den Umsätzen', f'Stand {tt(heute)} · Umsätze' in page.locator('.kpi', has_text='Kasse AHV').inner_text())
+
+    # Entfernen: wieder der Stand aus dem Kassenbuch
+    oeffnen(page, '#/finanzen')
+    page.wait_for_selector('[data-auszuege=AHV] summary', timeout=10000)
+    page.locator('[data-auszuege=AHV] summary').click()
+    page.locator('[data-auszuege=AHV] li[data-art=umsaetze] [data-action=auszug-entfernen]').click()
+    page.locator('.modal-foot .btn-danger').click()
+    page.wait_for_selector('[data-kasse=AHV][data-quelle=kassenbuch]', timeout=10000)
+    pruefe('Entfernen: Umsätze archiviert, AHV wieder aus dem Kassenbuch', zeilen() == vorher)
+    blockiert = page.evaluate('() => window.fbApp.nachbau.blockiert')
+    pruefe('Umsätze: keine Anfrage blockiert', not blockiert, str(blockiert))
+    pruefe('Umsätze: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
+    shutil.rmtree(ordner, ignore_errors=True)
+
+
 def fenster_ueberstand(page):
     return page.evaluate("""() => {
       const vw = document.documentElement.clientWidth;
@@ -1596,6 +1681,7 @@ def main():
         grafiken_pruefen(browser, basis, bilder)
         finanzen_pruefen(browser, basis, bilder)
         kontoauszug_pruefen(browser, basis, bilder)
+        umsaetze_pruefen(browser, basis, bilder)
         konto_pruefen(browser, basis, bilder)
         struktur_pruefen(browser, basis, bilder)
         intro_pruefen(browser, basis, bilder)

@@ -67,8 +67,9 @@ export default async function cockpit(ctx) {
     setHtml(el.querySelector('[data-hinweis]'), fehltBlattHinweis(app, daten._fehlend, daten._kurz));
     const alleKassen = finanzen ? kassen(finanzen) : [];
     const kasse = (v) => alleKassen.find((x) => x.verband.toUpperCase() === v && x.kontostand != null);
-    const kasseSub = (k) => (k.quelle === 'jahresabschluss' ? `Stand 31.12.${k.jahr}` : k.quelle === 'kontoauszug' ? `Stand ${fDateShort(alsDatum(k.stand))} · Kontoauszug`
-      : k.offeneBeitraege ? `${k.offeneBeitraege} Beiträge offen` : '');
+    const kasseSub = (k) => (k.quelle === 'jahresabschluss' ? `Stand 31.12.${k.jahr}`
+      : k.quelle === 'kontoauszug' ? `Stand ${fDateShort(alsDatum(k.stand))} · ${k.auszug?.umsaetze ? 'Umsätze' : 'Kontoauszug'}`
+        : k.offeneBeitraege ? `${k.offeneBeitraege} Beiträge offen` : '');
 
     setHtml(el.querySelector('[data-kpis]'), html`
       ${kpi('#/aufgaben', 'Meine Aufgaben', meine.length, ueber ? `${ueber} überfällig` : 'nichts überfällig', ueber ? 'red' : '')}
