@@ -50,7 +50,7 @@ export async function api(url, { method = 'GET', query, body, headers = {}, as =
     }
   }
   const full = withQuery(url, query);
-  // Wächter: geschrieben wird nur in „Vorstand-Daten“ und den Vorstandskalender (wirft vor dem Senden)
+  // Wächter: geschrieben wird nur in die Ziele aus js/vorstand/waechter.js (wirft vor dem Senden)
   assertWriteAllowed(method.toUpperCase(), full, body);
   for (let attempt = 0; ; attempt++) {
     let res;

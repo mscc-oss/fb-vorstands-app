@@ -28,14 +28,14 @@ export function datenLaden(app, onData) {
 }
 
 /**
- * Hinweis, wenn in „Vorstand-Daten“ Blätter fehlen oder einem Blatt hinten neue Spalten fehlen (ältere Tabelle) –
+ * Hinweis, wenn in „Vorstand-Daten“ oder „Vorstand-Finanzen“ (`tabelle`) Blätter fehlen oder einem Blatt hinten neue Spalten fehlen (ältere Tabelle) –
  * Admins ergänzen beides in der Einrichtung mit einem Klick (V13)
  */
-export function fehltBlattHinweis(app, fehlend = [], kurz = []) {
+export function fehltBlattHinweis(app, fehlend = [], kurz = [], tabelle = 'Vorstand-Daten') {
   if (!fehlend?.length && !kurz?.length) return '';
   const namen = (l) => l.map((b) => `„${b}“`).join(', ');
-  const titel = fehlend?.length ? `In „Vorstand-Daten“ ${fehlend.length === 1 ? 'fehlt das Blatt' : 'fehlen die Blätter'} ${namen(fehlend)}`
-    : `In „Vorstand-Daten“ fehlen neue Spalten (${kurz.length === 1 ? 'Blatt' : 'Blätter'} ${namen(kurz)})`;
+  const titel = fehlend?.length ? `In „${tabelle}“ ${fehlend.length === 1 ? 'fehlt das Blatt' : 'fehlen die Blätter'} ${namen(fehlend)}`
+    : `In „${tabelle}“ fehlen neue Spalten (${kurz.length === 1 ? 'Blatt' : 'Blätter'} ${namen(kurz)})`;
   const auch = fehlend?.length && kurz?.length ? ` Außerdem fehlen neue Spalten in ${namen(kurz)}.` : '';
   return notice('gold', titel,
     `Die Tabelle stammt aus einer älteren Version der App.${auch} ${app.isAdmin() ? 'In der Einrichtung lässt sich das mit einem Klick ergänzen.'

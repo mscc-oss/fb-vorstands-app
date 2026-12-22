@@ -712,6 +712,8 @@ img.avatar { background: #e5e5e5; }
 .account-card .avatar { --s: 3.5rem; }
 .account-who { display: flex; align-items: center; gap: .875rem; flex: 1 1 14rem; min-width: 0; color: inherit; text-decoration: none; }
 .account-who:hover { color: inherit; }
+/* Konten ohne Zugang zu den Finanzen (V30): kein Weg dorthin im Menü und unter „Mehr“ */
+.ohne-finanzen .topnav a[data-nav="finanzen"], .ohne-finanzen .menu-item[href="#/finanzen"] { display: none; }
 .account-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .375rem 1rem; font-size: .875rem; }
 .kv dt { color: var(--ink-3); }

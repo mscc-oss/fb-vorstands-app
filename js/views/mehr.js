@@ -14,7 +14,8 @@ export default async function mehr(ctx) {
       <div class="account-who">${avatar(me, 56)}<div class="grow"><strong>${me.name}</strong><br><span class="small muted">${me.email}</span>
         ${app.amt() ? html`<br><span class="badge badge-black" style="margin-top:.25rem">${app.amt()}</span>` : ''}</div></div>
       <div class="account-actions">${app.mode === 'demo'
-        ? html`<button class="btn btn-sm" data-action="demo-ende">${icon('logout', 'icon-sm')}Demo beenden</button>`
+        ? html`<button class="btn btn-sm" data-action="demo-ansicht">${icon(app.finanzen ? 'users' : 'euro', 'icon-sm')}${app.finanzen ? 'Als Aktivenvorstand ansehen' : 'Mit Finanzen ansehen'}</button>
+          <button class="btn btn-sm" data-action="demo-ende">${icon('logout', 'icon-sm')}Demo beenden</button>`
         : html`<button class="btn btn-sm" data-action="abmelden">${icon('logout', 'icon-sm')}Abmelden</button>`}</div>
     </div>
     ${app.eingerichtet ? html`${sectionTitle('Überblick über den Bund')}
@@ -34,6 +35,7 @@ export default async function mehr(ctx) {
     if (await confirmDialog('Von der Vorstands-App abmelden? Der Zwischenspeicher auf diesem Gerät wird geleert.', { title: 'Abmelden', ok: 'Abmelden' })) app.logout();
   });
   on(el, 'click', '[data-action=demo-ende]', () => app.endDemo());
+  on(el, 'click', '[data-action=demo-ansicht]', () => app.demoAnsicht(app.finanzen));
 }
 
 export async function einstellungen(ctx) {
@@ -67,12 +69,13 @@ export async function ueber(ctx) {
           Termine und Fristen, den Überblick über Mitglieder und Finanzen sowie die Vermietungen im Haus.</p>
         <h2>Wo liegen die Daten?</h2>
         <p>Im Google Workspace der Verbindung, in der geteilten Ablage „Vorstand“: die Tabelle „Vorstand-Daten“, der Vorstandskalender, Protokolle und Verträge.
+          Kontoauszüge (nur Summen) liegen getrennt in „Vorstand-Finanzen“ – die Finanzen sieht nur, wer diese Tabelle in Google öffnen darf.
           Die App hat keinen eigenen Server. Die Daten gehören dem Verein, nicht dem Amtsinhaber – beim Amtswechsel wird nur die Gruppe des Vorstands gepflegt.</p>
       </section>
       <section class="card card-pad prose">
         <h2>Was die App darf</h2>
         <ul>
-          <li>Schreiben nur in die Tabelle „Vorstand-Daten“ und in den Vorstandskalender – einzelne Zeilen und Termine, nie ganze Blätter.</li>
+          <li>Schreiben nur in die Tabellen „Vorstand-Daten“ und „Vorstand-Finanzen“ und in den Vorstandskalender – einzelne Zeilen und Termine, nie ganze Blätter.</li>
           <li>Adressverzeichnis, Kassenbücher, Finanzübersicht, den Kalender der Verbindung und Google Drive liest sie nur.</li>
           <li>Jede Änderung steht im Blatt „Verlauf“: wer, wann, was vorher, was nachher.</li>
           <li>Finanzen erscheinen nur als Summen; Einzelbuchungen bleiben im Kassenbuch.</li>

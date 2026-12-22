@@ -5,7 +5,7 @@
 export const PUBLIC_KEYS = ['appName', 'googleClientId', 'workspaceDomain', 'privateConfigId', 'demoErlaubt', 'debug'];
 
 /** Schlüssel der privaten Konfiguration (config_vorstand.json) – Prüfung: js/lib/konfiguration.js */
-export const PRIVATE_KEYS = ['admins', 'rollen', 'vorstandGruppe', 'appUrl', 'vorstandDaten', 'vorstandskalender', 'protokollDoc', 'verbindungskalender',
+export const PRIVATE_KEYS = ['admins', 'rollen', 'vorstandGruppe', 'gruppeOhneFinanzen', 'appUrl', 'vorstandDaten', 'finanzDaten', 'vorstandskalender', 'protokollDoc', 'verbindungskalender',
   'adressverzeichnis', 'adressenBlatt', 'finanzuebersicht', 'finanzen', 'ordner', 'statusGruppen'];
 
 const DEFAULTS = {
@@ -22,8 +22,13 @@ const DEFAULTS = {
   admins: [], // dürfen die Einrichtung öffnen
   rollen: {}, // { "e-mail": "Amt" } – Reihenfolge = Reihenfolge in der App
   vorstandGruppe: '', // Google-Gruppe des Vorstands, z. B. vorstand@… (Einladungen per E-Mail)
+  // Google-Gruppe, die die App nutzt, aber keine Finanzen sieht, z. B. aktivenvorstand@… (V30): für Einladungen und die
+  // Prüfung der Freigaben in der Einrichtung – den Zugang selbst regeln allein die Freigaben in Google
+  gruppeOhneFinanzen: '',
   appUrl: '', // öffentliche Adresse der App (Links in Einladungen); leer = aktuelle Adresse
   vorstandDaten: '', // Tabelle „Vorstand-Daten“ – lesen und schreiben (V4)
+  // Tabelle „Vorstand-Finanzen“ – lesen und schreiben (V30); leer = Finanzblätter wie früher in „Vorstand-Daten“
+  finanzDaten: '',
   vorstandskalender: '', // Kalender-ID – lesen und schreiben (V4)
   protokollDoc: '', // fortlaufendes Protokoll-Dokument (Google Doc) – eigene Abschnitte anhängen und pflegen (V16); leer = aus
   verbindungskalender: '', // Kalender der Verbindung – nur lesen

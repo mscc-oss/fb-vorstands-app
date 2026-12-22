@@ -409,21 +409,23 @@ const neuPdf = auszugBauen({
 const sNeu = auszugLesen(neuPdf);
 const e = einordnen(sNeu, 'HBV', vorher.auszuege);
 gleich('Nachbau: Auszug des HBV schließt an die eingelesenen an', [e.status, e.verband, e.luecke], ['neu', 'HBV', null]);
+const datenVorher = JSON.stringify(nachbau.daten.tabellen[cfg.vorstandDaten]);
 const finanzuebersicht = JSON.stringify(nachbau.daten.tabellen[cfg.finanzuebersicht]);
 const angelegt = await backend.anlegenMehrere('Kontoauszuege', zeilenFuer(sNeu, e.verband));
 const nachher = await backend.finanzen();
 const hbv = kassen(nachher).find((v) => v.verband === 'HBV');
 gleich('… gespeichert: HBV mit Saldo und Tag des neuen Auszugs', [hbv.quelle, hbv.stand, hbv.kontostand], ['kontoauszug', sNeu.bis, Math.round(letzter.neuerSaldo * 100 + 41000 - 18250) / 100]);
-const vd = JSON.stringify(nachbau.daten.tabellen[cfg.vorstandDaten]);
-pruefe('… in „Vorstand-Daten“ (samt Verlauf) kein Name und kein Verwendungszweck', ![...NAMEN, 'Miete Zimmer 9', 'Abschlag Strom', 'DE00'].some((x) => vd.includes(x)));
-pruefe('… Verlauf: angelegt, mit den Summen', nachbau.daten.tabellen[cfg.vorstandDaten].Verlauf.slice(1).some((z) => z.includes('Kontoauszuege') && z.includes('angelegt')));
+const vd = JSON.stringify(nachbau.daten.tabellen[cfg.finanzDaten]);
+pruefe('… in „Vorstand-Finanzen“ (samt Verlauf) kein Name und kein Verwendungszweck', ![...NAMEN, 'Miete Zimmer 9', 'Abschlag Strom', 'DE00'].some((x) => vd.includes(x)));
+pruefe('… Verlauf: angelegt, mit den Summen', nachbau.daten.tabellen[cfg.finanzDaten].Verlauf.slice(1).some((z) => z.includes('Kontoauszuege') && z.includes('angelegt')));
 pruefe('… sonst nichts geschrieben: Finanzübersicht unverändert, nichts gesperrt', JSON.stringify(nachbau.daten.tabellen[cfg.finanzuebersicht]) === finanzuebersicht
   && nachbau.blockiert.length === 0, nachbau.blockiert.join());
+pruefe('… „Vorstand-Daten“ samt Verlauf unberührt (V30)', JSON.stringify(nachbau.daten.tabellen[cfg.vorstandDaten]) === datenVorher);
 gleich('… noch einmal: doppelt', einordnen(sNeu, 'HBV', nachher.auszuege).status, 'doppelt');
 await backend.aendernMehrere(angelegt.map((d) => ({ blatt: 'Kontoauszuege', id: d.id, stand: d.geaendert, zeile: d._zeile, archivieren: true })));
 const zurueck = kassen(await backend.finanzen()).find((v) => v.verband === 'HBV');
 gleich('… rückgängig (archiviert, nicht gelöscht): wieder der Stand davor', [zurueck.stand, zurueck.kontostand], [letzter.bis, letzter.neuerSaldo]);
-pruefe('… die Zeilen sind noch da, nur archiviert', angelegt.every((d) => (nachbau.daten.tabellen[cfg.vorstandDaten].Kontoauszuege.find((z) => z[0] === d.id) || [])[5]));
+pruefe('… die Zeilen sind noch da, nur archiviert', angelegt.every((d) => (nachbau.daten.tabellen[cfg.finanzDaten].Kontoauszuege.find((z) => z[0] === d.id) || [])[5]));
 
 console.log(`Kontoauszug in der App: ${ok} bestanden, ${fehler} fehlgeschlagen`);
 process.exit(fehler ? 1 : 0);

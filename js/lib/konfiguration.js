@@ -2,7 +2,7 @@
 // =======================================================================
 // Im öffentlichen config.js steht nur, was vor der Anmeldung gebraucht wird. Alles Weitere – Admins, Rollen,
 // Tabellen-, Kalender- und Ordner-IDs – liegt als JSON-Datei in der geteilten Ablage „Vorstand“. Lesen können sie
-// nur Mitglieder der Gruppe vorstand@ – das ist zugleich die Zugangsprüfung der App.
+// nur, wer Zugriff auf die Ablage hat (Gruppe vorstand@, V30 auch der Aktivenvorstand) – das ist zugleich die Zugangsprüfung der App.
 //
 // Bewusst JSON: Die Datei wird nur gelesen und geprüft, nie ausgeführt (kein eval, die strenge CSP bleibt).
 // Sie gilt nur, wenn sie in einer geteilten Ablage liegt oder einem Admin gehört (Inhaber laut Google).
@@ -27,8 +27,10 @@ const RULES = {
   admins: [(v) => emails(v) && v.length > 0, 'eine Liste mit mindestens einer E-Mail-Adresse'],
   rollen: [(v) => isObj(v) && Object.entries(v).every(([k, x]) => isEmail(k) && isStr(x)), '{ "e-mail@…": "Amt", … }'],
   vorstandGruppe: [orEmpty(isEmail), 'die E-Mail-Adresse der Google-Gruppe oder ""'],
+  gruppeOhneFinanzen: [orEmpty(isEmail), 'die E-Mail-Adresse der Google-Gruppe oder ""'],
   appUrl: [orEmpty((v) => isStr(v) && /^https:\/\/\S+$/.test(v)), 'eine Adresse (https://…) oder ""'],
   vorstandDaten: [driveId, 'die ID der Tabelle „Vorstand-Daten“'],
+  finanzDaten: [driveId, 'die ID der Tabelle „Vorstand-Finanzen“ oder ""'],
   protokollDoc: [driveId, 'die ID eines Google-Dokuments oder ""'],
   vorstandskalender: [kalenderId, 'eine Kalender-ID (…@group.calendar.google.com)'],
   verbindungskalender: [kalenderId, 'eine Kalender-ID oder ""'],
@@ -61,7 +63,7 @@ export function validatePrivateConfig(data, { owner = '' } = {}) {
     if (!rule) { warnings.push(`Unbekannte Einstellung „${k}“ wird ignoriert.`); continue; }
     if (!rule[0](v)) { errors.push(`„${k}“: erwartet ${rule[1]}.`); continue; }
     if (k === 'admins') values[k] = lower(v);
-    else if (k === 'vorstandGruppe') values[k] = lower(v);
+    else if (k === 'vorstandGruppe' || k === 'gruppeOhneFinanzen') values[k] = lower(v);
     else if (k === 'rollen') values[k] = Object.fromEntries(Object.entries(v).map(([e, amt]) => [lower(e), String(amt).trim()]));
     else values[k] = v;
   }
