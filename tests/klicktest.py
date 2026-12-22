@@ -494,7 +494,7 @@ def ablaeufe(browser, basis, bilder):
       const t = window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten'];
       delete t.Zimmer;
       delete t.Verlauf;
-      delete t.Kontoauszuege;
+      delete window.fbApp.nachbau.daten.tabellen['demo-vorstand-finanzen'].Kontoauszuege;
     }""")
     oeffnen(page, '#/')
     page.wait_for_selector('[data-hinweis] .notice', timeout=8000)
@@ -509,7 +509,11 @@ def ablaeufe(browser, basis, bilder):
     page.click('[data-action=pruefen]')
     page.wait_for_selector('[data-action=tabelle-ergaenzen]', timeout=8000)
     pruefe('Einrichtung: fehlende Blätter erkannt', all(f'Blatt „{b}“ fehlt' in page.inner_text('[data-ergebnis]') for b in ('Zimmer', 'Verlauf', 'Kontoauszuege')))
-    page.click('[data-action=tabelle-ergaenzen]')
+    pruefe('… je Tabelle ein Knopf', page.locator('[data-action=tabelle-ergaenzen]').count() == 2)
+    page.click('[data-action=tabelle-ergaenzen][data-name=Vorstand-Daten]')
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_function("() => document.querySelectorAll('[data-action=tabelle-ergaenzen]').length === 1", timeout=8000)
+    page.click('[data-action=tabelle-ergaenzen][data-name=Vorstand-Finanzen]')
     page.click('.modal-foot .btn-primary')
     page.wait_for_selector('[data-ergebnis] .notice-green', timeout=8000)
     pruefe('Einrichtung: Blatt ergänzt, alles bereit', page.locator('[data-action=tabelle-ergaenzen]').count() == 0)
@@ -1046,7 +1050,7 @@ def finanzen_pruefen(browser, basis, bilder):
         ctx.close()
 
 
-AUSZUEGE = "window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten'].Kontoauszuege"
+AUSZUEGE = "window.fbApp.nachbau.daten.tabellen['demo-vorstand-finanzen'].Kontoauszuege"
 
 
 def konto_pruefen(browser, basis, bilder):
@@ -1177,7 +1181,7 @@ def kontoauszug_pruefen(browser, basis, bilder):
     pruefe('Kontoauszug eingelesen: HBV sofort mit neuem Kontostand und Tag', saldo in karte and f'Stand {tt(bis)} · Kontoauszug' in karte, karte[:200])
     pruefe('… Meldung mit „Rückgängig“', page.locator('.toast', has_text='Auszug 98/').locator('button', has_text='Rückgängig').count() == 1)
     pruefe('… gespeichert: je Monat eine Zeile, nur Summen – kein Name, kein Verwendungszweck, keine IBAN', zeilen() == vorher + monate(von, bis) and not page.evaluate(
-        "() => ['Mieter Erfunden', 'Stadtwerke', 'Miete Zimmer', 'Abschlag', 'DE00'].some((x) => JSON.stringify(window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten']).includes(x))"))
+        "() => ['Mieter Erfunden', 'Stadtwerke', 'Miete Zimmer', 'Abschlag', 'DE00'].some((x) => JSON.stringify(window.fbApp.nachbau.daten.tabellen['demo-vorstand-finanzen']).includes(x))"))
     if bilder:
         page.locator('[data-kasse=HBV]').screenshot(path=str(bilder / 'handy-kontoauszug-eingelesen.png'))
     oeffnen(page, '#/')
@@ -1285,7 +1289,7 @@ def umsaetze_pruefen(browser, basis, bilder):
            and euro(alt + 2500 - 1240) in karte, karte[:200])
     pruefe('… Meldung mit „Rückgängig“', page.locator('.toast', has_text='Umsätze ').locator('button', has_text='Rückgängig').count() == 1)
     pruefe('… gespeichert: je Monat eine Zeile, der heutige Tag für sich – nur Summen', zeilen() == vorher + teile and not page.evaluate(
-        "() => ['Alter Herr Beispiel', 'Entgelt Kontoführung', 'Beispielbank', 'DE00'].some((x) => JSON.stringify(window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten']).includes(x))"),
+        "() => ['Alter Herr Beispiel', 'Entgelt Kontoführung', 'Beispielbank', 'DE00'].some((x) => JSON.stringify(window.fbApp.nachbau.daten.tabellen['demo-vorstand-finanzen']).includes(x))"),
            f'{zeilen()} statt {vorher + teile}')
     page.locator('[data-auszuege=AHV] summary').click()
     pruefe('… in der Liste als ein Eintrag „Umsätze“', page.locator('[data-auszuege=AHV] li[data-art=umsaetze]').count() == 1
@@ -1354,7 +1358,7 @@ def stichworte_pruefen(browser, basis, bilder):
     page.wait_for_selector('.toast >> text=Stichworte gespeichert', timeout=10000)
     pruefe('… Meldung bietet das Neu-Einlesen an', page.locator('.toast', has_text='Stichworte gespeichert').locator('button', has_text='neu einlesen').count() == 1)
     page.wait_for_selector('[data-veraltet=AHV]', timeout=10000)
-    tab = "window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten']"
+    tab = "window.fbApp.nachbau.daten.tabellen['demo-vorstand-finanzen']"
     gespeichert = page.evaluate(f"() => {tab}.Stichworte.slice(1).filter((z) => !z[5]).map((z) => z.slice(6))")
     pruefe('Gespeichert: eine Zeile mehr im Blatt „Stichworte“ – nur die Wörter', ['AHV', 'Feste', 'Grillabend, Weinprobe', 'ausgaben'] in gespeichert, str(gespeichert))
     anzahl = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
@@ -1430,6 +1434,89 @@ def stichworte_pruefen(browser, basis, bilder):
     pruefe('Stichworte: keine Anfrage blockiert, keine Konsolenfehler', not blockiert and not meldungen and not meldungen2, f'{blockiert} {meldungen[:2]} {meldungen2[:2]}')
     ctx.close()
     shutil.rmtree(ordner, ignore_errors=True)
+
+
+def finanzzugang_pruefen(browser, basis, bilder):
+    """Aktivenvorstand (V30): dieselbe App ohne Finanzen; Einrichtung trennt die Finanzen in eine eigene Tabelle"""
+    ctx, page, meldungen = neue_seite(browser, basis, 'handy')
+    oeffnen(page, '#/mehr')
+    pruefe('Mehr: mit Zugang steht „Finanzen“ im Menü', page.locator('.menu-item[href="#/finanzen"]').is_visible())
+    page.click('[data-action=demo-ansicht]')
+    page.wait_for_function("() => document.body.classList.contains('ohne-finanzen') && document.querySelector('.kpi')", timeout=10000)
+    pruefe('Aktivenvorstand: Cockpit ohne Kassenstände, sonst wie immer', 'KASSE' not in page.inner_text('[data-kpis]').upper() and page.locator('.kpi').count() == 4
+           and page.locator('.kpi[href="#/vermietungen"]').count() == 1, page.inner_text('[data-kpis]'))
+    page.wait_for_timeout(400)
+    pruefe('… keine einzige Anfrage an die Finanzen außer der Frage nach dem Zugang', page.evaluate(
+        "() => window.fbApp.nachbau.anfragen.filter((a) => /demo-(vorstand-)?finanzen/.test(a.url)).every((a) => a.url.endsWith('demo-vorstand-finanzen?fields=spreadsheetId'))"))
+    if bilder:
+        page.screenshot(path=str(bilder / 'handy-aktivenvorstand-cockpit.png'), full_page=True)
+    oeffnen(page, '#/mehr')
+    pruefe('… „Mehr“ ohne Finanzen, mit Vermietungen, ohne Einrichtung', not page.locator('.menu-item[href="#/finanzen"]').is_visible()
+           and page.locator('.menu-item[href="#/vermietungen"]').is_visible() and page.locator('.menu-item[href="#/einrichtung"]').count() == 0)
+    page.evaluate("() => { location.hash = '#/finanzen'; }")
+    page.wait_for_selector('[data-inhalt] .notice', timeout=8000)
+    inhalt = page.inner_text('[data-inhalt]')
+    pruefe('… Adresse der Finanzen direkt: Hinweis, keine Zahl', 'Kein Zugang zu den Finanzen' in inhalt and '€' not in inhalt and page.locator('[data-kasse]').count() == 0, inhalt)
+    oeffnen(page, '#/vermietungen')
+    pruefe('… Vermietungen da', page.locator('.room').count() > 0)
+    oeffnen(page, '#/aufgaben')
+    page.locator('[data-action=neu], [data-action=neue-aufgabe]').first.click()
+    page.locator('.modal input[name^=titel]').first.fill('Vom Aktivenvorstand')
+    dialog_speichern(page)
+    page.wait_for_selector('text=Vom Aktivenvorstand', timeout=8000)
+    pruefe('… Aufgabe anlegen geht', True)
+    ueber = ueberstand(page)
+    pruefe('… kein Überstand', ueber['breite'] <= ueber['fenster'] and not ueber['beispiele'], str(ueber))
+    # Zugang entzogen, während die App läuft: Finanzen verschwinden sofort
+    oeffnen(page, '#/mehr')
+    page.click('[data-action=demo-ansicht]')
+    page.wait_for_function("() => !document.body.classList.contains('ohne-finanzen') && document.querySelectorAll('.kpi').length === 6", timeout=10000)
+    pruefe('Wieder mit Finanzen: Kassenstände da', 'KASSE AHV' in page.inner_text('[data-kpis]').upper())
+    page.evaluate('() => window.fbApp.finanzenSetzen(false)')
+    page.wait_for_function("() => document.querySelectorAll('.kpi').length === 4", timeout=8000)
+    pruefe('Zugang entzogen: Kassenstände verschwinden ohne Neustart', 'KASSE' not in page.inner_text('[data-kpis]').upper())
+    pruefe('Aktivenvorstand: keine Anfrage blockiert', not page.evaluate('() => window.fbApp.nachbau.blockiert'))
+    pruefe('Aktivenvorstand: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
+
+    # Computer: der Menüpunkt oben fehlt
+    ctx, page, meldungen = neue_seite(browser, basis, 'computer')
+    pruefe('Computer: „Finanzen“ oben im Menü', page.locator('.topnav a[data-nav=finanzen]').is_visible())
+    page.evaluate("() => window.fbApp.demoAnsicht(true)")
+    page.wait_for_function("() => document.body.classList.contains('ohne-finanzen') && document.querySelector('.kpi')", timeout=10000)
+    pruefe('… für den Aktivenvorstand nicht', not page.locator('.topnav a[data-nav=finanzen]').is_visible() and page.locator('.topnav a[data-nav=vermietungen]').is_visible())
+    ctx.close()
+
+    # Umzug: Stand von vor V30 herstellen (alles in „Vorstand-Daten“), trennen, prüfen – bei 375 px und „Sehr groß“
+    ctx, page, meldungen = neue_seite(browser, basis, 'klein', schrift='sehr-gross')
+    page.evaluate("""() => {
+      const t = window.fbApp.nachbau.daten.tabellen;
+      const f = t['demo-vorstand-finanzen'];
+      Object.assign(t['demo-vorstand-daten'], { Kontoauszuege: f.Kontoauszuege, Stichworte: f.Stichworte });
+      delete t['demo-vorstand-finanzen'];
+      window.fbApp.cfg.finanzDaten = '';
+    }""")
+    oeffnen(page, '#/einrichtung')
+    page.click('[data-action=pruefen]')
+    page.wait_for_selector('[data-ergebnis] .notice', timeout=8000)
+    pruefe('Einrichtung vor dem Trennen: warnt vor der Freigabe', 'Finanzen trennen' in page.locator('[data-ergebnis] li.res-err', has_text='Vorstand-Finanzen').inner_text())
+    page.click('[data-action=finanzen-trennen]')
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_selector('[data-neu-finanzen] .notice-green', timeout=10000)
+    pruefe('Getrennt: beide IDs eingetragen, vier Schritte', page.input_value('input[name=finanzDaten]').startswith('tab') and page.input_value('input[name=vorstandDaten]').startswith('tab')
+           and page.locator('[data-schritte] li').count() == 4, page.inner_text('[data-neu-finanzen]'))
+    ueber = ueberstand(page)
+    pruefe('… Schritte bei 375 px „Sehr groß“ ohne Überstand', ueber['breite'] <= ueber['fenster'] and not ueber['beispiele'], str(ueber))
+    if bilder:
+        page.locator('[data-neu-finanzen]').scroll_into_view_if_needed()
+        page.screenshot(path=str(bilder / 'klein-finanzen-trennen.png'))
+    page.click('[data-action=pruefen]')
+    page.wait_for_function("() => /alle 7 Blätter/.test(document.querySelector('[data-ergebnis]')?.textContent || '')", timeout=8000)
+    ergebnis = page.inner_text('[data-ergebnis]')
+    pruefe('… Prüfung danach: beide Tabellen passen', 'alle 3 Blätter' in ergebnis and page.locator('[data-ergebnis] li.res-ok', has_text='Vorstand-Finanzen').count() == 1, ergebnis[:300])
+    pruefe('Trennen: keine Anfrage blockiert', not page.evaluate('() => window.fbApp.nachbau.blockiert'), str(page.evaluate('() => window.fbApp.nachbau.blockiert')))
+    pruefe('Trennen: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
 
 
 def fenster_ueberstand(page):
@@ -1831,6 +1918,7 @@ def main():
         kontoauszug_pruefen(browser, basis, bilder)
         umsaetze_pruefen(browser, basis, bilder)
         stichworte_pruefen(browser, basis, bilder)
+        finanzzugang_pruefen(browser, basis, bilder)
         konto_pruefen(browser, basis, bilder)
         struktur_pruefen(browser, basis, bilder)
         intro_pruefen(browser, basis, bilder)

@@ -30,6 +30,8 @@ const TABS = [
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const FINANZ_MERKER = 'fbv.finanzen'; // { konto, ja } – letzte Antwort von Google (V30)
+const DEMO_OHNE = 'fbv.demoOhneFinanzen';
 
 const app = {
   config,
@@ -40,6 +42,7 @@ const app = {
   mode: null,
   loginError: null,
   eingerichtet: false,
+  finanzen: true, // darf dieses Konto die Finanzen sehen (V30)? Google entscheidet, siehe finanzZugang()
   navigate,
   refresh,
 
@@ -68,7 +71,33 @@ const app = {
   },
 
   isAdmin() {
-    return this.mode === 'demo' || isAdminEmail(this.user?.email, this.cfg);
+    return isAdminEmail(this.user?.email, this.cfg);
+  },
+
+  /**
+   * Bei Google nachfragen, ob dieses Konto die Finanzen öffnen darf (V30) – einmal je Start. Die App merkt sich die Antwort
+   * auf dem Gerät, damit Menü und Cockpit beim nächsten Start gleich stimmen. Wirft, wenn es sich nicht klären lässt.
+   */
+  finanzZugang() {
+    this.zugangsfrage ??= this.backend.finanzZugang().then((ja) => this.finanzenSetzen(ja), (e) => {
+      this.zugangsfrage = null;
+      throw e;
+    });
+    return this.zugangsfrage;
+  },
+
+  async finanzenSetzen(ja) {
+    const vorher = this.finanzen;
+    this.finanzen = ja;
+    document.body.classList.toggle('ohne-finanzen', !ja);
+    if (this.mode === 'google' && this.cfg.finanzDaten) local.set(FINANZ_MERKER, { konto: this.user.email, ja });
+    if (!ja) {
+      // Kein Zugang (mehr): früher Zwischengespeichertes vom Gerät löschen; eine offene Seite ohne Finanzen neu zeichnen
+      const { FINANZEN_SCHLUESSEL } = await import('./views/teile.js');
+      await this.forget(FINANZEN_SCHLUESSEL);
+      if (vorher) refresh();
+    }
+    return ja;
   },
 
   amt(email = this.user?.email) {
@@ -85,8 +114,16 @@ const app = {
     reloadAtStart();
   },
 
+  /** Demo mit oder ohne Zugang zu den Finanzen ansehen (V30) */
+  demoAnsicht(ohneFinanzen) {
+    if (ohneFinanzen) local.set(DEMO_OHNE, true);
+    else local.del(DEMO_OHNE);
+    reloadAtStart();
+  },
+
   endDemo() {
     local.del('fbv.mode');
+    local.del(DEMO_OHNE);
     reloadAtStart();
   },
 
@@ -95,6 +132,7 @@ const app = {
     this.loggingOut = true;
     auth.logout({ revoke });
     local.del('fbv.mode');
+    local.del(FINANZ_MERKER);
     clearPrivateConfigCache();
     Promise.race([kv.clear(), sleep(1500)]).finally(reloadAtStart);
   },
@@ -179,6 +217,9 @@ async function enterGoogle(fresh) {
   app.user = user;
   app.cfg = config;
   app.mode = 'google';
+  // Bis Google geantwortet hat (gleich nach der ersten Anzeige) gilt die letzte Antwort; unbekannt heißt: nicht zeigen
+  const merker = local.get(FINANZ_MERKER);
+  app.finanzen = !config.finanzDaten || (merker?.konto === user.email && merker.ja === true);
   local.set('fbv.mode', 'google');
   return true;
 }
@@ -199,7 +240,8 @@ function privateConfigError(e) {
 
 async function enterDemo() {
   const { erzeugeDemo } = await import('./backend/demo.js');
-  const d = erzeugeDemo(config);
+  const ohneFinanzen = local.get(DEMO_OHNE) === true;
+  const d = erzeugeDemo(config, {}, { ohneFinanzen });
   d.backend.appUrl = appBaseUrl(); // Link zur Sitzung im Kalendertermin
   app.backend = d.backend;
   app.nachbau = d.nachbau; // zur Fehlersuche und für den Klicktest: blockierte Anfragen
@@ -207,6 +249,7 @@ async function enterDemo() {
   app.cfg = d.cfg;
   app.mode = 'demo';
   app.eingerichtet = true;
+  app.finanzen = !ohneFinanzen;
 }
 
 function describeOAuthError(code) {
@@ -250,6 +293,9 @@ async function boot() {
   Promise.resolve(ersteAnzeige).catch(() => {}).then(() => window.fbvIntro?.fertig()); // Startbild darf gehen (V23, js/boot.js)
   watchConnection();
   watchVisibility();
+  if (app.user && app.eingerichtet) {
+    Promise.resolve(ersteAnzeige).catch(() => {}).then(() => app.finanzZugang()).catch((e) => console.warn('Zugang zu den Finanzen nicht geprüft', e));
+  }
   // Service Worker erst nach der ersten Anzeige: Beim allerersten Besuch lädt er die ganze App in seinen Speicher und
   // soll der Seite dabei nicht die Leitung wegnehmen (V18)
   Promise.resolve(ersteAnzeige).catch(() => {}).then(registerServiceWorker);
@@ -276,6 +322,7 @@ function renderShell() {
   const loggedIn = !!app.user;
   document.body.classList.toggle('logged-out', !loggedIn);
   document.body.classList.toggle('demo', app.mode === 'demo');
+  document.body.classList.toggle('ohne-finanzen', !app.finanzen);
   setHtml(root, html`
     <a class="sr-only" href="#main">Zum Inhalt springen</a>
     <header class="topbar">

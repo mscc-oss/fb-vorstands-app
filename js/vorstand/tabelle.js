@@ -77,13 +77,14 @@ export class Tabelle {
   /**
    * @param {object} o
    * @param {(method: string, url: string, body?: object) => Promise<object>} o.anfrage
-   * @param {string} o.tabellenId  Drive-ID von „Vorstand-Daten“
+   * @param {string} o.tabellenId  Drive-ID von „Vorstand-Daten“ oder „Vorstand-Finanzen“
    * @param {string} o.wer         E-Mail des angemeldeten Kontos
+   * @param {string[]} [o.blaetter] Blätter dieser Tabelle (V30) – nur in sie wird geschrieben; lesen geht jedes Schema-Blatt
    * @param {() => string} [o.jetzt]  Zeitstempel (ISO)
    * @param {() => string} [o.id]     neue Kennung
    */
-  constructor({ anfrage, tabellenId, wer, jetzt = () => new Date().toISOString(), id = neueId }) {
-    Object.assign(this, { anfrage, tabellenId, wer, jetzt, id });
+  constructor({ anfrage, tabellenId, wer, blaetter = Object.keys(BLAETTER), jetzt = () => new Date().toISOString(), id = neueId }) {
+    Object.assign(this, { anfrage, tabellenId, wer, blaetter, jetzt, id });
     this.geprueft = new Set();
   }
 
@@ -258,6 +259,7 @@ export class Tabelle {
   }
 
   anhaengenMehrere(blatt, zeilen) {
+    if (!this.blaetter.includes(blatt)) throw new Error(`„${blatt}“ liegt nicht in dieser Tabelle.`);
     const query = { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' };
     return this.anfrage('POST', this.url(`'${blatt}'!A1`, ':append', query), { values: zeilen });
   }
@@ -404,6 +406,7 @@ export class Tabelle {
 
   nurDatensaetze(blatt) {
     if (!istBlatt(blatt)) throw new Error(`Unbekanntes Blatt: ${blatt}`);
+    if (!this.blaetter.includes(blatt)) throw new Error(`„${blatt}“ liegt nicht in dieser Tabelle.`);
     if (BLAETTER[blatt].ohneVerwaltung) throw new Error(`„${blatt}“ schreibt nur die Tabellen-Schicht selbst.`);
   }
 }

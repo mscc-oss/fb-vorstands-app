@@ -3,7 +3,7 @@
 // Änderungen gelten bis zum Neuladen. Daten sind relativ zum heutigen Tag, damit die Demo immer aktuell wirkt.
 import { googleNachbau, dokumentAus, dokumentAlsGoogle, dokumentAendern } from '../vorstand/nachbau.js';
 import { assertWriteAllowed, zieleSetzen } from '../vorstand/waechter.js';
-import { BLAETTER, spaltenVon, datensatzZuZeile } from '../vorstand/schema.js';
+import { BLAETTER, blaetterIn, spaltenVon, datensatzZuZeile } from '../vorstand/schema.js';
 import { topsVon, sitzungsBeschreibung } from '../vorstand/logik.js';
 import {
   abschnittAnfragen, ersetzenAnfragen, bereicheVon, dokEnde, letzterAbsatzLeer, ueberschriftBei, anwesendText, ergebnisseText,
@@ -373,6 +373,7 @@ export function demoDaten(jetzt = new Date()) {
 
   const cfg = {
     vorstandDaten: 'demo-vorstand-daten',
+    finanzDaten: 'demo-vorstand-finanzen', // eigene Tabelle: der Aktivenvorstand darf sie nicht öffnen (V30)
     vorstandskalender: 'vorstand@demo',
     verbindungskalender: 'verbindung@demo',
     adressverzeichnis: 'demo-adressen',
@@ -384,12 +385,16 @@ export function demoDaten(jetzt = new Date()) {
     rollen: Object.fromEntries(DEMO_VORSTAND.map(([k, , amt]) => [mail(k), amt])),
     admins: [V.carl],
     vorstandGruppe: mail('vorstand'),
+    gruppeOhneFinanzen: mail('aktivenvorstand'),
     workspaceDomain: DOMAIN,
   };
 
+  const nurBlaetter = (liste) => Object.fromEntries(liste.map((b) => [b, blaetter[b]]));
+  const gruppe = (name) => ({ type: 'group', emailAddress: mail(name), role: 'fileOrganizer' });
   const daten = {
     tabellen: {
-      'demo-vorstand-daten': { _titel: 'Vorstand-Daten (Demo)', ...blaetter },
+      'demo-vorstand-daten': { _titel: 'Vorstand-Daten (Demo)', ...nurBlaetter(blaetterIn('daten')) },
+      'demo-vorstand-finanzen': { _titel: 'Vorstand-Finanzen (Demo)', ...nurBlaetter(blaetterIn('finanzen')), Verlauf: [spaltenVon('Verlauf')] },
       'demo-adressen': { _titel: 'Adressverzeichnis (Demo)', Adressen: adressen },
       'demo-finanzen': finanzen,
       'demo-zimmerliste': { _titel: 'Zimmerliste (Demo)', Info: [['Zimmerliste des Hauses'], ['Stand: laufend gepflegt vom Hauswart']], Vermietung: alteListe },
@@ -403,6 +408,11 @@ export function demoDaten(jetzt = new Date()) {
       webViewLink: '#', modifiedTime: new Date().toISOString(), capabilities: { canEdit: true },
     }],
     personen,
+    freigaben: {
+      'demo-vorstand-daten': [gruppe('vorstand'), gruppe('aktivenvorstand')],
+      'demo-vorstand-finanzen': [gruppe('vorstand')],
+      'demo-finanzen': [gruppe('vorstand')],
+    },
     dokumente: { 'demo-protokoll': protokollDok },
   };
   return { cfg, daten, ich };
@@ -428,12 +438,17 @@ function demoAbschnitt(dok, sitzung, { tops, beschluesse, aufgaben, personen, no
   return `demo-protokoll#heading=${ueberschriftBei(lesen(), kopfStart)}`;
 }
 
-/** Demo-Backend: derselbe Code wie mit Google, nur über den Nachbau (Tests können sein Verhalten wählen) */
-export function erzeugeDemo(grundConfig = {}, nachbauOptionen = {}) {
-  const { cfg: demoCfg, daten, ich } = demoDaten();
+/**
+ * Demo-Backend: derselbe Code wie mit Google, nur über den Nachbau (Tests können sein Verhalten wählen).
+ * `ohneFinanzen`: als Mitglied des Aktivenvorstands (V30) – der Nachbau verweigert die Finanztabellen wie Google.
+ */
+export function erzeugeDemo(grundConfig = {}, nachbauOptionen = {}, { ohneFinanzen = false } = {}) {
+  const { cfg: demoCfg, daten, ich: sprecher } = demoDaten();
+  const ich = ohneFinanzen ? { email: V.jonas, name: 'Jonas Muster', photo: '', firstName: 'Jonas', hd: DOMAIN } : sprecher;
   const cfg = { ...grundConfig, ...demoCfg };
   zieleSetzen(cfg);
-  const nachbau = googleNachbau(daten, { ...nachbauOptionen, waechter: assertWriteAllowed });
+  const gesperrt = ohneFinanzen ? [cfg.finanzDaten, cfg.finanzuebersicht] : [];
+  const nachbau = googleNachbau(daten, { gesperrt, ...nachbauOptionen, waechter: assertWriteAllowed });
   const backend = new VorstandBackend({ anfrage: nachbau.anfrage, cfg, user: ich, modus: 'demo' });
   return { backend, user: ich, cfg, nachbau };
 }

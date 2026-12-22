@@ -37,7 +37,7 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 
 **Folgen:** Einige tausend Zeilen je Blatt sind kein Problem. Neue Spalten nur hinten anfügen; in vorhandenen Tabellen ergänzt die Einrichtung die Kopfzeile mit einem Klick (V13), sonst meldet die App „Tabelle passt nicht“. Spalten rechts neben dem Schema liest und schreibt die App nicht.
 
-## V4 · Schreiben ja – aber nur in zwei Ziele (ergänzt durch V16: Protokoll-Dokument als drittes Ziel)
+## V4 · Schreiben ja – aber nur in zwei Ziele (ergänzt durch V16: Protokoll-Dokument als drittes Ziel, und V30: „Vorstand-Finanzen“)
 
 **Kontext:** Für Aufgaben und Sitzungen muss die App schreiben. Google kennt keinen Scope „nur diese eine Tabelle“, und `drive.file` reicht nicht, weil mehrere Konten in dieselbe Tabelle schreiben (es gilt nur für Dateien, die das jeweilige Konto mit der App angelegt hat).
 
@@ -59,7 +59,7 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 
 *Seit V16:* Die Notizen schreibt der Vorstand gemeinsam in ein fortlaufendes Google-Dokument; die App setzt dort je Sitzung einen Abschnitt und trägt Ergebnisse, Beschlüsse und Aufgaben ein. `protokollId` enthält jetzt den Link zu diesem Abschnitt, `Protokoll.gs` entfällt. Druckansicht, Ergebnisse und Beschlüsse je Punkt bleiben.
 
-## V6 · Finanzen nur lesen – und nur Summen (ergänzt durch V21, V24, V25, V26, V27 und V28)
+## V6 · Finanzen nur lesen – und nur Summen (ergänzt durch V21, V24, V25, V26, V27, V28 und V30)
 
 **Kontext:** Wer eine Tabelle lesen darf, kann alles darin lesen. Einzelbuchungen und Beitragsstände einzelner Personen in der App auszublenden wäre kein Schutz.
 
@@ -101,7 +101,7 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 
 **Folgen:** Wer die Gruppe verlässt, verliert mit der Freigabe zugleich den Zugang zur App.
 
-## V10 · Die Einrichtung legt höchstens eine Tabelle an und schreibt nichts nach Drive (ergänzt durch V13)
+## V10 · Die Einrichtung legt höchstens eine Tabelle an und schreibt nichts nach Drive (ergänzt durch V13 und V30)
 
 **Kontext:** Das Anlegen von „Vorstand-Daten“ mit allen Blättern und Kopfzeilen von Hand ist fehleranfällig. Zugleich soll die App kein Drive-Schreibrecht bekommen.
 
@@ -393,3 +393,23 @@ Der Klicktest stellt das nach. Chrome beantwortet solche Abrufe sogar, bevor „
 - Die Regeln stecken im neuen Service Worker. Darum schützen sie schon den Wechsel von V28 auf diese Version.
 - Abgesichert durch `tests/service-worker.test.mjs`: gemerkt vor dem Wechsel, spät gestartete alte Seite, Neustart des Service Workers, Aufräumen, wartende neuere Version, Wechsel ohne Merkzettel, `no-cache`.
 - Abgesichert durch den Klicktest `versionswechsel`: Die neue Version übernimmt, während zwei Seiten laufen. Nachgeladene Module kommen dann aus der Version der jeweiligen Seite, und eine neue Seite läuft ganz mit der neuen. Nach dem Neuladen ist auch das schon Geladene neu, und erst danach verschwindet der alte Speicher.
+
+## V30 · Finanzen in eigener Tabelle – Zugang zur App auch ohne Finanzen
+
+**Kontext:** Der Aktivenvorstand (`aktivenvorstand@…`) soll die App nutzen wie alle, aber keine Finanzen sehen. Bisher gab es nur „Zugang“ oder „kein Zugang“, und die eingelesenen Kontoauszüge samt Stichworten lagen in „Vorstand-Daten“ – auch im „Verlauf“, der jeden Betrag festhält. Wer eine Tabelle lesen darf, kann alles darin lesen (V6); Ausblenden in der App wäre kein Schutz. Auch Löschen genügte nicht: Wer bearbeiten darf, sieht den Versionsverlauf der Datei.
+
+**Entscheidung:**
+- **Eigene Tabelle „Vorstand-Finanzen“** (`finanzDaten`) mit Kontoauszuege, Stichworte und eigenem Verlauf. Welches Blatt wo liegt, steht in `schema.js`; Tabellen-Schicht und Wächter lassen in jede Tabelle nur ihre eigenen Blätter. Ohne Eintrag bleibt alles wie vor V30.
+- **Google entscheidet, die App richtet sich danach.** Sie fragt beim Start, ob das Konto die Tabelle öffnen darf, und zeigt sonst weder Menüpunkt noch Kassenstände. Keine Rollenliste in der Konfiguration, die von den Freigaben abweichen könnte. Unbekannt heißt: nicht zeigen.
+- **Umzug durch zwei neue Tabellen** statt Aufräumen der alten („Finanzen trennen“ in der Einrichtung). Neue Dateien haben keinen Versionsverlauf mit Finanzen, der Wächter braucht kein Lösch- oder Umbaurecht, und die alte Tabelle bleibt als Sicherung. Kennungen bleiben, also auch alle Verknüpfungen. Nach dem Anlegen vergleicht die App jede Zeile.
+- **Prüfung der Freigaben:** `gruppeOhneFinanzen` in der Konfiguration dient den Einladungen und der Einrichtung. Sie warnt, wenn diese Gruppe eine Finanzdatei öffnen kann oder in „Vorstand-Daten“ noch Finanzdaten stehen.
+- **Gemeinsam bleiben** Sitzungen, Beschlüsse, Protokoll-Dokument und Vermietungen (mit Mieten) – so entschieden vom Vorstand. Der Aktivenvorstand schreibt wie alle.
+
+**Verworfen:** nur in der App ausblenden (in Google lesbar); Blätter in „Vorstand-Daten“ schützen (Schutz verhindert das Ändern, nicht das Lesen); eine zweite App.
+
+**Folgen:**
+- Die Finanzübersicht muss ebenfalls in die Ablage „Vorstand-Finanzen“; Ablagen und Freigaben legt weiter ein Mensch an (V4). Reihenfolge in `EINRICHTUNG.md`, Abschnitt 6d.
+- Wer in beiden Gruppen ist, sieht die Finanzen; das kann die App nicht erkennen.
+- Was während des Umzugs in die alte Tabelle geschrieben wird, fehlt in den neuen.
+- Steht in Protokoll, Beschlüssen oder Aufgaben etwas über Geld, sehen es alle.
+- Kein neuer Scope, keine Änderung der CSP. Tests: `tests/finanzzugang.test.mjs`, Wächter, Klicktest `finanzzugang_pruefen`.

@@ -10,6 +10,7 @@
 //   kalender: { <id>: { summary, accessRole, items: [Google-Termine] } },
 //   dateien:  [{ id, name, mimeType, parents: [<Ordner-ID>], webViewLink, modifiedTime }],
 //   personen: [{ email, name, photo }],
+//   freigaben: { <Datei- oder Tabellen-ID>: [{ type: 'group', emailAddress, role }] },   // für die Prüfung in der Einrichtung (V30)
 //   dokumente: { <id>: dokumentAus(titel, [[Text, Stil], …]) },   // Google Docs (V16): Text, Absatzstile, benannte Bereiche
 // }
 
@@ -203,9 +204,10 @@ function endeVon(e) {
  * @param {Function} [o.waechter]
  * @param {'behalten'|'weg'} [o.bereichNachErsetzen] wie ein benannter Bereich nach replaceNamedRangeContent aussieht –
  *   Google beschreibt das nicht genau; die App kommt mit beidem zurecht (Nachkontrolle), die Tests prüfen beides
+ * @param {string[]} [o.gesperrt] Tabellen, die das angemeldete Konto nicht öffnen darf – Google antwortet mit 403 (V30)
  * @param {'aussen'|'innen'} [o.grenzen] ob Text genau am Rand eines benannten Bereichs dazugehört (siehe einfuegen)
  */
-export function googleNachbau(daten, { waechter = null, bereichNachErsetzen = 'behalten', grenzen = 'aussen' } = {}) {
+export function googleNachbau(daten, { waechter = null, bereichNachErsetzen = 'behalten', grenzen = 'aussen', gesperrt = [] } = {}) {
   const blockiert = [];
   const anfragen = [];
   let zaehler = 0;
@@ -214,6 +216,7 @@ export function googleNachbau(daten, { waechter = null, bereichNachErsetzen = 'b
   const tabelleVon = (id) => {
     const t = daten.tabellen?.[id];
     if (!t) throw fehler(404, 'Requested entity was not found.');
+    if (gesperrt.includes(id)) throw fehler(403, 'The caller does not have permission');
     return t;
   };
   const blattVon = (t, blatt) => {
@@ -240,8 +243,11 @@ export function googleNachbau(daten, { waechter = null, bereichNachErsetzen = 'b
       const id = neueId('tab');
       const t = { _titel: body?.properties?.title || 'Neue Tabelle' };
       for (const s of body?.sheets || []) {
-        const kopf = (s.data?.[0]?.rowData?.[0]?.values || []).map((v) => v.userEnteredValue?.stringValue ?? '');
-        t[s.properties.title] = kopf.length ? [kopf] : [];
+        const zeilen = (s.data?.[0]?.rowData || []).map((z) => (z.values || []).map((v) => v.userEnteredValue?.stringValue ?? ''));
+        // Google lehnt Daten außerhalb des Rasters ab (ohne Angabe 1000 × 26)
+        const { rowCount = 1000, columnCount = 26 } = s.properties.gridProperties || {};
+        if (zeilen.length > rowCount || zeilen.some((z) => z.length > columnCount)) throw fehler(400, 'Data exceeds grid limits');
+        t[s.properties.title] = zeilen;
       }
       daten.tabellen[id] = t;
       return { spreadsheetId: id, spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${id}/edit`, properties: { title: t._titel } };
@@ -337,6 +343,11 @@ export function googleNachbau(daten, { waechter = null, bereichNachErsetzen = 'b
       const eltern = [...q.matchAll(/'([^']+)' in parents/g)].map((x) => x[1]);
       const files = (daten.dateien || []).filter((f) => !f.trashed && (!eltern.length || (f.parents || []).some((p) => eltern.includes(p))));
       return { files: kopie(files) };
+    }
+    const frei = pfad.match(/^\/drive\/v3\/files\/([^/]+)\/permissions$/);
+    if (frei) {
+      if (gesperrt.includes(frei[1]) || !daten.freigaben?.[frei[1]]) throw fehler(404, 'File not found');
+      return { permissions: kopie(daten.freigaben[frei[1]]) };
     }
     const m = pfad.match(/^\/drive\/v3\/files\/([^/]+)$/);
     const f = m && (daten.dateien || []).find((x) => x.id === m[1]);

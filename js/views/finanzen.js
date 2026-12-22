@@ -2,10 +2,10 @@
 // Verlauf der Jahre (V21): Einnahmen und Ausgaben, Guthaben und Darlehen am Jahresende, als Säulen mit Tabelle. Ein
 // Verband ohne Kassenbuch in Google Tabellen (HBV) kommt mit seinen Jahresabrechnungen aus dem Blatt „Jahre“.
 // Kontoauszüge (V25): Je Kasse lässt sich der PDF-Auszug der Postbank einlesen – nur auf dem Gerät gelesen, gespeichert
-// werden nur Saldo und Summen in „Vorstand-Daten“. Ist er jünger als das Kassenbuch, gilt sein Saldo. Ebenso die Umsätze
+// werden nur Saldo und Summen in „Vorstand-Finanzen“ (V30 – ohne Zugang zu dieser Tabelle zeigt die Seite nichts). Ist er jünger als das Kassenbuch, gilt sein Saldo. Ebenso die Umsätze
 // als PDF mit frei gewähltem Zeitraum, laufend zwischen zwei Auszügen (V27). Eigene Stichworte je Kasse ordnen die Buchungen
 // beim Einlesen ein (V28, Fenster in js/views/stichworte.js); Auszüge nach älteren Stichworten nennt „Konto …“.
-import { html, setHtml, icon, hero, sectionTitle, skeletonList, errorBox, on, toast, showError, confirmDialog, setBusy } from '../ui.js';
+import { html, setHtml, icon, hero, sectionTitle, skeletonList, errorBox, on, toast, showError, confirmDialog, setBusy, notice } from '../ui.js';
 import { fehltHinweis, fehltBlattHinweis, FINANZEN_SCHLUESSEL } from './teile.js';
 import { euro, alsDatum } from '../vorstand/logik.js';
 import {
@@ -298,6 +298,23 @@ let letzterSprung = '';
 export default async function finanzen(ctx) {
   const { el, app, query } = ctx;
   setHtml(el, html`${hero('Finanzen', 'Kontostände und Summen – keine Einzelbuchungen')}<div data-inhalt>${skeletonList(2, 'sk-card')}</div>`);
+  // Wer „Vorstand-Finanzen“ in Google nicht öffnen darf, sieht hier nichts (V30)
+  if (!app.finanzen) {
+    on(el, 'click', '[data-action=retry]', () => app.refresh());
+    let ja;
+    try {
+      ja = await app.finanzZugang();
+    } catch (e) {
+      if (ctx.alive()) setHtml(el.querySelector('[data-inhalt]'), errorBox(e));
+      return;
+    }
+    if (!ctx.alive()) return;
+    if (!ja) {
+      setHtml(el.querySelector('[data-inhalt]'), notice('info', 'Kein Zugang zu den Finanzen',
+        'Die Kassen von AHV und HBV sieht nur, wer in Google für die Tabelle „Vorstand-Finanzen“ freigegeben ist. Brauchst du sie für dein Amt, frag die Admins der App.'));
+      return;
+    }
+  }
   let stand = null;
   // nach einem Tipp auf Zeitraum oder Kategorie zurück zum Konto – einmal, nicht nach dem Neuladen derselben Adresse
   let springen = !!query.konto && location.hash !== letzterSprung;
@@ -313,7 +330,8 @@ export default async function finanzen(ctx) {
     const jahr = jahre.includes(Number(query.jahr)) ? Number(query.jahr) : jahre[0];
     const verlauf = alle.map((v) => verlaufGrafiken(v.verband, verlaufVon(f, v.verband))).filter(Boolean);
     setHtml(box, html`
-      ${fehltBlattHinweis(app, [f.auszuegeFehlt && 'Kontoauszuege', f.stichworteFehlt && 'Stichworte'].filter(Boolean), f.auszuegeAlt ? ['Kontoauszuege'] : [])}
+      ${fehltBlattHinweis(app, [f.auszuegeFehlt && 'Kontoauszuege', f.stichworteFehlt && 'Stichworte', f.verlaufFehlt && 'Verlauf'].filter(Boolean), f.auszuegeAlt ? ['Kontoauszuege'] : [],
+        app.cfg.finanzDaten ? 'Vorstand-Finanzen' : 'Vorstand-Daten')}
       <div class="grid-2">${alle.map((v) => kassenKarte(app, f, v, kannEinlesen))}</div>
       ${f.uebersicht ? '' : html`<div style="margin-top:1rem">${fehltHinweis(app, 'Die Finanzübersicht')}</div>
         <p class="small muted" style="margin-top:.75rem">Die Übersicht füllt ein kleines Skript in den Kassenbüchern (apps-script/Finanzuebersicht.gs): täglich Kontostand,
