@@ -164,8 +164,11 @@ export function demoDaten(jetzt = new Date()) {
   // Kontoauszüge (V25, V26, nur Summen je Monat und Kategorie), je Monat einer, der letzte bis vor drei Tagen. Der AHV
   // hat zwei Jahre Auszüge (dazu sein Kassenbuch, das jünger ist – es bleibt die Quelle seiner Karte); der HBV führt
   // seine Kasse nicht in Google Tabellen: Seinen Stand gibt es nur aus den Auszügen dieses Jahres, der erste schließt an
-  // die Jahresabrechnung des Vorjahres an (Guthaben 36.739,60 € am 31.12.). Konten, Posten und Beträge sind erfunden.
-  const ende = new Date(Math.max(addDays(h, -3), new Date(h.getFullYear(), 0, 1)));
+  // die Jahresabrechnung des Vorjahres an (Guthaben 36.739,60 € am 31.12.) und reicht mindestens bis zum 1. Januar.
+  // Konten, Posten und Beträge sind erfunden.
+  const ahvEnde = addDays(h, -3);
+  const neujahr = new Date(h.getFullYear(), 0, 1);
+  const hbvEnde = new Date(Math.max(ahvEnde, neujahr));
   // Eigene Stichworte (V28): eine Zeile für den AHV; die Auszüge sind nach ihnen eingeordnet (Stand in „regeln“)
   const stichworte = [{ id: 'sw1', verband: 'AHV', kategorie: 'Bundesbote', stichworte: 'Bundesbote, Rundbrief', nur: 'ausgaben' }];
   stichworte.forEach((z) => neu('Stichworte', z, -120, V.thomas));
@@ -173,7 +176,7 @@ export function demoDaten(jetzt = new Date()) {
   const katText = (posten) => Object.entries(posten).sort((a, b) => a[0].localeCompare(b[0], 'de'))
     .map(([name, [ein, aus]]) => `${name}=${euroText(ein)}/${euroText(aus)}`).join('; ');
   /** je Monat ein Auszug; `posten(jahr, monat 1–12, i)` → { Kategorie: [Einnahmen, Ausgaben] } in Cent */
-  const auszuege = (verband, konto, kuerzel, ab, saldoAnfang, posten, buchungen, wer) => {
+  const auszuege = (verband, konto, kuerzel, ab, ende, saldoAnfang, posten, buchungen, wer) => {
     let saldo = saldoAnfang;
     let i = 0;
     for (let m = new Date(ab.getFullYear(), ab.getMonth(), 1); m <= ende; m = new Date(m.getFullYear(), m.getMonth() + 1, 1), i++) {
@@ -207,19 +210,19 @@ export function demoDaten(jetzt = new Date()) {
     return p;
   };
   // Anfangssaldo so, dass der letzte Auszug knapp unter dem Stand im Kassenbuch endet
-  const ahvAb = new Date(ende.getFullYear(), ende.getMonth() - 23, 1);
+  const ahvAb = new Date(ahvEnde.getFullYear(), ahvEnde.getMonth() - 23, 1);
   let ahvSumme = 0;
-  for (let m = new Date(ahvAb), i = 0; m <= ende; m = new Date(m.getFullYear(), m.getMonth() + 1, 1), i++) {
+  for (let m = new Date(ahvAb), i = 0; m <= ahvEnde; m = new Date(m.getFullYear(), m.getMonth() + 1, 1), i++) {
     ahvSumme += Object.values(ahvPosten(m.getFullYear(), m.getMonth() + 1, i)).reduce((n, [e, a]) => n + e - a, 0);
   }
-  auszuege('AHV', '…2187', 'kahv', ahvAb, 1843217 - 4800 - ahvSumme, ahvPosten, (n, i) => (n === 1 ? 84 : 6 + (i % 5)), V.thomas);
+  auszuege('AHV', '…2187', 'kahv', ahvAb, ahvEnde, 1843217 - 4800 - ahvSumme, ahvPosten, (n, i) => (n === 1 ? 84 : 6 + (i % 5)), V.thomas);
   const hbvPosten = (j, n) => {
     const m = n - 1;
     const p = { Mieten: [205000 + (m % 3) * 12000, 0], Energie: [0, 82000 + (m % 4) * 9550], Reinigung: [0, 73000], Instandhaltung: [0, 17000 + (m === 5 ? 240000 : 0)] };
     if (m === 3) p.Spenden = [50000, 0];
     return p;
   };
-  auszuege('HBV', '…9172', 'ka', new Date(ende.getFullYear(), 0, 1), 3673960, hbvPosten, (n) => 9 + ((n - 1) % 4), V.martin);
+  auszuege('HBV', '…9172', 'ka', neujahr, hbvEnde, 3673960, hbvPosten, (n) => 9 + ((n - 1) % 4), V.martin);
 
   /* ------------------------------------------------------------ Kalender */
   const dt = (iso, std = 2) => {

@@ -312,6 +312,26 @@ gleich('Monatsende auch im Schaltjahr', [monatsEnde('2028-02'), monatsEnde('2026
   gleich('Reihenfolge beim Einlesen mehrerer Dateien: älterer Stand zuerst', [dez, r, a, b].sort(reihenfolge).map(auszugName),
     ['Umsätze 01.12.2026–09.12.2026', 'Umsätze 01.12.2026–18.12.2026', 'Umsätze 25.11.2026–22.12.2026', 'Auszug 12/2026']);
 
+  // ein Monatserster ohne Buchung (Feiertag): Jede Liste, die ihn enthält, kennt ihn schon – er schließt nicht bloß an
+  const ALT = 250000;
+  const SILVESTER = [U('31.12.2026', 2500, 'Hans Hilfreich', 'AH Beitrag 2026')];
+  const ZWEITER = [U('02.01.2027', -1240, 'Beispielbank', 'Entgelt Kontoführung')];
+  const jahrFrueh = umsatz('31.12.2026', '02.01.2027', '02.01.2027', '07:15', ALT, [...SILVESTER, ...ZWEITER]);
+  const jahrSpaet = umsatz('31.12.2026', '02.01.2027', '02.01.2027', '16:40', ALT, [...SILVESTER, ...ZWEITER, U('02.01.2027', -750, 'Beispiel Post', 'Porto')]);
+  gleich('Jahreswechsel: Monatserster ohne Buchung als eigener Teil', teileKurz(jahrFrueh), [['2026-12-31', '2026-12-31', ALT, ALT + 2500, 1],
+    ['2027-01-01', '2027-01-01', ALT + 2500, ALT + 2500, 0], ['2027-01-02', '2027-01-02', ALT + 2500, ALT + 1260, 1]]);
+  const eJahr = einordnen(jahrFrueh, 'AHV', auszuegeAus(speichern(jahrSpaet)));
+  gleich('… die frühere Liste nach der späteren: nichts Neues', [eJahr.status, eJahr.mit], ['enthalten', { von: '2026-12-31', bis: '2027-01-02' }]);
+  const eWeiter = einordnen(umsatz('01.01.2027', '08.01.2027', '08.01.2027', '12:00', ALT + 2500, [...ZWEITER, U('08.01.2027', 12000, 'Frieda Fiktiv', 'AH Beitrag 2027')]),
+    'AHV', auszuegeAus(speichern(jahrFrueh)));
+  gleich('… eine neuere ab dem Monatsersten ersetzt auch seine leere Zeile', [eWeiter.status, eWeiter.alte?.map((x) => x.von), eWeiter.luecke], ['ersetzen', ['2027-01-01', '2027-01-02'], null]);
+  // ein Tag, dessen Buchungen sich aufheben: ersetzt, wenn die neue Liste sie enthält (sonst zählten sie doppelt) – sonst Anschluss
+  const HIN_UND_HER = [U('04.01.2027', 5000, 'Gönner Beispiel', 'Spende'), U('04.01.2027', -5000, 'Gönner Beispiel', 'Irrläufer')];
+  const vHin = auszuegeAus(speichern(umsatz('04.01.2027', '04.01.2027', '05.01.2027', '08:00', ALT, HIN_UND_HER)));
+  const ab4 = (buchungen) => einordnen(umsatz('04.01.2027', '07.01.2027', '08.01.2027', '08:00', ALT, [...buchungen, U('06.01.2027', -999, 'Webhoster Beispiel', 'Hosting')]), 'AHV', vHin);
+  gleich('Tag, dessen Buchungen sich aufheben: ersetzt, wenn die neue Liste sie enthält – sonst schließt sie an',
+    [ab4(HIN_UND_HER).status, ab4(HIN_UND_HER).alte?.length, ab4([]).status, ab4([]).alte?.length], ['ersetzen', 1, 'neu', 0]);
+
   // Stand, Liste und Bezeichnung
   const st = auszugStand(vB, 'AHV');
   gleich('Stand aus Umsätzen: Tag und Uhrzeit der Liste', [st.stand, st.umsaetze, st.zeit, st.kontostand], ['2026-12-18', true, '09:41', (NOV_NEU + summeU(DEZ_U)) / 100]);

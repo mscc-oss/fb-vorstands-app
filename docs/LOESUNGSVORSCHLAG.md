@@ -1,6 +1,6 @@
 # Vorstands-App der Frankonia-Brunonia – Architektur und Lösungsvorschlag
 
-Stand: 22.12.2026 · **umgesetzt** (Abschnitt 7) · die offenen Fragen in Abschnitt 8 klärt der Vorstand
+Stand: 01.01.2027 · **umgesetzt** (Abschnitt 7) · die offenen Fragen in Abschnitt 8 klärt der Vorstand
 
 Dieses Dokument ist die Abstimmungsfassung für den Vorstand. Technische Einzelheiten stehen in [ENTWICKLUNG.md](ENTWICKLUNG.md), die Entscheidungen mit Begründung in [ENTSCHEIDUNGEN.md](ENTSCHEIDUNGEN.md), die Einrichtung in [EINRICHTUNG.md](EINRICHTUNG.md).
 
@@ -156,7 +156,7 @@ Erlaubt ist nur, was hier steht – alles andere wird vor dem Absenden blockiert
 4. **Google Drive:** nichts – weder anlegen noch ändern, kopieren oder freigeben.
 5. **Konfiguration:** Ist eine Nur-lesen-Ressource (Adressverzeichnis, Kassenbücher, Finanzübersicht, Verbindungskalender) als Ziel eingetragen, startet die App nicht.
 
-Getestet ohne Browser mit Node (`tests/*.test.mjs`, 1083 Prüfungen, darunter jede Wächter-Regel erlaubt und gesperrt) und im Browser mit einem Klicktest über alle Seiten und Abläufe auf Handy, Tablet und Computer (485 Prüfungen, keine einzige blockierte Anfrage, dazu der Service Worker wie veröffentlicht). Beides läuft bei jedem Pull Request automatisch; veröffentlicht wird nur, wenn alles grün ist (V17).
+Getestet ohne Browser mit Node (`tests/*.test.mjs`, 1087 Prüfungen, darunter jede Wächter-Regel erlaubt und gesperrt) und im Browser mit einem Klicktest über alle Seiten und Abläufe auf Handy, Tablet und Computer (485 Prüfungen, keine einzige blockierte Anfrage, dazu der Service Worker wie veröffentlicht). Beides läuft bei jedem Pull Request automatisch; veröffentlicht wird nur, wenn alles grün ist (V17).
 
 ## 6. Datenschutz
 
