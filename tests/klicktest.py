@@ -107,6 +107,17 @@ def oeffnen(page, route):
     page.wait_for_function("() => !document.querySelector('.view .skeleton')", timeout=8000)
 
 
+def heute_im_browser(page):
+    """Der heutige Tag in der App (Zeitzone Berlin) – kurz nach Mitternacht kann er vom Tag des Rechners abweichen"""
+    return date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
+
+
+def standtext(tag):
+    """So nennt die App den Stand eines Monats: „Ende Januar 2027“, wenn er bis zum Monatsletzten reicht, sonst „am 30.01.2027“"""
+    monate = 'Januar Februar März April Mai Juni Juli August September Oktober November Dezember'.split()
+    return f'Ende {monate[tag.month - 1]} {tag.year}' if (tag + timedelta(days=1)).day == 1 else f"am {tag.strftime('%d.%m.%Y')}"
+
+
 def ueberstand(page):
     return page.evaluate("""() => {
       const vw = document.documentElement.clientWidth;
@@ -1103,8 +1114,9 @@ def konto_pruefen(browser, basis, bilder):
     page.locator('[data-konto=AHV] .konto-zeitraum .chip', has_text=str(vorjahr)).click()
     page.wait_for_function(f"() => location.hash.includes('zeitraum={vorjahr}')", timeout=8000)
     page.wait_for_selector(f'[data-konto=AHV] .konto-zeitraum .chip[aria-current=page] >> text={vorjahr}', timeout=8000)
+    bis = min(date(vorjahr, 12, 31), heute_im_browser(page) - timedelta(days=3))  # die Auszüge der Demo enden vor drei Tagen
     pruefe('Zeitraum Vorjahr: zwölf Monate, Stand Ende Dezember', page.locator('[data-grafik=konto-ahv-stand] .saeule-feld').count() == 12
-           and f'Ende Dezember {vorjahr}' in kz('konto-ahv-stand'), kz('konto-ahv-stand'))
+           and standtext(bis) in kz('konto-ahv-stand'), kz('konto-ahv-stand'))
     page.locator('[data-konto=AHV] .konto-zeitraum .chip', has_text='24 Monate').click()
     page.wait_for_function("() => location.hash.includes('zeitraum=24')", timeout=8000)
     page.wait_for_function("() => document.querySelectorAll('[data-grafik=konto-ahv-stand] .saeule-feld').length === 24", timeout=8000)
@@ -1213,7 +1225,7 @@ def kontoauszug_pruefen(browser, basis, bilder):
     # Konto des AHV (bekannt aus der Demo): ein Auszug bis heute ist jünger als das Kassenbuch – dann „Rückgängig“
     ahv_letzter = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
       const z = t.slice(1).filter((r) => r[s('verband')] === 'AHV').at(-1); return [z[s('bis')], z[s('neuerSaldo')]]; }}""")
-    heute = date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
+    heute = heute_im_browser(page)
     ahv_ende = date.fromisoformat(ahv_letzter[0])
     ahv_alt = round(float(ahv_letzter[1]) * 100)
     ahv = {'nummer': '13', 'von': tt(ahv_ende + timedelta(days=1)), 'bis': tt(heute), 'altPer': tt(ahv_ende), 'alt': ahv_alt, 'iban': 'DE00 3333 2222 1111 0021 87',
@@ -1224,7 +1236,8 @@ def kontoauszug_pruefen(browser, basis, bilder):
     saldo = page.evaluate(f"async () => (await import('./js/vorstand/logik.js')).euro({(ahv_alt + 2500) / 100})")
     pruefe('Konto des AHV: Auszug jünger als das Kassenbuch – sein Saldo, offene Beiträge bleiben', 'Konto …2187' in karte and saldo in karte
            and 'OFFENE BEITRÄGE' in karte.upper() and f'Stand {tt(heute)}' in karte, karte[:300])
-    pruefe('… „Konto AHV“ im Verlauf gleich mit dem neuen Stand', f'am {tt(heute)}' in page.locator('[data-grafik=konto-ahv-stand] .diagramm-kopf').inner_text())
+    pruefe('… „Konto AHV“ im Verlauf gleich mit dem neuen Stand', standtext(heute) in page.locator('[data-grafik=konto-ahv-stand] .diagramm-kopf').inner_text(),
+           page.locator('[data-grafik=konto-ahv-stand] .diagramm-kopf').inner_text())
     page.locator('.toast', has_text='– AHV:').locator('button', has_text='Rückgängig').click()
     page.wait_for_selector('[data-kasse=AHV][data-quelle=kassenbuch]', timeout=10000)
     archiviert = page.evaluate(f"() => {{ const t = {AUSZUEGE}; return t.slice(1).filter((z) => z[t[0].indexOf('auszug')] === '13/{heute.year}').map((z) => !!z[t[0].indexOf('archiviert')]); }}")
@@ -1255,11 +1268,8 @@ def umsaetze_pruefen(browser, basis, bilder):
     pruefe('Umsätze: Hinweis, wie man zwischen zwei Auszügen laufend einliest', 'die Umsätze im Online-Banking ab dem Monatsersten' in page.locator('#main, main').first.inner_text())
     letzter = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
       const z = t.slice(1).filter((r) => r[s('verband')] === 'AHV' && !r[s('archiviert')]).at(-1); return [z[s('bis')], z[s('neuerSaldo')]]; }}""")
-    heute = date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
+    heute = heute_im_browser(page)
     von = date.fromisoformat(letzter[0]) + timedelta(days=1)
-    if von >= heute:  # Jahresanfang: die Demo endet erst heute – dann gibt es nichts zwischen Auszug und heute
-        ctx.close()
-        return
     tt = lambda d: d.strftime('%d.%m.%Y')
     alt = round(float(letzter[1]) * 100)
     zeilen = lambda: page.evaluate(f"() => {AUSZUEGE}.slice(1).filter((z) => !z[{AUSZUEGE}[0].indexOf('archiviert')]).length")
@@ -1376,42 +1386,41 @@ def stichworte_pruefen(browser, basis, bilder):
     # Umsätze bis heute mit einem Grillabend: nach den neuen Stichworten eingeordnet
     letzter = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
       const z = t.slice(1).filter((r) => r[s('verband')] === 'AHV' && !r[s('archiviert')]).at(-1); return [z[s('bis')], z[s('neuerSaldo')]]; }}""")
-    heute = date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
+    heute = heute_im_browser(page)
     von = date.fromisoformat(letzter[0]) + timedelta(days=1)
-    if von < heute:
-        tt = lambda d: d.strftime('%d.%m.%Y')
-        spec = {'art': 'umsaetze', 'von': tt(von), 'bis': tt(heute), 'erstellt': tt(heute), 'um': '07:30', 'alt': round(float(letzter[1]) * 100),
-                'iban': 'DE00 3333 2222 1111 0021 87', 'buchungen': [{'tag': tt(von), 'cent': -4800, 'name': 'Metzgerei Beispiel', 'zweck': 'Grillabend am Haus'}]}
-        pdf = Path(ordner) / 'umsaetze-grill.pdf'
-        subprocess.run(['node', str(ROOT / 'tests' / 'auszug-pdf.mjs'), str(pdf), json.dumps(spec)], check=True)
-        datei = {'name': 'Umsaetze Grillabend.pdf', 'mimeType': 'application/pdf', 'buffer': pdf.read_bytes()}
-        page.set_input_files('[data-kasse=AHV] input[data-auszug]', files=[datei])
-        page.wait_for_selector('.toast >> text=eingelesen – AHV', timeout=10000)
-        page.wait_for_function("() => (document.querySelector('[data-grafik=konto-ahv-kategorien]')?.textContent || '').includes('Feste')", timeout=10000)
-        pruefe('Neue Umsätze: nach den eigenen Stichworten eingeordnet („Feste“), nicht markiert; der ausgeblendete Hinweis bleibt weg',
-               page.locator('[data-auszuege=AHV] li[data-art=umsaetze]').count() == 1
-               and page.locator('[data-auszuege=AHV] li[data-art=umsaetze] [data-alt-stichworte]').count() == 0
-               and page.locator('[data-auszuege=AHV] [data-alt-stichworte]').count() == min(11, anzahl) and page.locator('[data-veraltet=AHV]').count() == 0)
-        pruefe('… in „Vorstand-Daten“ nur Summen – kein Verwendungszweck, keine Gegenseite', not page.evaluate(
-            f"() => ['Grillabend am Haus', 'Metzgerei'].some((x) => JSON.stringify({tab}).includes(x))"))
+    tt = lambda d: d.strftime('%d.%m.%Y')
+    spec = {'art': 'umsaetze', 'von': tt(von), 'bis': tt(heute), 'erstellt': tt(heute), 'um': '07:30', 'alt': round(float(letzter[1]) * 100),
+            'iban': 'DE00 3333 2222 1111 0021 87', 'buchungen': [{'tag': tt(von), 'cent': -4800, 'name': 'Metzgerei Beispiel', 'zweck': 'Grillabend am Haus'}]}
+    pdf = Path(ordner) / 'umsaetze-grill.pdf'
+    subprocess.run(['node', str(ROOT / 'tests' / 'auszug-pdf.mjs'), str(pdf), json.dumps(spec)], check=True)
+    datei = {'name': 'Umsaetze Grillabend.pdf', 'mimeType': 'application/pdf', 'buffer': pdf.read_bytes()}
+    page.set_input_files('[data-kasse=AHV] input[data-auszug]', files=[datei])
+    page.wait_for_selector('.toast >> text=eingelesen – AHV', timeout=10000)
+    page.wait_for_function("() => (document.querySelector('[data-grafik=konto-ahv-kategorien]')?.textContent || '').includes('Feste')", timeout=10000)
+    pruefe('Neue Umsätze: nach den eigenen Stichworten eingeordnet („Feste“), nicht markiert; der ausgeblendete Hinweis bleibt weg',
+           page.locator('[data-auszuege=AHV] li[data-art=umsaetze]').count() == 1
+           and page.locator('[data-auszuege=AHV] li[data-art=umsaetze] [data-alt-stichworte]').count() == 0
+           and page.locator('[data-auszuege=AHV] [data-alt-stichworte]').count() == min(11, anzahl) and page.locator('[data-veraltet=AHV]').count() == 0)
+    pruefe('… in „Vorstand-Daten“ nur Summen – kein Verwendungszweck, keine Gegenseite', not page.evaluate(
+        f"() => ['Grillabend am Haus', 'Metzgerei'].some((x) => JSON.stringify({tab}).includes(x))"))
 
-        # die neue Zeile wieder entfernen: jetzt ist nur die eben eingelesene Liste nach älteren Stichworten eingeordnet
-        page.locator(knopf).click()
-        page.wait_for_selector('.modal .sw-zeile', timeout=10000)
-        page.locator('.modal .sw-zeile', has=page.locator('[name=kategorie][value="Feste"]')).locator('[data-entfernen]').click()
-        page.locator('.modal-foot .btn-primary').click()
-        page.wait_for_selector('.toast >> text=Stichworte gespeichert', timeout=10000)
-        page.wait_for_function("() => (document.querySelector('[data-veraltet=AHV]')?.textContent || '').includes('Ein Auszug ist')", timeout=10000)
-        archiviert = page.evaluate(f"() => {tab}.Stichworte.slice(1).filter((z) => z[7] === 'Feste').map((z) => !!z[5])")
-        pruefe('Entfernt: archiviert, nicht gelöscht – nur die neue Liste ist jetzt nach älteren Stichworten eingeordnet', archiviert == [True], str(archiviert))
+    # die neue Zeile wieder entfernen: jetzt ist nur die eben eingelesene Liste nach älteren Stichworten eingeordnet
+    page.locator(knopf).click()
+    page.wait_for_selector('.modal .sw-zeile', timeout=10000)
+    page.locator('.modal .sw-zeile', has=page.locator('[name=kategorie][value="Feste"]')).locator('[data-entfernen]').click()
+    page.locator('.modal-foot .btn-primary').click()
+    page.wait_for_selector('.toast >> text=Stichworte gespeichert', timeout=10000)
+    page.wait_for_function("() => (document.querySelector('[data-veraltet=AHV]')?.textContent || '').includes('Ein Auszug ist')", timeout=10000)
+    archiviert = page.evaluate(f"() => {tab}.Stichworte.slice(1).filter((z) => z[7] === 'Feste').map((z) => !!z[5])")
+    pruefe('Entfernt: archiviert, nicht gelöscht – nur die neue Liste ist jetzt nach älteren Stichworten eingeordnet', archiviert == [True], str(archiviert))
 
-        # „Neu einlesen“: dieselbe Datei – die App ersetzt ihre Summen, der Hinweis verschwindet
-        with page.expect_file_chooser() as wahl:
-            page.locator('[data-veraltet=AHV] [data-action=neu-einlesen]').click()
-        wahl.value.set_files(files=[datei])
-        page.wait_for_selector('.toast >> text=neu eingeordnet', timeout=10000)
-        page.wait_for_function("() => !document.querySelector('[data-veraltet=AHV]')", timeout=10000)
-        pruefe('„Neu einlesen“ öffnet die Dateiauswahl, ordnet neu ein, der Hinweis ist weg', 'Feste' not in page.locator('[data-grafik=konto-ahv-kategorien]').inner_text())
+    # „Neu einlesen“: dieselbe Datei – die App ersetzt ihre Summen, der Hinweis verschwindet
+    with page.expect_file_chooser() as wahl:
+        page.locator('[data-veraltet=AHV] [data-action=neu-einlesen]').click()
+    wahl.value.set_files(files=[datei])
+    page.wait_for_selector('.toast >> text=neu eingeordnet', timeout=10000)
+    page.wait_for_function("() => !document.querySelector('[data-veraltet=AHV]')", timeout=10000)
+    pruefe('„Neu einlesen“ öffnet die Dateiauswahl, ordnet neu ein, der Hinweis ist weg', 'Feste' not in page.locator('[data-grafik=konto-ahv-kategorien]').inner_text())
     ctx.close()
 
     # „Sehr groß“: das Fenster steht nicht über
