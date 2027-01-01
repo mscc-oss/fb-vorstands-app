@@ -194,9 +194,19 @@ function dokumentErlaubt(method, path, body) {
   });
 }
 
+/** Videobesprechung am Termin (V31): nur eine neue von Google Meet – keine fremden Adressen oder Einwahldaten eintragen */
+function meetErlaubt(body) {
+  if (!body || !('conferenceData' in body)) return true;
+  const c = body.conferenceData;
+  const r = c?.createRequest;
+  return !!r && Object.keys(c).length === 1 && Object.keys(r).every((k) => ['requestId', 'conferenceSolutionKey'].includes(k))
+    && typeof r.requestId === 'string' && r.conferenceSolutionKey?.type === 'hangoutsMeet';
+}
+
 function kalenderErlaubt(method, path, body) {
   const m = path.match(/^\/calendar\/v3\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/);
   if (!m) return false;
+  if (!meetErlaubt(body)) return false;
   if (m[1] === ziele.vorstandskalender) return m[2] ? ['PATCH', 'PUT', 'DELETE'].includes(method) : method === 'POST';
   // eigene Zu-/Absage: im eigenen Kalender nur die Teilnehmerliste
   const felder = Object.keys(body || {});

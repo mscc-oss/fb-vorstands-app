@@ -393,3 +393,26 @@ Der Klicktest stellt das nach. Chrome beantwortet solche Abrufe sogar, bevor „
 - Die Regeln stecken im neuen Service Worker. Darum schützen sie schon den Wechsel von V28 auf diese Version.
 - Abgesichert durch `tests/service-worker.test.mjs`: gemerkt vor dem Wechsel, spät gestartete alte Seite, Neustart des Service Workers, Aufräumen, wartende neuere Version, Wechsel ohne Merkzettel, `no-cache`.
 - Abgesichert durch den Klicktest `versionswechsel`: Die neue Version übernimmt, während zwei Seiten laufen. Nachgeladene Module kommen dann aus der Version der jeweiligen Seite, und eine neue Seite läuft ganz mit der neuen. Nach dem Neuladen ist auch das schon Geladene neu, und erst danach verschwindet der alte Speicher.
+
+## V30 · nicht übernommen
+
+Ein Zugang zur App ohne Finanzen war vorbereitet ([PR #34](https://github.com/mscc-oss/fb-vorstands-app/pull/34)) und wurde am 02.01.2027 nicht übernommen. Die Nummer bleibt frei.
+
+## V31 · WhatsApp ohne Anbindung: Nachricht vorbereiten, Punkte einfügen – Google Meet am Kalendertermin
+
+**Kontext:** Der Vorstand bespricht die nächste Sitzung in einer WhatsApp-Gruppe: Jemand schreibt Agenda und Einwahl hinein, andere antworten mit weiteren Punkten. In der App fehlte beides, also wurde doppelt getippt. Eine echte Anbindung gibt es für bestehende Gruppen nicht: Metas Schnittstelle für Gruppen ([Groups API](https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/), gelesen im Januar 2027) verlangt ein Official Business Account, erlaubt höchstens 8 Teilnehmer und nur selbst angelegte Gruppen. Einzelnachrichten bräuchten einen Server mit geheimem Schlüssel, freigegebene Vorlagen und kosten je Nachricht. Inoffizielle Bots gefährden die Nummer.
+
+**Entscheidung:**
+- **Hinaus:** ein Knopf „WhatsApp“ an der Sitzung. Er öffnet `wa.me` mit fertigem Text; Gruppe wählen und abschicken macht ein Mensch.
+- **Inhalt:** Titel, Zeit, Ort, Titel der Punkte, Weg zur App und Einwahl. Nie Beschreibungen, Ergebnisse, Beschlüsse, Finanzen oder Mitgliederdaten.
+- **Herein:** Punkte durch Einfügen einer kopierten Nachricht. Die App nimmt die Aufzählung und lässt den Rest weg; was sie erkannt hat, steht vor dem Speichern zum Prüfen da.
+- **Google Meet** legt Google Kalender am Termin an (`conferenceData.createRequest`). Die App speichert den Link nicht selbst, sondern liest ihn vom Termin – auch wenn ihn jemand von Hand angelegt hat. Scheitert Meet, steht die Sitzung trotzdem.
+
+**Verworfen:** WhatsApp Business Platform, inoffizielle Bots, eine eigene Spalte für den Link (stünde doppelt und könnte veralten).
+
+**Folgen:**
+- Kein Server, kein neuer Scope (`calendar.events` genügt), keine Änderung der CSP, keine neue Spalte, nichts einzurichten.
+- Der Wächter lässt am Termin nur ein neues Google Meet zu, keine fremden Einwahldaten.
+- Die App weiß nicht, ob die Nachricht abgeschickt wurde; wie bei der E-Mail setzt sie den Stand auf „eingeladen“.
+- Wer einen Punkt einfügt, gilt als Einreicher, auch wenn ihn in der Gruppe jemand anderes geschrieben hat.
+- Tests: `tests/nachricht.test.mjs`, Wächter, Klicktest.

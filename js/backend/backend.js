@@ -46,7 +46,26 @@ export function query(o) {
   return s ? `?${s}` : '';
 }
 
-/** Google-Termin → { id, quelle, titel, beginn, ende, ganztags, ort, beschreibung, link }; ganztags: ende = Tag danach */
+/**
+ * Google Meet am Termin (V31): { link, telefon, pin, weitere, wartet } oder null. Die deutsche Nummer, sonst die erste;
+ * `wartet`: Google legt die Besprechung gerade erst an.
+ */
+function meetAus(e) {
+  const zugaenge = e.conferenceData?.entryPoints || [];
+  const link = zugaenge.find((z) => z.entryPointType === 'video')?.uri || e.hangoutLink || '';
+  if (!link) return e.conferenceData?.createRequest?.status?.statusCode === 'pending' ? { link: '', telefon: '', pin: '', weitere: '', wartet: true } : null;
+  const nummern = zugaenge.filter((z) => z.entryPointType === 'phone');
+  const tel = nummern.find((z) => z.regionCode === 'DE' || /^tel:\+49/.test(z.uri || '')) || nummern[0];
+  return {
+    link,
+    telefon: tel ? tel.label || String(tel.uri || '').replace(/^tel:/, '') : '',
+    pin: tel?.pin || '',
+    weitere: zugaenge.find((z) => z.entryPointType === 'more')?.uri || '',
+    wartet: false,
+  };
+}
+
+/** Google-Termin → { id, quelle, titel, beginn, ende, ganztags, ort, beschreibung, link, meet }; ganztags: ende = Tag danach */
 export function terminAus(e, quelle) {
   const ganztags = !!e.start?.date;
   const beginn = ganztags ? alsDatum(e.start.date) : new Date(e.start?.dateTime);
@@ -61,6 +80,7 @@ export function terminAus(e, quelle) {
     ort: e.location || '',
     beschreibung: e.description || '',
     link: e.htmlLink || '',
+    meet: meetAus(e),
   };
 }
 
@@ -90,6 +110,9 @@ export function terminNachGoogle(t, { patch = false } = {}) {
   }
   return ev;
 }
+
+/** Auftrag an Google Kalender, eine neue Meet-Besprechung anzulegen; die Kennung macht ihn eindeutig */
+const meetAnfrage = (requestId) => ({ createRequest: { requestId, conferenceSolutionKey: { type: 'hangoutsMeet' } } });
 
 export class VorstandBackend {
   /**
@@ -214,8 +237,42 @@ export class VorstandBackend {
     return [...v, ...b].sort((a, z) => a.beginn - z.beginn);
   }
 
-  async terminAnlegen(t) {
-    const ev = await this.anfrage('POST', `${CAL}/calendars/${enc(this.cfg.vorstandskalender)}/events${query({ sendUpdates: 'none' })}`, terminNachGoogle(t));
+  /**
+   * Termin im Vorstandskalender; `meet: true` legt eine Google-Meet-Besprechung mit an (V31). Lässt der Kalender das nicht
+   * zu, entsteht der Termin ohne – `meetFehler` sagt es, daran soll keine Sitzung scheitern.
+   */
+  async terminAnlegen(t, { meet = false } = {}) {
+    const url = (v) => `${CAL}/calendars/${enc(this.cfg.vorstandskalender)}/events${query({ sendUpdates: 'none', conferenceDataVersion: v })}`;
+    const felder = terminNachGoogle(t);
+    if (!meet) return terminAus(await this.anfrage('POST', url(), felder), 'vorstand');
+    try {
+      return terminAus(await this.anfrage('POST', url(1), { ...felder, conferenceData: meetAnfrage(this.tabelle.id()) }), 'vorstand');
+    } catch (e) {
+      if (e?.status !== 400) throw e;
+      console.warn('Google Meet nicht angelegt', e);
+      return { ...terminAus(await this.anfrage('POST', url(), felder), 'vorstand'), meetFehler: true };
+    }
+  }
+
+  /** Den Termin einer Sitzung lesen (Ende, Google Meet); null, wenn es keinen (mehr) gibt */
+  async sitzungsTerminLesen(s) {
+    if (!s?.kalenderId) return null;
+    try {
+      const e = await this.anfrage('GET', `${CAL}/calendars/${enc(this.cfg.vorstandskalender)}/events/${enc(s.kalenderId)}`);
+      return e?.start && e.status !== 'cancelled' ? terminAus(e, 'vorstand') : null;
+    } catch (e) {
+      if (e?.status === 404 || e?.status === 410) return null;
+      throw e;
+    }
+  }
+
+  /** Google Meet zu einer bestehenden Sitzung (V31). Hat der Termin schon eins – auch in Google Kalender angelegt –, bleibt es. */
+  async meetAnlegen(s) {
+    const da = await this.sitzungsTerminLesen(s);
+    if (!da) throw Object.assign(new Error('Zu dieser Sitzung gibt es keinen Termin im Vorstandskalender.'), { code: 'eingabe' });
+    if (da.meet) return da;
+    const ev = await this.anfrage('PATCH', `${CAL}/calendars/${enc(this.cfg.vorstandskalender)}/events/${enc(s.kalenderId)}${query({ sendUpdates: 'none', conferenceDataVersion: 1 })}`,
+      { conferenceData: meetAnfrage(this.tabelle.id()) });
     return terminAus(ev, 'vorstand');
   }
 
@@ -247,8 +304,8 @@ export class VorstandBackend {
   }
 
   /** Termin einer neuen Sitzung, deren Kennung schon feststeht: mit Tagesordnung und dem Weg zur Sitzung (V18) */
-  sitzungsTermin(d, id, punkte = []) {
-    return this.terminAnlegen({ titel: d.titel, beginn: d.beginn, ort: d.ort, beschreibung: sitzungsBeschreibung({ id }, punkte, { appUrl: this.appUrl }) });
+  sitzungsTermin(d, id, punkte = [], { meet = false } = {}) {
+    return this.terminAnlegen({ titel: d.titel, beginn: d.beginn, ort: d.ort, beschreibung: sitzungsBeschreibung({ id }, punkte, { appUrl: this.appUrl }) }, { meet });
   }
 
   sitzungsZeile(d, termin) {
@@ -261,14 +318,14 @@ export class VorstandBackend {
    * eins davon, verschwindet das andere samt Termin wieder – ein zweiter Versuch legt nichts doppelt an. Der Verlauf geht
    * am Ende mit einer Anfrage hinaus, gleichzeitig mit dem Weg zum Abschnitt im Termin.
    */
-  async sitzungMitTagesordnung(felder, tops = []) {
+  async sitzungMitTagesordnung(felder, tops = [], { meet = false } = {}) {
     let termin = null;
     const aus = await this.tabelle.mitVerlauf(async (verlauf) => {
       const id = this.tabelle.id();
       const punkte = tops.map((t, i) => ({ ...t, sitzungId: id, nr: String(i + 1), eingereichtVon: t.eingereichtVon || this.user.email }));
       this.tabelle.pruefen('Sitzungen', [this.sitzungsZeile(felder, { id: 'pruefen' })]);
       this.tabelle.pruefen('Tagesordnung', punkte);
-      const t = await this.sitzungsTermin(felder, id, punkte);
+      const t = await this.sitzungsTermin(felder, id, punkte, { meet });
       const [zeile, neu] = await Promise.allSettled([
         this.anlegen('Sitzungen', this.sitzungsZeile(felder, t), { id, verlauf }),
         punkte.length ? this.anlegenMehrere('Tagesordnung', punkte, { verlauf }) : Promise.resolve([]),
@@ -300,7 +357,7 @@ export class VorstandBackend {
       }
       // Die Tagesordnung steht schon im Termin; jetzt kommt der Weg zum Abschnitt dazu
       if (s.protokollId) termin = this.terminBeschreibung(s, liste).catch((e) => console.warn('Weg zum Abschnitt nicht in den Termin übernommen', e));
-      return { sitzung: s, tops: liste, dokFehler };
+      return { sitzung: s, tops: liste, dokFehler, meetFehler: !!t.meetFehler };
     });
     await termin;
     return aus;

@@ -28,7 +28,7 @@ import threading
 from datetime import date, timedelta
 from functools import partial
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from playwright.sync_api import sync_playwright
 
@@ -245,6 +245,8 @@ def ablaeufe(browser, basis, bilder):
     pruefe('Neue Sitzung: Datum, Uhrzeit und Ort vorgeschlagen', page.input_value('.modal input[name=datum]') > date.today().isoformat()
            and page.input_value('.modal input[name=zeit]') != '' and page.input_value('.modal input[name=ort]') != '')
     page.fill('.modal textarea[name=tops]', 'Klicktest: Kassenbericht (15)')
+    page.fill('.modal input[name=ort]', 'Google Meet')
+    pruefe('Ort klingt nach online: Google Meet vorgeschlagen', page.is_checked('.modal input[name=meet]'))
     page.click('.modal [data-einfuegen=standard]')
     tops_text = page.input_value('.modal textarea[name=tops]').split('\n')
     pruefe('Standardpunkte: vorn die allgemeinen, Verschiedenes am Ende', len(tops_text) == 5 and tops_text[3] == 'Klicktest: Kassenbericht (15)' and tops_text[-1] == 'Verschiedenes', str(tops_text))
@@ -259,6 +261,10 @@ def ablaeufe(browser, basis, bilder):
     titel_neu = page.evaluate("() => [...document.querySelectorAll('.top h3')].map((h) => h.lastChild.textContent.trim())")
     pruefe('Sitzung samt Tagesordnung angelegt', 'Vorstandssitzung' in page.inner_text('.view .hero-box h1') and len(titel_neu) == len(tops_text)
            and 'Klicktest: Kassenbericht' in titel_neu and '15 Min.' in page.locator('.top', has_text='Klicktest: Kassenbericht').inner_text(), str(titel_neu))
+
+    page.wait_for_selector('[data-meet] strong', timeout=8000)
+    pruefe('Neue Sitzung: Google Meet am Termin, Ende aus dem Kalender', 'meet.google.com/abc-defg-hij' in page.inner_text('[data-meet]')
+           and '–' in page.inner_text('.view .hero-box'))
 
     # Protokoll-Dokument (V16): Die neue Sitzung hat gleich ihren Abschnitt – in der Demo als Vorschau
     pruefe('Neue Sitzung: Abschnitt im Protokoll-Dokument', page.locator('.view [data-action=dok-vorschau]').count() == 1)
@@ -285,6 +291,34 @@ def ablaeufe(browser, basis, bilder):
     page.wait_for_function("""() => (window.fbApp.nachbau.daten.kalender['vorstand@demo'].items.find((e) => e.id === 'ev-s3')?.description || '')
       .includes('Klicktest: Getränkelager (10 Min.)')""", timeout=8000)
     pruefe('Eingereichter Punkt steht auch im Kalendertermin', True)
+
+    # Sitzung und WhatsApp (V31): Google Meet hinzufügen, fertige Nachricht, Punkte aus einer kopierten Nachricht
+    page.click('[data-action=meet]')
+    page.wait_for_function("() => /PIN 123456789#/.test(document.querySelector('[data-meet]')?.textContent || '')", timeout=8000)
+    pruefe('Google Meet hinzugefügt: Einwahl auf der Sitzungsseite', '+49 30 23125 000' in page.inner_text('[data-meet]'))
+    wa = unquote(page.get_attribute('[data-action=whatsapp]', 'href') or '')
+    pruefe('WhatsApp: fertige Nachricht mit Agenda, Weg zur App und Einwahl', wa.startswith('https://wa.me/?text=*Vorstandssitzung*')
+           and '- Klicktest: Getränkelager' in wa and '#/sitzung/s3' in wa and 'PIN: 123 456 789#' in wa and 'Sonst noch jemand was?' in wa, wa)
+    einfuegen = """([feld, text]) => {
+      const d = new DataTransfer();
+      d.setData('text/plain', text);
+      document.querySelector(feld).dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+    }"""
+    nachricht = 'Moin!\nAgenda bis jetzt:\n- Klicktest: Getränkelager\n- Klicktest: Bilderbuch\n- Klicktest: Dachrinne (5)\nNoch was?\nhttps://meet.google.com/abc-defg-hij'
+    tops = page.locator('.top').count()
+    page.evaluate(einfuegen, ['[data-punkt] input', nachricht])
+    page.wait_for_selector('.modal textarea[name=tops]')
+    pruefe('Nachricht ins Feld eingefügt: Fenster nur mit den Punkten', page.input_value('.modal textarea[name=tops]').split('\n')
+           == ['Klicktest: Getränkelager', 'Klicktest: Bilderbuch', 'Klicktest: Dachrinne (5)'], page.input_value('.modal textarea[name=tops]'))
+    dialog_speichern(page)
+    page.wait_for_function(f"() => document.querySelectorAll('.top').length === {tops + 2}", timeout=8000)
+    pruefe('Punkte aus WhatsApp eingereicht, der vorhandene nicht doppelt', page.locator('.top', has_text='Klicktest: Getränkelager').count() == 1
+           and '5 Min.' in page.locator('.top', has_text='Klicktest: Dachrinne').inner_text())
+    page.click('[data-action=punkte-einfuegen]')
+    page.wait_for_selector('.modal textarea[name=tops]')
+    page.evaluate(einfuegen, ['.modal textarea[name=tops]', nachricht])
+    pruefe('Knopf „Punkte aus WhatsApp“: einfügen im Fenster', page.input_value('.modal textarea[name=tops]').count('\n') == 2)
+    verwerfen(page)
 
     # Protokoll in einem Fenster (V15): Anwesenheit, Ergebnis, Beschluss, Aufgabe, weiterer Punkt – Notizen im Dokument (V16)
     page.locator('.top').first.locator('[data-fokus=ergebnis]').click()
@@ -1467,7 +1501,23 @@ def fenster_pruefen(browser, basis, bilder):
         page.wait_for_timeout(300)
         page.screenshot(path=str(bilder / 'klein-sehr-gross-neue-sitzung.png'))
     verwerfen(page)
+    # Google Meet und WhatsApp auf der Sitzungsseite (V31)
     oeffnen(page, '#/sitzung/s3')
+    page.click('[data-action=meet]')
+    page.wait_for_selector('[data-meet] strong', timeout=8000)
+    u = ueberstand(page)
+    pruefe('375 px „Sehr groß“: Sitzung mit Google Meet und WhatsApp ohne Überstand', u['breite'] <= u['fenster'] + 1 and not u['beispiele'], str(u))
+    if bilder:
+        page.screenshot(path=str(bilder / 'klein-sehr-gross-sitzung-meet.png'))
+    page.click('[data-action=punkte-einfuegen]')
+    page.wait_for_selector('.modal textarea[name=tops]')
+    u = fenster_ueberstand(page)
+    pruefe('375 px „Sehr groß“: Fenster „Punkte aus WhatsApp“ ohne Überstand', ok_fenster(u), str(u))
+    if bilder:
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(bilder / 'klein-sehr-gross-whatsapp.png'))
+    page.locator('.modal-foot .btn-ghost').click()
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=5000)
     page.click('[data-action=protokoll]')
     page.wait_for_selector('.modal .pf')
     t0 = page.locator('.modal [data-t="0"]')
