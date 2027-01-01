@@ -107,6 +107,17 @@ def oeffnen(page, route):
     page.wait_for_function("() => !document.querySelector('.view .skeleton')", timeout=8000)
 
 
+def heute_im_browser(page):
+    """Der heutige Tag in der App (Zeitzone Berlin) – kurz nach Mitternacht kann er vom Tag des Rechners abweichen"""
+    return date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
+
+
+def standtext(tag):
+    """So nennt die App den Stand eines Monats: „Ende Januar 2027“, wenn er bis zum Monatsletzten reicht, sonst „am 30.01.2027“"""
+    monate = 'Januar Februar März April Mai Juni Juli August September Oktober November Dezember'.split()
+    return f'Ende {monate[tag.month - 1]} {tag.year}' if (tag + timedelta(days=1)).day == 1 else f"am {tag.strftime('%d.%m.%Y')}"
+
+
 def ueberstand(page):
     return page.evaluate("""() => {
       const vw = document.documentElement.clientWidth;
@@ -494,7 +505,7 @@ def ablaeufe(browser, basis, bilder):
       const t = window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten'];
       delete t.Zimmer;
       delete t.Verlauf;
-      delete t.Kontoauszuege;
+      delete window.fbApp.nachbau.daten.tabellen['demo-vorstand-finanzen'].Kontoauszuege;
     }""")
     oeffnen(page, '#/')
     page.wait_for_selector('[data-hinweis] .notice', timeout=8000)
@@ -509,7 +520,11 @@ def ablaeufe(browser, basis, bilder):
     page.click('[data-action=pruefen]')
     page.wait_for_selector('[data-action=tabelle-ergaenzen]', timeout=8000)
     pruefe('Einrichtung: fehlende Blätter erkannt', all(f'Blatt „{b}“ fehlt' in page.inner_text('[data-ergebnis]') for b in ('Zimmer', 'Verlauf', 'Kontoauszuege')))
-    page.click('[data-action=tabelle-ergaenzen]')
+    pruefe('… je Tabelle ein Knopf', page.locator('[data-action=tabelle-ergaenzen]').count() == 2)
+    page.click('[data-action=tabelle-ergaenzen][data-name=Vorstand-Daten]')
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_function("() => document.querySelectorAll('[data-action=tabelle-ergaenzen]').length === 1", timeout=8000)
+    page.click('[data-action=tabelle-ergaenzen][data-name=Vorstand-Finanzen]')
     page.click('.modal-foot .btn-primary')
     page.wait_for_selector('[data-ergebnis] .notice-green', timeout=8000)
     pruefe('Einrichtung: Blatt ergänzt, alles bereit', page.locator('[data-action=tabelle-ergaenzen]').count() == 0)
@@ -1046,7 +1061,7 @@ def finanzen_pruefen(browser, basis, bilder):
         ctx.close()
 
 
-AUSZUEGE = "window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten'].Kontoauszuege"
+AUSZUEGE = "window.fbApp.nachbau.daten.tabellen['demo-vorstand-finanzen'].Kontoauszuege"
 
 
 def konto_pruefen(browser, basis, bilder):
@@ -1103,8 +1118,9 @@ def konto_pruefen(browser, basis, bilder):
     page.locator('[data-konto=AHV] .konto-zeitraum .chip', has_text=str(vorjahr)).click()
     page.wait_for_function(f"() => location.hash.includes('zeitraum={vorjahr}')", timeout=8000)
     page.wait_for_selector(f'[data-konto=AHV] .konto-zeitraum .chip[aria-current=page] >> text={vorjahr}', timeout=8000)
+    bis = min(date(vorjahr, 12, 31), heute_im_browser(page) - timedelta(days=3))  # die Auszüge der Demo enden vor drei Tagen
     pruefe('Zeitraum Vorjahr: zwölf Monate, Stand Ende Dezember', page.locator('[data-grafik=konto-ahv-stand] .saeule-feld').count() == 12
-           and f'Ende Dezember {vorjahr}' in kz('konto-ahv-stand'), kz('konto-ahv-stand'))
+           and standtext(bis) in kz('konto-ahv-stand'), kz('konto-ahv-stand'))
     page.locator('[data-konto=AHV] .konto-zeitraum .chip', has_text='24 Monate').click()
     page.wait_for_function("() => location.hash.includes('zeitraum=24')", timeout=8000)
     page.wait_for_function("() => document.querySelectorAll('[data-grafik=konto-ahv-stand] .saeule-feld').length === 24", timeout=8000)
@@ -1177,7 +1193,7 @@ def kontoauszug_pruefen(browser, basis, bilder):
     pruefe('Kontoauszug eingelesen: HBV sofort mit neuem Kontostand und Tag', saldo in karte and f'Stand {tt(bis)} · Kontoauszug' in karte, karte[:200])
     pruefe('… Meldung mit „Rückgängig“', page.locator('.toast', has_text='Auszug 98/').locator('button', has_text='Rückgängig').count() == 1)
     pruefe('… gespeichert: je Monat eine Zeile, nur Summen – kein Name, kein Verwendungszweck, keine IBAN', zeilen() == vorher + monate(von, bis) and not page.evaluate(
-        "() => ['Mieter Erfunden', 'Stadtwerke', 'Miete Zimmer', 'Abschlag', 'DE00'].some((x) => JSON.stringify(window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten']).includes(x))"))
+        "() => ['Mieter Erfunden', 'Stadtwerke', 'Miete Zimmer', 'Abschlag', 'DE00'].some((x) => JSON.stringify(window.fbApp.nachbau.daten.tabellen['demo-vorstand-finanzen']).includes(x))"))
     if bilder:
         page.locator('[data-kasse=HBV]').screenshot(path=str(bilder / 'handy-kontoauszug-eingelesen.png'))
     oeffnen(page, '#/')
@@ -1213,7 +1229,7 @@ def kontoauszug_pruefen(browser, basis, bilder):
     # Konto des AHV (bekannt aus der Demo): ein Auszug bis heute ist jünger als das Kassenbuch – dann „Rückgängig“
     ahv_letzter = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
       const z = t.slice(1).filter((r) => r[s('verband')] === 'AHV').at(-1); return [z[s('bis')], z[s('neuerSaldo')]]; }}""")
-    heute = date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
+    heute = heute_im_browser(page)
     ahv_ende = date.fromisoformat(ahv_letzter[0])
     ahv_alt = round(float(ahv_letzter[1]) * 100)
     ahv = {'nummer': '13', 'von': tt(ahv_ende + timedelta(days=1)), 'bis': tt(heute), 'altPer': tt(ahv_ende), 'alt': ahv_alt, 'iban': 'DE00 3333 2222 1111 0021 87',
@@ -1224,7 +1240,8 @@ def kontoauszug_pruefen(browser, basis, bilder):
     saldo = page.evaluate(f"async () => (await import('./js/vorstand/logik.js')).euro({(ahv_alt + 2500) / 100})")
     pruefe('Konto des AHV: Auszug jünger als das Kassenbuch – sein Saldo, offene Beiträge bleiben', 'Konto …2187' in karte and saldo in karte
            and 'OFFENE BEITRÄGE' in karte.upper() and f'Stand {tt(heute)}' in karte, karte[:300])
-    pruefe('… „Konto AHV“ im Verlauf gleich mit dem neuen Stand', f'am {tt(heute)}' in page.locator('[data-grafik=konto-ahv-stand] .diagramm-kopf').inner_text())
+    pruefe('… „Konto AHV“ im Verlauf gleich mit dem neuen Stand', standtext(heute) in page.locator('[data-grafik=konto-ahv-stand] .diagramm-kopf').inner_text(),
+           page.locator('[data-grafik=konto-ahv-stand] .diagramm-kopf').inner_text())
     page.locator('.toast', has_text='– AHV:').locator('button', has_text='Rückgängig').click()
     page.wait_for_selector('[data-kasse=AHV][data-quelle=kassenbuch]', timeout=10000)
     archiviert = page.evaluate(f"() => {{ const t = {AUSZUEGE}; return t.slice(1).filter((z) => z[t[0].indexOf('auszug')] === '13/{heute.year}').map((z) => !!z[t[0].indexOf('archiviert')]); }}")
@@ -1255,11 +1272,8 @@ def umsaetze_pruefen(browser, basis, bilder):
     pruefe('Umsätze: Hinweis, wie man zwischen zwei Auszügen laufend einliest', 'die Umsätze im Online-Banking ab dem Monatsersten' in page.locator('#main, main').first.inner_text())
     letzter = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
       const z = t.slice(1).filter((r) => r[s('verband')] === 'AHV' && !r[s('archiviert')]).at(-1); return [z[s('bis')], z[s('neuerSaldo')]]; }}""")
-    heute = date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
+    heute = heute_im_browser(page)
     von = date.fromisoformat(letzter[0]) + timedelta(days=1)
-    if von >= heute:  # Jahresanfang: die Demo endet erst heute – dann gibt es nichts zwischen Auszug und heute
-        ctx.close()
-        return
     tt = lambda d: d.strftime('%d.%m.%Y')
     alt = round(float(letzter[1]) * 100)
     zeilen = lambda: page.evaluate(f"() => {AUSZUEGE}.slice(1).filter((z) => !z[{AUSZUEGE}[0].indexOf('archiviert')]).length")
@@ -1285,7 +1299,7 @@ def umsaetze_pruefen(browser, basis, bilder):
            and euro(alt + 2500 - 1240) in karte, karte[:200])
     pruefe('… Meldung mit „Rückgängig“', page.locator('.toast', has_text='Umsätze ').locator('button', has_text='Rückgängig').count() == 1)
     pruefe('… gespeichert: je Monat eine Zeile, der heutige Tag für sich – nur Summen', zeilen() == vorher + teile and not page.evaluate(
-        "() => ['Alter Herr Beispiel', 'Entgelt Kontoführung', 'Beispielbank', 'DE00'].some((x) => JSON.stringify(window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten']).includes(x))"),
+        "() => ['Alter Herr Beispiel', 'Entgelt Kontoführung', 'Beispielbank', 'DE00'].some((x) => JSON.stringify(window.fbApp.nachbau.daten.tabellen['demo-vorstand-finanzen']).includes(x))"),
            f'{zeilen()} statt {vorher + teile}')
     page.locator('[data-auszuege=AHV] summary').click()
     pruefe('… in der Liste als ein Eintrag „Umsätze“', page.locator('[data-auszuege=AHV] li[data-art=umsaetze]').count() == 1
@@ -1354,7 +1368,7 @@ def stichworte_pruefen(browser, basis, bilder):
     page.wait_for_selector('.toast >> text=Stichworte gespeichert', timeout=10000)
     pruefe('… Meldung bietet das Neu-Einlesen an', page.locator('.toast', has_text='Stichworte gespeichert').locator('button', has_text='neu einlesen').count() == 1)
     page.wait_for_selector('[data-veraltet=AHV]', timeout=10000)
-    tab = "window.fbApp.nachbau.daten.tabellen['demo-vorstand-daten']"
+    tab = "window.fbApp.nachbau.daten.tabellen['demo-vorstand-finanzen']"
     gespeichert = page.evaluate(f"() => {tab}.Stichworte.slice(1).filter((z) => !z[5]).map((z) => z.slice(6))")
     pruefe('Gespeichert: eine Zeile mehr im Blatt „Stichworte“ – nur die Wörter', ['AHV', 'Feste', 'Grillabend, Weinprobe', 'ausgaben'] in gespeichert, str(gespeichert))
     anzahl = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
@@ -1376,42 +1390,41 @@ def stichworte_pruefen(browser, basis, bilder):
     # Umsätze bis heute mit einem Grillabend: nach den neuen Stichworten eingeordnet
     letzter = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
       const z = t.slice(1).filter((r) => r[s('verband')] === 'AHV' && !r[s('archiviert')]).at(-1); return [z[s('bis')], z[s('neuerSaldo')]]; }}""")
-    heute = date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
+    heute = heute_im_browser(page)
     von = date.fromisoformat(letzter[0]) + timedelta(days=1)
-    if von < heute:
-        tt = lambda d: d.strftime('%d.%m.%Y')
-        spec = {'art': 'umsaetze', 'von': tt(von), 'bis': tt(heute), 'erstellt': tt(heute), 'um': '07:30', 'alt': round(float(letzter[1]) * 100),
-                'iban': 'DE00 3333 2222 1111 0021 87', 'buchungen': [{'tag': tt(von), 'cent': -4800, 'name': 'Metzgerei Beispiel', 'zweck': 'Grillabend am Haus'}]}
-        pdf = Path(ordner) / 'umsaetze-grill.pdf'
-        subprocess.run(['node', str(ROOT / 'tests' / 'auszug-pdf.mjs'), str(pdf), json.dumps(spec)], check=True)
-        datei = {'name': 'Umsaetze Grillabend.pdf', 'mimeType': 'application/pdf', 'buffer': pdf.read_bytes()}
-        page.set_input_files('[data-kasse=AHV] input[data-auszug]', files=[datei])
-        page.wait_for_selector('.toast >> text=eingelesen – AHV', timeout=10000)
-        page.wait_for_function("() => (document.querySelector('[data-grafik=konto-ahv-kategorien]')?.textContent || '').includes('Feste')", timeout=10000)
-        pruefe('Neue Umsätze: nach den eigenen Stichworten eingeordnet („Feste“), nicht markiert; der ausgeblendete Hinweis bleibt weg',
-               page.locator('[data-auszuege=AHV] li[data-art=umsaetze]').count() == 1
-               and page.locator('[data-auszuege=AHV] li[data-art=umsaetze] [data-alt-stichworte]').count() == 0
-               and page.locator('[data-auszuege=AHV] [data-alt-stichworte]').count() == min(11, anzahl) and page.locator('[data-veraltet=AHV]').count() == 0)
-        pruefe('… in „Vorstand-Daten“ nur Summen – kein Verwendungszweck, keine Gegenseite', not page.evaluate(
-            f"() => ['Grillabend am Haus', 'Metzgerei'].some((x) => JSON.stringify({tab}).includes(x))"))
+    tt = lambda d: d.strftime('%d.%m.%Y')
+    spec = {'art': 'umsaetze', 'von': tt(von), 'bis': tt(heute), 'erstellt': tt(heute), 'um': '07:30', 'alt': round(float(letzter[1]) * 100),
+            'iban': 'DE00 3333 2222 1111 0021 87', 'buchungen': [{'tag': tt(von), 'cent': -4800, 'name': 'Metzgerei Beispiel', 'zweck': 'Grillabend am Haus'}]}
+    pdf = Path(ordner) / 'umsaetze-grill.pdf'
+    subprocess.run(['node', str(ROOT / 'tests' / 'auszug-pdf.mjs'), str(pdf), json.dumps(spec)], check=True)
+    datei = {'name': 'Umsaetze Grillabend.pdf', 'mimeType': 'application/pdf', 'buffer': pdf.read_bytes()}
+    page.set_input_files('[data-kasse=AHV] input[data-auszug]', files=[datei])
+    page.wait_for_selector('.toast >> text=eingelesen – AHV', timeout=10000)
+    page.wait_for_function("() => (document.querySelector('[data-grafik=konto-ahv-kategorien]')?.textContent || '').includes('Feste')", timeout=10000)
+    pruefe('Neue Umsätze: nach den eigenen Stichworten eingeordnet („Feste“), nicht markiert; der ausgeblendete Hinweis bleibt weg',
+           page.locator('[data-auszuege=AHV] li[data-art=umsaetze]').count() == 1
+           and page.locator('[data-auszuege=AHV] li[data-art=umsaetze] [data-alt-stichworte]').count() == 0
+           and page.locator('[data-auszuege=AHV] [data-alt-stichworte]').count() == min(11, anzahl) and page.locator('[data-veraltet=AHV]').count() == 0)
+    pruefe('… in „Vorstand-Daten“ nur Summen – kein Verwendungszweck, keine Gegenseite', not page.evaluate(
+        f"() => ['Grillabend am Haus', 'Metzgerei'].some((x) => JSON.stringify({tab}).includes(x))"))
 
-        # die neue Zeile wieder entfernen: jetzt ist nur die eben eingelesene Liste nach älteren Stichworten eingeordnet
-        page.locator(knopf).click()
-        page.wait_for_selector('.modal .sw-zeile', timeout=10000)
-        page.locator('.modal .sw-zeile', has=page.locator('[name=kategorie][value="Feste"]')).locator('[data-entfernen]').click()
-        page.locator('.modal-foot .btn-primary').click()
-        page.wait_for_selector('.toast >> text=Stichworte gespeichert', timeout=10000)
-        page.wait_for_function("() => (document.querySelector('[data-veraltet=AHV]')?.textContent || '').includes('Ein Auszug ist')", timeout=10000)
-        archiviert = page.evaluate(f"() => {tab}.Stichworte.slice(1).filter((z) => z[7] === 'Feste').map((z) => !!z[5])")
-        pruefe('Entfernt: archiviert, nicht gelöscht – nur die neue Liste ist jetzt nach älteren Stichworten eingeordnet', archiviert == [True], str(archiviert))
+    # die neue Zeile wieder entfernen: jetzt ist nur die eben eingelesene Liste nach älteren Stichworten eingeordnet
+    page.locator(knopf).click()
+    page.wait_for_selector('.modal .sw-zeile', timeout=10000)
+    page.locator('.modal .sw-zeile', has=page.locator('[name=kategorie][value="Feste"]')).locator('[data-entfernen]').click()
+    page.locator('.modal-foot .btn-primary').click()
+    page.wait_for_selector('.toast >> text=Stichworte gespeichert', timeout=10000)
+    page.wait_for_function("() => (document.querySelector('[data-veraltet=AHV]')?.textContent || '').includes('Ein Auszug ist')", timeout=10000)
+    archiviert = page.evaluate(f"() => {tab}.Stichworte.slice(1).filter((z) => z[7] === 'Feste').map((z) => !!z[5])")
+    pruefe('Entfernt: archiviert, nicht gelöscht – nur die neue Liste ist jetzt nach älteren Stichworten eingeordnet', archiviert == [True], str(archiviert))
 
-        # „Neu einlesen“: dieselbe Datei – die App ersetzt ihre Summen, der Hinweis verschwindet
-        with page.expect_file_chooser() as wahl:
-            page.locator('[data-veraltet=AHV] [data-action=neu-einlesen]').click()
-        wahl.value.set_files(files=[datei])
-        page.wait_for_selector('.toast >> text=neu eingeordnet', timeout=10000)
-        page.wait_for_function("() => !document.querySelector('[data-veraltet=AHV]')", timeout=10000)
-        pruefe('„Neu einlesen“ öffnet die Dateiauswahl, ordnet neu ein, der Hinweis ist weg', 'Feste' not in page.locator('[data-grafik=konto-ahv-kategorien]').inner_text())
+    # „Neu einlesen“: dieselbe Datei – die App ersetzt ihre Summen, der Hinweis verschwindet
+    with page.expect_file_chooser() as wahl:
+        page.locator('[data-veraltet=AHV] [data-action=neu-einlesen]').click()
+    wahl.value.set_files(files=[datei])
+    page.wait_for_selector('.toast >> text=neu eingeordnet', timeout=10000)
+    page.wait_for_function("() => !document.querySelector('[data-veraltet=AHV]')", timeout=10000)
+    pruefe('„Neu einlesen“ öffnet die Dateiauswahl, ordnet neu ein, der Hinweis ist weg', 'Feste' not in page.locator('[data-grafik=konto-ahv-kategorien]').inner_text())
     ctx.close()
 
     # „Sehr groß“: das Fenster steht nicht über
@@ -1430,6 +1443,89 @@ def stichworte_pruefen(browser, basis, bilder):
     pruefe('Stichworte: keine Anfrage blockiert, keine Konsolenfehler', not blockiert and not meldungen and not meldungen2, f'{blockiert} {meldungen[:2]} {meldungen2[:2]}')
     ctx.close()
     shutil.rmtree(ordner, ignore_errors=True)
+
+
+def finanzzugang_pruefen(browser, basis, bilder):
+    """Aktivenvorstand (V30): dieselbe App ohne Finanzen; Einrichtung trennt die Finanzen in eine eigene Tabelle"""
+    ctx, page, meldungen = neue_seite(browser, basis, 'handy')
+    oeffnen(page, '#/mehr')
+    pruefe('Mehr: mit Zugang steht „Finanzen“ im Menü', page.locator('.menu-item[href="#/finanzen"]').is_visible())
+    page.click('[data-action=demo-ansicht]')
+    page.wait_for_function("() => document.body.classList.contains('ohne-finanzen') && document.querySelector('.kpi')", timeout=10000)
+    pruefe('Aktivenvorstand: Cockpit ohne Kassenstände, sonst wie immer', 'KASSE' not in page.inner_text('[data-kpis]').upper() and page.locator('.kpi').count() == 4
+           and page.locator('.kpi[href="#/vermietungen"]').count() == 1, page.inner_text('[data-kpis]'))
+    page.wait_for_timeout(400)
+    pruefe('… keine einzige Anfrage an die Finanzen außer der Frage nach dem Zugang', page.evaluate(
+        "() => window.fbApp.nachbau.anfragen.filter((a) => /demo-(vorstand-)?finanzen/.test(a.url)).every((a) => a.url.endsWith('demo-vorstand-finanzen?fields=spreadsheetId'))"))
+    if bilder:
+        page.screenshot(path=str(bilder / 'handy-aktivenvorstand-cockpit.png'), full_page=True)
+    oeffnen(page, '#/mehr')
+    pruefe('… „Mehr“ ohne Finanzen, mit Vermietungen, ohne Einrichtung', not page.locator('.menu-item[href="#/finanzen"]').is_visible()
+           and page.locator('.menu-item[href="#/vermietungen"]').is_visible() and page.locator('.menu-item[href="#/einrichtung"]').count() == 0)
+    page.evaluate("() => { location.hash = '#/finanzen'; }")
+    page.wait_for_selector('[data-inhalt] .notice', timeout=8000)
+    inhalt = page.inner_text('[data-inhalt]')
+    pruefe('… Adresse der Finanzen direkt: Hinweis, keine Zahl', 'Kein Zugang zu den Finanzen' in inhalt and '€' not in inhalt and page.locator('[data-kasse]').count() == 0, inhalt)
+    oeffnen(page, '#/vermietungen')
+    pruefe('… Vermietungen da', page.locator('.room').count() > 0)
+    oeffnen(page, '#/aufgaben')
+    page.locator('[data-action=neu], [data-action=neue-aufgabe]').first.click()
+    page.locator('.modal input[name^=titel]').first.fill('Vom Aktivenvorstand')
+    dialog_speichern(page)
+    page.wait_for_selector('text=Vom Aktivenvorstand', timeout=8000)
+    pruefe('… Aufgabe anlegen geht', True)
+    ueber = ueberstand(page)
+    pruefe('… kein Überstand', ueber['breite'] <= ueber['fenster'] and not ueber['beispiele'], str(ueber))
+    # Zugang entzogen, während die App läuft: Finanzen verschwinden sofort
+    oeffnen(page, '#/mehr')
+    page.click('[data-action=demo-ansicht]')
+    page.wait_for_function("() => !document.body.classList.contains('ohne-finanzen') && document.querySelectorAll('.kpi').length === 6", timeout=10000)
+    pruefe('Wieder mit Finanzen: Kassenstände da', 'KASSE AHV' in page.inner_text('[data-kpis]').upper())
+    page.evaluate('() => window.fbApp.finanzenSetzen(false)')
+    page.wait_for_function("() => document.querySelectorAll('.kpi').length === 4", timeout=8000)
+    pruefe('Zugang entzogen: Kassenstände verschwinden ohne Neustart', 'KASSE' not in page.inner_text('[data-kpis]').upper())
+    pruefe('Aktivenvorstand: keine Anfrage blockiert', not page.evaluate('() => window.fbApp.nachbau.blockiert'))
+    pruefe('Aktivenvorstand: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
+
+    # Computer: der Menüpunkt oben fehlt
+    ctx, page, meldungen = neue_seite(browser, basis, 'computer')
+    pruefe('Computer: „Finanzen“ oben im Menü', page.locator('.topnav a[data-nav=finanzen]').is_visible())
+    page.evaluate("() => window.fbApp.demoAnsicht(true)")
+    page.wait_for_function("() => document.body.classList.contains('ohne-finanzen') && document.querySelector('.kpi')", timeout=10000)
+    pruefe('… für den Aktivenvorstand nicht', not page.locator('.topnav a[data-nav=finanzen]').is_visible() and page.locator('.topnav a[data-nav=vermietungen]').is_visible())
+    ctx.close()
+
+    # Umzug: Stand von vor V30 herstellen (alles in „Vorstand-Daten“), trennen, prüfen – bei 375 px und „Sehr groß“
+    ctx, page, meldungen = neue_seite(browser, basis, 'klein', schrift='sehr-gross')
+    page.evaluate("""() => {
+      const t = window.fbApp.nachbau.daten.tabellen;
+      const f = t['demo-vorstand-finanzen'];
+      Object.assign(t['demo-vorstand-daten'], { Kontoauszuege: f.Kontoauszuege, Stichworte: f.Stichworte });
+      delete t['demo-vorstand-finanzen'];
+      window.fbApp.cfg.finanzDaten = '';
+    }""")
+    oeffnen(page, '#/einrichtung')
+    page.click('[data-action=pruefen]')
+    page.wait_for_selector('[data-ergebnis] .notice', timeout=8000)
+    pruefe('Einrichtung vor dem Trennen: warnt vor der Freigabe', 'Finanzen trennen' in page.locator('[data-ergebnis] li.res-err', has_text='Vorstand-Finanzen').inner_text())
+    page.click('[data-action=finanzen-trennen]')
+    page.click('.modal-foot .btn-primary')
+    page.wait_for_selector('[data-neu-finanzen] .notice-green', timeout=10000)
+    pruefe('Getrennt: beide IDs eingetragen, vier Schritte', page.input_value('input[name=finanzDaten]').startswith('tab') and page.input_value('input[name=vorstandDaten]').startswith('tab')
+           and page.locator('[data-schritte] li').count() == 4, page.inner_text('[data-neu-finanzen]'))
+    ueber = ueberstand(page)
+    pruefe('… Schritte bei 375 px „Sehr groß“ ohne Überstand', ueber['breite'] <= ueber['fenster'] and not ueber['beispiele'], str(ueber))
+    if bilder:
+        page.locator('[data-neu-finanzen]').scroll_into_view_if_needed()
+        page.screenshot(path=str(bilder / 'klein-finanzen-trennen.png'))
+    page.click('[data-action=pruefen]')
+    page.wait_for_function("() => /alle 7 Blätter/.test(document.querySelector('[data-ergebnis]')?.textContent || '')", timeout=8000)
+    ergebnis = page.inner_text('[data-ergebnis]')
+    pruefe('… Prüfung danach: beide Tabellen passen', 'alle 3 Blätter' in ergebnis and page.locator('[data-ergebnis] li.res-ok', has_text='Vorstand-Finanzen').count() == 1, ergebnis[:300])
+    pruefe('Trennen: keine Anfrage blockiert', not page.evaluate('() => window.fbApp.nachbau.blockiert'), str(page.evaluate('() => window.fbApp.nachbau.blockiert')))
+    pruefe('Trennen: keine Konsolenfehler', not meldungen, '; '.join(meldungen[:3]))
+    ctx.close()
 
 
 def fenster_ueberstand(page):
@@ -1831,6 +1927,7 @@ def main():
         kontoauszug_pruefen(browser, basis, bilder)
         umsaetze_pruefen(browser, basis, bilder)
         stichworte_pruefen(browser, basis, bilder)
+        finanzzugang_pruefen(browser, basis, bilder)
         konto_pruefen(browser, basis, bilder)
         struktur_pruefen(browser, basis, bilder)
         intro_pruefen(browser, basis, bilder)

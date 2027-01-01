@@ -12,9 +12,11 @@
     "hauswart@frankonia-brunonia.de": "Hauswart"
   },
   "vorstandGruppe": "vorstand@frankonia-brunonia.de",
+  "gruppeOhneFinanzen": "<Google-Gruppe, die die App ohne Finanzen nutzt, oder leer>",
   "appUrl": "https://mscc-oss.github.io/fb-vorstands-app/",
   "_schreiben": "Hier schreibt die App – ins Protokoll-Dokument (freiwillig, leer = aus) nur ihre eigenen Abschnitte:",
   "vorstandDaten": "<ID der Tabelle Vorstand-Daten>",
+  "finanzDaten": "<ID der Tabelle Vorstand-Finanzen oder leer>",
   "vorstandskalender": "<Kalender-ID>@group.calendar.google.com",
   "protokollDoc": "<ID des Protokoll-Dokuments oder leer>",
   "_lesen": "Alles Folgende liest die App nur:",

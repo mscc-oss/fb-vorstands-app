@@ -6,7 +6,8 @@
 //   • Demo:   der Nachbau aus js/vorstand/nachbau.js – erfundene Daten im Speicher, derselbe Wächter
 // So läuft im Demo-Modus genau der Code, der auch mit Google läuft.
 //
-// Geschrieben wird nur in „Vorstand-Daten“ (über die Tabellen-Schicht) und in den Vorstandskalender.
+// Geschrieben wird nur in „Vorstand-Daten“ und „Vorstand-Finanzen“ (über die Tabellen-Schicht) und in den
+// Vorstandskalender, dazu die eigenen Abschnitte im Protokoll-Dokument.
 // Adressverzeichnis, Finanzübersicht, Kassenbücher, Drive und das Verzeichnis werden nur gelesen.
 
 import { Tabelle } from '../vorstand/tabelle.js';
@@ -14,7 +15,7 @@ import { adressenAusZeilen, adressBlatt } from '../vorstand/adressen.js';
 import { finanzenAusZeilen, FINANZ_BLAETTER, auszuegeAus } from '../vorstand/finanzen.js';
 import { naechsteFaelligkeit, alsDatum, alsIso, heute, topsVon, sitzungsBeschreibung } from '../vorstand/logik.js';
 import { ohneHilfsfelder, zimmerKopf } from '../vorstand/zimmer.js';
-import { istBlatt } from '../vorstand/schema.js';
+import { istBlatt, istFinanzblatt, blaetterIn, FINANZBLAETTER } from '../vorstand/schema.js';
 import { norm } from '../lib/text.js';
 import { isoDate, addDays } from '../lib/dates.js';
 import {
@@ -106,8 +107,14 @@ export class VorstandBackend {
     this.user = user;
     this.modus = modus;
     this.appUrl = String(appUrl || cfg.appUrl || '').trim();
-    this.tabelle = new Tabelle({ anfrage, tabellenId: cfg.vorstandDaten, wer: user.email });
+    const getrennt = !!cfg.finanzDaten;
+    this.tabelle = new Tabelle({ anfrage, tabellenId: cfg.vorstandDaten, wer: user.email, blaetter: blaetterIn('daten', { finanzGetrennt: getrennt }) });
+    // Finanzen in einer eigenen Tabelle, die nicht jeder mit Zugang zur App öffnen darf (V30); ohne sie wie früher in „Vorstand-Daten“
+    this.finanzTabelle = getrennt ? new Tabelle({ anfrage, tabellenId: cfg.finanzDaten, wer: user.email, blaetter: blaetterIn('finanzen') }) : this.tabelle;
   }
+
+  /** Die Tabelle, in der ein Blatt liegt (V30) */
+  tabelleVon(blatt) { return istFinanzblatt(blatt) ? this.finanzTabelle : this.tabelle; }
 
   /* ---------------------------------------------------------------- Vorstand-Daten */
 
@@ -117,15 +124,15 @@ export class VorstandBackend {
     return this.tabelle.mehrere(DATEN_BLAETTER, { kopfAuch: ['Verlauf'] });
   }
 
-  liste(blatt, opts) { return this.tabelle.liste(blatt, opts); }
+  liste(blatt, opts) { return this.tabelleVon(blatt).liste(blatt, opts); }
   /** `opts`: { id, verlauf } – vorab vergebene Kennung, Sammelliste für den Verlauf (V18) */
-  anlegen(blatt, daten, opts) { return this.tabelle.anlegen(blatt, daten, opts); }
+  anlegen(blatt, daten, opts) { return this.tabelleVon(blatt).anlegen(blatt, daten, opts); }
   /** `stand`: { stand, zeile, verlauf } */
-  aendern(blatt, id, felder, stand) { return this.tabelle.aendern(blatt, id, felder, stand); }
-  archivieren(blatt, id, stand) { return this.tabelle.archivieren(blatt, id, stand); }
-  /** Mehreres auf einmal (V15): je Blatt eine Anfrage; ändern auch über Blätter hinweg, Konflikte vorab */
-  anlegenMehrere(blatt, liste, opts) { return this.tabelle.anlegenMehrere(blatt, liste, opts); }
-  aendernMehrere(liste, opts) { return this.tabelle.aendernMehrere(liste, opts); }
+  aendern(blatt, id, felder, stand) { return this.tabelleVon(blatt).aendern(blatt, id, felder, stand); }
+  archivieren(blatt, id, stand) { return this.tabelleVon(blatt).archivieren(blatt, id, stand); }
+  /** Mehreres auf einmal (V15): je Blatt eine Anfrage; ändern auch über Blätter derselben Tabelle hinweg, Konflikte vorab */
+  anlegenMehrere(blatt, liste, opts) { return this.tabelleVon(blatt).anlegenMehrere(blatt, liste, opts); }
+  aendernMehrere(liste, opts) { return this.tabelleVon(liste?.[0]?.blatt).aendernMehrere(liste, opts); }
 
   /**
    * Bisherige Zimmerliste lesen – nur lesen, für die einmalige Übernahme (V12). Ohne Blattangabe sucht die App das
@@ -666,24 +673,42 @@ export class VorstandBackend {
   }
 
   /**
-   * Finanzen (nur Summen): die Finanzübersicht und aus „Vorstand-Daten“ die eingelesenen Kontoauszüge (V25) samt den
-   * eigenen Stichworten (V28) – beides gleichzeitig, „Vorstand-Daten“ mit einer Anfrage. { verbaende, kategorien, jahre,
-   * uebersicht, auszuege, auszuegeFehlt, auszuegeAlt, stichworte, stichworteFehlt } – `uebersicht`: false, wenn keine
-   * Finanzübersicht eingetragen ist; `…Fehlt`: In „Vorstand-Daten“ fehlt das Blatt, `auszuegeAlt`: ihm fehlen hinten neue
-   * Spalten (ältere Tabelle, V13) – gelesen wird trotzdem, gespeichert erst danach.
+   * Darf dieses Konto die Finanzen sehen (V30)? Das entscheidet Google: Wer „Vorstand-Finanzen“ nicht öffnen darf, bekommt
+   * 403 oder 404. Ohne eigene Finanztabelle: ja (wie früher). Wirft, wenn es sich gerade nicht klären lässt (offline).
+   */
+  async finanzZugang() {
+    if (!this.cfg.finanzDaten) return true;
+    try {
+      await this.anfrage('GET', `${SHEETS}/${enc(this.cfg.finanzDaten)}${query({ fields: 'spreadsheetId' })}`);
+      return true;
+    } catch (e) {
+      if (e?.status === 404 || (e?.status === 403 && e.code !== 'scope')) return false;
+      throw e;
+    }
+  }
+
+  /**
+   * Finanzen (nur Summen): die Finanzübersicht und aus „Vorstand-Finanzen“ (V30) die eingelesenen Kontoauszüge (V25) samt
+   * den eigenen Stichworten (V28) – beides gleichzeitig, jede Tabelle mit einer Anfrage. { verbaende, kategorien, jahre,
+   * uebersicht, auszuege, auszuegeFehlt, auszuegeAlt, stichworte, stichworteFehlt, verlaufFehlt } – `uebersicht`: false,
+   * wenn keine Finanzübersicht eingetragen ist; `…Fehlt`: In der Tabelle fehlt das Blatt, `auszuegeAlt`: ihm fehlen hinten
+   * neue Spalten (ältere Tabelle, V13) – gelesen wird trotzdem, gespeichert erst danach.
    */
   async finanzen() {
-    const [f, a] = await Promise.all([this.finanzuebersicht(), this.tabelle.mehrere(['Kontoauszuege', 'Stichworte'])]);
+    // „Verlauf“ von „Vorstand-Daten“ prüft schon daten(); die eigene Tabelle hat ihren eigenen
+    const kopfAuch = this.cfg.finanzDaten ? ['Verlauf'] : [];
+    const [f, a] = await Promise.all([this.finanzuebersicht(), this.finanzTabelle.mehrere(FINANZBLAETTER, { kopfAuch })]);
     return {
       ...(f || { verbaende: [], kategorien: [], jahre: [] }), uebersicht: !!f,
       auszuege: auszuegeAus(a.Kontoauszuege), auszuegeFehlt: !!a._fehlend?.includes('Kontoauszuege'), auszuegeAlt: !!a._kurz?.includes('Kontoauszuege'),
       stichworte: a.Stichworte, stichworteFehlt: !!a._fehlend?.includes('Stichworte'),
+      verlaufFehlt: !!a._fehlend?.includes('Verlauf'),
     };
   }
 
   /** Zum Einlesen frisch, mit einer Anfrage: die gespeicherten Zeilen in „Kontoauszuege“ und die eigenen Stichworte (V28) */
   async einleseStand() {
-    const a = await this.tabelle.mehrere(['Kontoauszuege', 'Stichworte']);
+    const a = await this.finanzTabelle.mehrere(FINANZBLAETTER);
     return { auszuege: a.Kontoauszuege, stichworte: a.Stichworte };
   }
 
@@ -694,8 +719,8 @@ export class VorstandBackend {
    */
   async stichworteSpeichern(verband, { neu = [], aendern = [], entfernen = [] } = {}) {
     const zeilen = neu.map((x) => ({ ...x, verband }));
-    this.tabelle.pruefen('Stichworte', [...zeilen, ...aendern.map((x) => ({ verband, ...x.felder }))]);
-    return this.tabelle.mitVerlauf(async (verlauf) => {
+    this.finanzTabelle.pruefen('Stichworte', [...zeilen, ...aendern.map((x) => ({ verband, ...x.felder }))]);
+    return this.finanzTabelle.mitVerlauf(async (verlauf) => {
       const liste = [...aendern.map((x) => ({ blatt: 'Stichworte', id: x.id, stand: x.stand, zeile: x.zeile, felder: x.felder })),
         ...entfernen.map((x) => ({ blatt: 'Stichworte', id: x.id, stand: x.stand, zeile: x.zeile, archivieren: true }))];
       const geaendert = liste.length ? await this.aendernMehrere(liste, { verlauf }) : [];

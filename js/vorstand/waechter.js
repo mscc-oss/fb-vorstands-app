@@ -1,8 +1,10 @@
 // Wächter der Vorstands-App (docs/ENTWICKLUNG.md, „Wächter“; Entscheidung V4)
 // ======================================================================
 // Schreiben ist erlaubt – aber AUSSCHLIESSLICH in diese Ziele:
-//   • Tabelle „Vorstand-Daten“: nur Blätter aus dem Schema, nur Werte, immer roh (RAW);
+//   • Tabelle „Vorstand-Daten“: nur ihre Blätter aus dem Schema, nur Werte, immer roh (RAW);
 //     neue Zeilen anhängen oder genau EINE Zeile ab Zeile 2 überschreiben; „Verlauf“ nur anhängen
+//   • Tabelle „Vorstand-Finanzen“ (V30, freiwillig): nach denselben Regeln, aber nur Kontoauszüge, Stichworte und ihr
+//     Verlauf – diese Blätter dann nie mehr in „Vorstand-Daten“
 //   • Vorstandskalender: Termine anlegen, ändern, löschen; dazu die eigene Zu-/Absage im eigenen Kalender
 //   • Protokoll-Dokument (V16, freiwillig): im eingetragenen Google Doc Text einfügen und formatieren, dazu eigene
 //     benannte Bereiche („fbv:…“) anlegen und deren Inhalt ersetzen – kein Löschen fremden Inhalts, keine anderen Dokumente
@@ -12,7 +14,7 @@
 // Nur in der Einrichtung, auf ausdrücklichen Klick eines Admins: eine neue Tabelle anlegen (V10) und in der
 // eingetragenen Tabelle fehlende Blätter des Schemas samt Kopfzeile ergänzen (V13) – sonst nichts.
 
-import { BLAETTER, istBlatt, spaltenVon } from './schema.js';
+import { BLAETTER, istBlatt, spaltenVon, blaetterIn } from './schema.js';
 
 export class WriteBlockedError extends Error {
   constructor(message) {
@@ -23,26 +25,27 @@ export class WriteBlockedError extends Error {
   }
 }
 
-let ziele = null; // { vorstandDaten, vorstandskalender, protokollDoc }
+let ziele = null; // { vorstandDaten, finanzDaten, vorstandskalender, protokollDoc }
 let einrichtung = 0; // > 0, solange die Einrichtung auf Klick eines Admins arbeitet
 let einrichtungsTabelle = null; // die Tabelle, die die Einrichtung gerade ergänzen darf
+let einrichtungsBlaetter = null; // und welche Blätter sie dort anlegen darf
 
 /**
  * Nur in der Einrichtung und nur auf ausdrücklichen Klick eines Admins:
  *  • eine NEUE Tabelle anlegen („Vorstand-Daten“ mit allen Blättern und Kopfzeilen, V10)
- *  • mit { tabelle: id }: in genau dieser Tabelle fehlende Blätter des Schemas anlegen und deren Kopfzeile
- *    schreiben – exakt wie im Schema (V13). Vorhandene Daten ändert das nicht.
+ *  • mit { tabelle: id, blaetter }: in genau dieser Tabelle fehlende Blätter des Schemas (nur aus `blaetter`) anlegen
+ *    und deren Kopfzeile schreiben – exakt wie im Schema (V13). Vorhandene Daten ändert das nicht.
  * Alle anderen Regeln gelten unverändert weiter.
  */
-export async function inEinrichtung(fn, { tabelle = null } = {}) {
+export async function inEinrichtung(fn, { tabelle = null, blaetter = null } = {}) {
   einrichtung++;
-  const vorher = einrichtungsTabelle;
-  if (tabelle) einrichtungsTabelle = tabelle;
+  const vorher = [einrichtungsTabelle, einrichtungsBlaetter];
+  if (tabelle) [einrichtungsTabelle, einrichtungsBlaetter] = [tabelle, blaetter];
   try {
     return await fn();
   } finally {
     einrichtung--;
-    einrichtungsTabelle = vorher;
+    [einrichtungsTabelle, einrichtungsBlaetter] = vorher;
   }
 }
 
@@ -52,7 +55,9 @@ export async function inEinrichtung(fn, { tabelle = null } = {}) {
  */
 export function zieleSetzen(cfg) {
   zielePruefen(cfg);
-  ziele = { vorstandDaten: cfg.vorstandDaten, vorstandskalender: cfg.vorstandskalender, protokollDoc: cfg.protokollDoc || '' };
+  ziele = {
+    vorstandDaten: cfg.vorstandDaten, finanzDaten: cfg.finanzDaten || '', vorstandskalender: cfg.vorstandskalender, protokollDoc: cfg.protokollDoc || '',
+  };
 }
 
 /** Nur prüfen, nichts setzen (Einrichtung): wirft wie zieleSetzen */
@@ -68,11 +73,15 @@ export function zielePruefen(cfg) {
   if (!cfg.vorstandDaten || !cfg.vorstandskalender) {
     throw new Error('Konfiguration: „vorstandDaten“ und „vorstandskalender“ müssen eingetragen sein.');
   }
-  for (const id of [cfg.vorstandDaten, cfg.vorstandskalender, cfg.protokollDoc].filter(Boolean)) {
+  for (const id of [cfg.vorstandDaten, cfg.finanzDaten, cfg.vorstandskalender, cfg.protokollDoc].filter(Boolean)) {
     if (nurLesen.has(id)) throw new Error(`Konfiguration: ${id} ist nur lesbar und darf kein Schreibziel sein.`);
   }
   if (cfg.protokollDoc && cfg.protokollDoc === cfg.vorstandDaten) {
     throw new Error('Konfiguration: Das Protokoll-Dokument muss ein Google-Dokument sein, nicht „Vorstand-Daten“.');
+  }
+  // Die Finanzen liegen getrennt, damit sie nur sieht, wer sie öffnen darf (V30) – in derselben Datei wäre das nichts
+  if (cfg.finanzDaten && [cfg.vorstandDaten, cfg.protokollDoc].includes(cfg.finanzDaten)) {
+    throw new Error('Konfiguration: „Vorstand-Finanzen“ muss eine eigene Tabelle sein – nicht „Vorstand-Daten“ und nicht das Protokoll-Dokument.');
   }
 }
 
@@ -89,7 +98,14 @@ function blattAus(bereich) {
   return m ? m[1] : '';
 }
 
-const ueberschreibbar = (blatt) => istBlatt(blatt) && !BLAETTER[blatt].nurAnhaengen;
+const ueberschreibbar = (blatt, liste) => istBlatt(blatt, liste) && !BLAETTER[blatt].nurAnhaengen;
+
+/** Welche Blätter in einer eingetragenen Tabelle beschrieben werden dürfen – null: keine der eingetragenen (V30) */
+function blaetterDerTabelle(id) {
+  if (id === ziele.vorstandDaten) return blaetterIn('daten', { finanzGetrennt: !!ziele.finanzDaten });
+  if (ziele.finanzDaten && id === ziele.finanzDaten) return blaetterIn('finanzen');
+  return null;
+}
 
 /** 1 → A, 21 → U, 27 → AA */
 function spaltenBuchstabe(n) {
@@ -110,7 +126,7 @@ function blaetterAnlegenErlaubt(method, path, body) {
     const neu = r?.addSheet;
     const p = neu?.properties || {};
     return art.length === 1 && art[0] === 'addSheet' && Object.keys(neu || {}).every((k) => k === 'properties')
-      && istBlatt(p.title) && Object.keys(p).every((k) => ['title', 'gridProperties'].includes(k))
+      && istBlatt(p.title, einrichtungsBlaetter) && Object.keys(p).every((k) => ['title', 'gridProperties'].includes(k))
       && Object.keys(p.gridProperties || {}).every((k) => k === 'frozenRowCount');
   });
 }
@@ -120,7 +136,7 @@ function kopfzeileErlaubt(method, u, path, body) {
   const m = path.match(/^\/v4\/spreadsheets\/([^/:]+)\/values\/(.+)$/);
   if (!m || method !== 'PUT' || !einrichtungsZiel(m[1]) || u.searchParams.get('valueInputOption') !== 'RAW') return false;
   const k = m[2].match(/^'?([^'!]+)'?!A1:([A-Z]{1,2})1$/);
-  if (!k || !istBlatt(k[1])) return false;
+  if (!k || !istBlatt(k[1], einrichtungsBlaetter)) return false;
   const soll = spaltenVon(k[1]);
   const werte = body?.values;
   return k[2] === spaltenBuchstabe(soll.length) && Array.isArray(werte) && werte.length === 1
@@ -130,24 +146,25 @@ function kopfzeileErlaubt(method, u, path, body) {
 function tabelleErlaubt(method, u, path, body) {
   // /v4/spreadsheets/<id>/values:batchUpdate  oder  /v4/spreadsheets/<id>/values/<Bereich>[:append]
   const m = path.match(/^\/v4\/spreadsheets\/([^/:]+)\/values(?:(:batchUpdate)|\/(.+?)(:append)?)$/);
-  if (!m || m[1] !== ziele.vorstandDaten) return false;
+  const liste = m ? blaetterDerTabelle(m[1]) : null;
+  if (!liste) return false;
   const q = u.searchParams;
   if (m[4]) {
     // neue Zeilen anhängen – auch im „Verlauf“
-    return method === 'POST' && istBlatt(blattAus(m[3])) &&
+    return method === 'POST' && istBlatt(blattAus(m[3]), liste) &&
       q.get('valueInputOption') === 'RAW' && q.get('insertDataOption') === 'INSERT_ROWS';
   }
   if (m[3]) {
     // genau eine Zeile überschreiben
     const z = eineZeile(m[3]);
-    return method === 'PUT' && !!z && ueberschreibbar(z.blatt) && q.get('valueInputOption') === 'RAW';
+    return method === 'PUT' && !!z && ueberschreibbar(z.blatt, liste) && q.get('valueInputOption') === 'RAW';
   }
   // mehrere einzelne Zeilen gebündelt
   const data = body?.data;
   return method === 'POST' && body?.valueInputOption === 'RAW' && Array.isArray(data) && data.length > 0 &&
     data.every((d) => {
       const z = eineZeile(d?.range);
-      return !!z && ueberschreibbar(z.blatt);
+      return !!z && ueberschreibbar(z.blatt, liste);
     });
 }
 
@@ -219,7 +236,7 @@ export function assertWriteAllowed(method, url, body) {
 
   if (u.hostname === 'sheets.googleapis.com') {
     if (tabelleErlaubt(method, u, path, body)) return;
-    throw new WriteBlockedError('In „Vorstand-Daten“ nur neue Zeilen anhängen oder einzelne Zeilen ändern; alle anderen Tabellen werden nur gelesen.');
+    throw new WriteBlockedError('In „Vorstand-Daten“ und „Vorstand-Finanzen“ nur neue Zeilen ihrer eigenen Blätter anhängen oder einzelne Zeilen ändern; alle anderen Tabellen werden nur gelesen.');
   }
   if (path.startsWith('/calendar/v3/')) {
     if (kalenderErlaubt(method, path, body)) return;

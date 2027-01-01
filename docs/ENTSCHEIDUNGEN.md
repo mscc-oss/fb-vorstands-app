@@ -37,7 +37,7 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 
 **Folgen:** Einige tausend Zeilen je Blatt sind kein Problem. Neue Spalten nur hinten anfügen; in vorhandenen Tabellen ergänzt die Einrichtung die Kopfzeile mit einem Klick (V13), sonst meldet die App „Tabelle passt nicht“. Spalten rechts neben dem Schema liest und schreibt die App nicht.
 
-## V4 · Schreiben ja – aber nur in zwei Ziele (ergänzt durch V16: Protokoll-Dokument als drittes Ziel)
+## V4 · Schreiben ja – aber nur in zwei Ziele (ergänzt durch V16: Protokoll-Dokument als drittes Ziel, und V30: „Vorstand-Finanzen“)
 
 **Kontext:** Für Aufgaben und Sitzungen muss die App schreiben. Google kennt keinen Scope „nur diese eine Tabelle“, und `drive.file` reicht nicht, weil mehrere Konten in dieselbe Tabelle schreiben (es gilt nur für Dateien, die das jeweilige Konto mit der App angelegt hat).
 
@@ -59,7 +59,7 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 
 *Seit V16:* Die Notizen schreibt der Vorstand gemeinsam in ein fortlaufendes Google-Dokument; die App setzt dort je Sitzung einen Abschnitt und trägt Ergebnisse, Beschlüsse und Aufgaben ein. `protokollId` enthält jetzt den Link zu diesem Abschnitt, `Protokoll.gs` entfällt. Druckansicht, Ergebnisse und Beschlüsse je Punkt bleiben.
 
-## V6 · Finanzen nur lesen – und nur Summen (ergänzt durch V21, V24, V25, V26, V27 und V28)
+## V6 · Finanzen nur lesen – und nur Summen (ergänzt durch V21, V24, V25, V26, V27, V28 und V30)
 
 **Kontext:** Wer eine Tabelle lesen darf, kann alles darin lesen. Einzelbuchungen und Beitragsstände einzelner Personen in der App auszublenden wäre kein Schutz.
 
@@ -101,7 +101,7 @@ Einen gemeinsamen Zugangsschlüssel (OAuth-Client) mit der Mitglieder-App gibt e
 
 **Folgen:** Wer die Gruppe verlässt, verliert mit der Freigabe zugleich den Zugang zur App.
 
-## V10 · Die Einrichtung legt höchstens eine Tabelle an und schreibt nichts nach Drive (ergänzt durch V13)
+## V10 · Die Einrichtung legt höchstens eine Tabelle an und schreibt nichts nach Drive (ergänzt durch V13 und V30)
 
 **Kontext:** Das Anlegen von „Vorstand-Daten“ mit allen Blättern und Kopfzeilen von Hand ist fehleranfällig. Zugleich soll die App kein Drive-Schreibrecht bekommen.
 
@@ -342,7 +342,7 @@ Die Grafiken sind aus HTML und CSS gebaut, ohne Bibliothek (Regel 6): schmale S�
 - **Lesen mit dem Skript-Code (V25):** `Kontoauszuege.gs` erkennt die Umsätze am Kopf („Zeitraum von … bis …“ und „Kontostand“) und liest sie mit eigenen Spalten: Buchungstag, Wertstellung, Umsatzart, Betrag unter „Soll“ (mit Minus) oder „Haben“, dahinter die Währung; darunter Angaben mit rechtsbündigem Etikett. Übernommen werden Verwendungszweck (auch über mehrere Zeilen und Seiten), Gegenseite und Mandatsreferenz – IBAN, BIC und Kundenreferenz nicht. Die Buchungen kommen in die Reihenfolge älteste zuerst. Geprüft wird wie beim Auszug: Kontostand am Anfang + Buchungen = Kontostand am Ende, auf den Cent. Der Zeitraum endet spätestens am Tag, an dem die Liste erstellt wurde.
 - **Bezeichnung statt Nummer:** Im Blatt „Kontoauszuege“ steht bei Umsätzen in `auszug` „Umsätze TT.MM.JJJJ HH:MM“ – wann die Liste erstellt wurde. Daran erkennt die App sie (Liste, Karte „Stand … Uhr · Umsätze“, Cockpit) und welche Liste neuer ist. Keine neue Spalte, kein „Tabelle ergänzen“.
 - **Der offene Tag:** Wurde die Liste am letzten Tag ihres Zeitraums erstellt, speichert die App diesen Tag als eigene Zeile. Eine spätere Liste oder der Auszug ersetzt ihn einfach; die Tage davor sind vollständig und schließen auf den Cent an.
-- **Einordnen nach dem Kontostand (V25 ergänzt):** Die Buchungen bleiben während des Einlesens im Speicher; daraus rechnet die App den Saldo an jeder Stelle. Eine gespeicherte Zeile **ganz im neuen Zeitraum** ersetzt die App, wenn der neue sie erklärt: ihr alter Saldo steht dort am Anfang ihres ersten Tags, ihr neuer am Ende ihres letzten (beim offenen Tag reicht der Anfang). Reicht eine gespeicherte Zeile **von vorn** in den neuen Zeitraum, beginnt er nach ihr – an der Stelle, an der sein Saldo ihren neuen Saldo erreicht; reicht eine **von hinten** hinein, endet er vor ihr. Liegt der neue Zeitraum ganz in Eingelesenem, ist er „schon eingelesen“. Ein offener Tag aus einer **später erstellten** Liste bleibt: Die ältere endet davor. Passt der Kontostand nirgends, wird nichts gespeichert, und die Meldung nennt, ab welchem Tag ein Zeitraum das Eingelesene ersetzen würde. Am selben Tag an der Grenze anzuschließen bleibt erlaubt (Auszüge der Bank beginnen mit dem Tag, an dem der vorige endet).
+- **Einordnen nach dem Kontostand (V25 ergänzt):** Die Buchungen bleiben während des Einlesens im Speicher; daraus rechnet die App den Saldo an jeder Stelle. Eine gespeicherte Zeile **ganz im neuen Zeitraum** ersetzt die App, wenn der neue sie erklärt: ihr alter Saldo steht dort am Anfang ihres ersten Tags, ihr neuer am Ende ihres letzten (beim offenen Tag reicht der Anfang). Reicht eine gespeicherte Zeile **von vorn** in den neuen Zeitraum, beginnt er nach ihr – an der Stelle, an der sein Saldo ihren neuen Saldo erreicht; reicht eine **von hinten** hinein, endet er vor ihr. Liegt der neue Zeitraum ganz in Eingelesenem, ist er „schon eingelesen“. Ein offener Tag aus einer **später erstellten** Liste bleibt: Die ältere endet davor. Passt der Kontostand nirgends, wird nichts gespeichert, und die Meldung nennt, ab welchem Tag ein Zeitraum das Eingelesene ersetzen würde. Am selben Tag an der Grenze anzuschließen bleibt erlaubt (Auszüge der Bank beginnen mit dem Tag, an dem der vorige endet). Ergänzt am 01.01.2027: Hat dieser Tag keine Buchung oder heben sich seine auf, sagt der Saldo nichts – dann zählt, ob der neue Zeitraum den Tag schon enthält. Vorher stand ein Feiertag am Monatsersten nach einer älteren Liste doppelt da.
 - **Mehrere Dateien auf einmal:** Die App ordnet sie nach ihrem Stand (Uhrzeit der Liste, sonst Ende des Auszugs) – der neueste gewinnt; noch nicht gespeicherte Zeilen einer früheren Datei ersetzt eine spätere im selben Durchgang.
 - **Kassenbuch (V24 ergänzt):** Das Skript liest die Umsätze ebenso. Doppelte verhindert weiter die Kennung; dazu ein zweiter Abgleich, der nur im Speicher läuft: Tag, Betrag und die Wörter der Gegenseite ohne Reihenfolge – je Zeile im Kassenbuch einmal, nur für eingelesene Zeilen (von Hand Eingetragenes zählt nicht). So bleibt eine Buchung einfach, auch wenn Auszug und Umsätze den Namen verschieden schreiben („Nachname, Vorname“). Eine Lücke meldet das Skript nicht mehr, wenn eine Datei mitten in einer schon eingelesenen beginnt; der Auszug davor darf am selben Tag enden, an dem der nächste beginnt.
 
@@ -393,3 +393,23 @@ Der Klicktest stellt das nach. Chrome beantwortet solche Abrufe sogar, bevor „
 - Die Regeln stecken im neuen Service Worker. Darum schützen sie schon den Wechsel von V28 auf diese Version.
 - Abgesichert durch `tests/service-worker.test.mjs`: gemerkt vor dem Wechsel, spät gestartete alte Seite, Neustart des Service Workers, Aufräumen, wartende neuere Version, Wechsel ohne Merkzettel, `no-cache`.
 - Abgesichert durch den Klicktest `versionswechsel`: Die neue Version übernimmt, während zwei Seiten laufen. Nachgeladene Module kommen dann aus der Version der jeweiligen Seite, und eine neue Seite läuft ganz mit der neuen. Nach dem Neuladen ist auch das schon Geladene neu, und erst danach verschwindet der alte Speicher.
+
+## V30 · Finanzen in eigener Tabelle – Zugang zur App auch ohne Finanzen
+
+**Kontext:** Der Aktivenvorstand (`aktivenvorstand@…`) soll die App nutzen wie alle, aber keine Finanzen sehen. Bisher gab es nur „Zugang“ oder „kein Zugang“, und die eingelesenen Kontoauszüge samt Stichworten lagen in „Vorstand-Daten“ – auch im „Verlauf“, der jeden Betrag festhält. Wer eine Tabelle lesen darf, kann alles darin lesen (V6); Ausblenden in der App wäre kein Schutz. Auch Löschen genügte nicht: Wer bearbeiten darf, sieht den Versionsverlauf der Datei.
+
+**Entscheidung:**
+- **Eigene Tabelle „Vorstand-Finanzen“** (`finanzDaten`) mit Kontoauszuege, Stichworte und eigenem Verlauf. Welches Blatt wo liegt, steht in `schema.js`; Tabellen-Schicht und Wächter lassen in jede Tabelle nur ihre eigenen Blätter. Ohne Eintrag bleibt alles wie vor V30.
+- **Google entscheidet, die App richtet sich danach.** Sie fragt beim Start, ob das Konto die Tabelle öffnen darf, und zeigt sonst weder Menüpunkt noch Kassenstände. Keine Rollenliste in der Konfiguration, die von den Freigaben abweichen könnte. Unbekannt heißt: nicht zeigen.
+- **Umzug durch zwei neue Tabellen** statt Aufräumen der alten („Finanzen trennen“ in der Einrichtung). Neue Dateien haben keinen Versionsverlauf mit Finanzen, der Wächter braucht kein Lösch- oder Umbaurecht, und die alte Tabelle bleibt als Sicherung. Kennungen bleiben, also auch alle Verknüpfungen. Nach dem Anlegen vergleicht die App jede Zeile.
+- **Prüfung der Freigaben:** `gruppeOhneFinanzen` in der Konfiguration dient den Einladungen und der Einrichtung. Sie warnt, wenn diese Gruppe eine Finanzdatei öffnen kann oder in „Vorstand-Daten“ noch Finanzdaten stehen.
+- **Gemeinsam bleiben** Sitzungen, Beschlüsse, Protokoll-Dokument und Vermietungen (mit Mieten) – so entschieden vom Vorstand. Der Aktivenvorstand schreibt wie alle.
+
+**Verworfen:** nur in der App ausblenden (in Google lesbar); Blätter in „Vorstand-Daten“ schützen (Schutz verhindert das Ändern, nicht das Lesen); eine zweite App.
+
+**Folgen:**
+- Die Finanzübersicht muss ebenfalls in die Ablage „Vorstand-Finanzen“; Ablagen und Freigaben legt weiter ein Mensch an (V4). Reihenfolge in `EINRICHTUNG.md`, Abschnitt 6d.
+- Wer in beiden Gruppen ist, sieht die Finanzen; das kann die App nicht erkennen.
+- Was während des Umzugs in die alte Tabelle geschrieben wird, fehlt in den neuen.
+- Steht in Protokoll, Beschlüssen oder Aufgaben etwas über Geld, sehen es alle.
+- Kein neuer Scope, keine Änderung der CSP. Tests: `tests/finanzzugang.test.mjs`, Wächter, Klicktest `finanzzugang_pruefen`.

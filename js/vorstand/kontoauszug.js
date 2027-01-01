@@ -210,6 +210,24 @@ function erklaert(t, x) {
 }
 
 /**
+ * Die gespeicherte Zeile x ist ein einzelner Tag an der Grenze von t, und die Salden passen aneinander: Schließt sie nur
+ * an – oder steht ihr Tag schon in t? Solange sich der Saldo an dem Tag ändert, schließt sie an. Ändert er sich nicht
+ * (am Feiertag keine Buchung, oder die Buchungen heben sich auf), zählt, ob t sie enthält: vom selben Saldo aus ebenso
+ * viele Buchungen zum selben Saldo. Eine Zeile ohne Buchungen steht damit immer schon in t.
+ */
+function schliesstAn(t, x) {
+  const saldo = cent(x.alterSaldo);
+  if (saldo !== cent(x.neuerSaldo)) return true;
+  const g = GELESEN.get(t);
+  if (!g) return x.buchungen > 0 && !t.teile.some((y) => y.von === x.von && y.bis === x.bis && y.buchungen === x.buchungen);
+  const { l, p, q } = g;
+  for (let i = Math.max(p, anfangVon(l, x.von)); i + x.buchungen <= Math.min(q, endeVon(l, x.bis)); i++) {
+    if (saldoBei(l, i) === saldo && saldoBei(l, i + x.buchungen) === saldo) return false;
+  }
+  return true;
+}
+
+/**
  * Den Zeitraum von t zwischen die gespeicherten Zeilen setzen (V27). Reicht eine Zeile von vorn in t hinein, beginnt t
  * nach ihr – an der Stelle, an der der Saldo von t ihren neuen Saldo erreicht (am liebsten am Ende ihres letzten Tags);
  * reicht eine von hinten hinein, endet t vor ihr – ebenso vor einem offenen Tag aus einer später erstellten Liste: Den
@@ -268,8 +286,8 @@ function platzieren(s, zeilen) {
   const alte = [];
   for (const x of zeilen) {
     if (x.von < t.von || x.bis > t.bis || neuer(x)) continue;
-    if (x.bis === t.von && cent(x.neuerSaldo) === t.teile[0].alterSaldo) continue;
-    if (x.von === t.bis && cent(x.alterSaldo) === t.teile.at(-1).neuerSaldo) continue;
+    if (x.bis === t.von && cent(x.neuerSaldo) === t.teile[0].alterSaldo && schliesstAn(t, x)) continue;
+    if (x.von === t.bis && cent(x.alterSaldo) === t.teile.at(-1).neuerSaldo && schliesstAn(t, x)) continue;
     if (!erklaert(t, x)) return { status: 'ueberschneidet', mit: x };
     alte.push(x);
   }

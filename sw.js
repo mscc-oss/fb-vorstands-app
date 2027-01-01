@@ -55,6 +55,7 @@ const CORE = [
   './js/vorstand/schema.js',
   './js/vorstand/sterbetafel.js',
   './js/vorstand/tabelle.js',
+  './js/vorstand/trennen.js',
   './js/vorstand/waechter.js',
   './js/vorstand/zimmer.js',
   './assets/skyline-1000.webp',

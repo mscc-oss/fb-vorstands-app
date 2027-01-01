@@ -7,13 +7,14 @@ import {
   config, saveOverride, clearOverride, hasOverride, publicConfigContent, privateConfigContent, isGoogleConfigured, currentBaseUrl,
 } from '../config.js';
 import * as auth from '../auth.js';
-import { BLAETTER, spaltenVon } from '../vorstand/schema.js';
+import { blaetterIn, spaltenVon } from '../vorstand/schema.js';
+import { finanzReste, finanzenTrennen, tabelleAlsAnfrage, TITEL_DATEN, TITEL_FINANZEN } from '../vorstand/trennen.js';
 import { inEinrichtung, zielePruefen } from '../vorstand/waechter.js';
 import { adressenAusZeilen, adressBlatt } from '../vorstand/adressen.js';
 import { finanzenAusZeilen, FINANZ_BLAETTER, kassen } from '../vorstand/finanzen.js';
 import { query } from '../backend/backend.js';
 import { spalte } from '../vorstand/tabelle.js';
-import { eingabe, textfeld, DATEN_SCHLUESSEL } from './teile.js';
+import { eingabe, textfeld, DATEN_SCHLUESSEL, FINANZEN_SCHLUESSEL } from './teile.js';
 import { GOOGLE_G } from '../icons.js';
 import { idAus } from '../lib/text.js';
 import { privateConfigTesten, validatePrivateConfig } from '../lib/konfiguration.js';
@@ -42,6 +43,7 @@ export function werteAusFormular(d, basis = config) {
   }
   return {
     vorstandDaten: idAus(d.vorstandDaten),
+    finanzDaten: idAus(d.finanzDaten),
     vorstandskalender: String(d.vorstandskalender || '').trim(),
     protokollDoc: idAus(d.protokollDoc),
     verbindungskalender: String(d.verbindungskalender || '').trim(),
@@ -51,6 +53,7 @@ export function werteAusFormular(d, basis = config) {
     finanzen,
     ordner: { protokolle: idAus(d.ordnerProtokolle), vertraege: idAus(d.ordnerVertraege) },
     vorstandGruppe: String(d.vorstandGruppe || '').trim().toLowerCase(),
+    gruppeOhneFinanzen: String(d.gruppeOhneFinanzen || '').trim().toLowerCase(),
     admins: zeilen(String(d.admins || '').replace(/[,;]/g, '\n')).map((x) => x.toLowerCase()),
     rollen,
   };
@@ -68,6 +71,45 @@ function fehlerText(e) {
   return e?.message || String(e);
 }
 
+/** Sind in einer Tabelle alle Blätter mit passender Kopfzeile da? → { ok, text, details, reparatur, blaetter: [alle Titel] } */
+async function aufbauPruefen(anfrage, id, soll) {
+  const meta = await anfrage('GET', `${SHEETS}/${enc(id)}${query({ fields: 'properties.title,sheets.properties.title' })}`);
+  const blaetter = (meta.sheets || []).map((s) => s.properties?.title);
+  const titel = meta.properties?.title || id;
+  const fehlen = soll.filter((b) => !blaetter.includes(b));
+  const da = soll.filter((b) => blaetter.includes(b));
+  const r = da.length ? await anfrage('GET', `${SHEETS}/${enc(id)}/values:batchGet${query({ ranges: da.map((b) => `'${b}'!1:1`) })}`) : { valueRanges: [] };
+  const kopf = (i) => (r.valueRanges?.[i]?.values?.[0] || []).map((v) => String(v ?? '').trim());
+  const falsch = da.filter((b, i) => spaltenVon(b).some((k, j) => kopf(i)[j] !== k));
+  // Kopfzeile aus einer älteren Version: stimmt, nur fehlen hinten neue Spalten – lässt sich ergänzen
+  const kurz = falsch.filter((b) => {
+    const ist = kopf(da.indexOf(b)).filter(Boolean);
+    return ist.length > 0 && ist.length < spaltenVon(b).length && ist.every((k, j) => k === spaltenVon(b)[j]);
+  });
+  if (!fehlen.length && !falsch.length) return { ok: 'ok', text: `„${titel}“: alle ${da.length} Blätter mit passender Kopfzeile.`, details: [], reparatur: null, blaetter };
+  return {
+    ok: 'err',
+    text: 'Die Tabelle passt nicht zum Aufbau der App.',
+    details: [
+      ...fehlen.map((b) => `Blatt „${b}“ fehlt`),
+      ...falsch.map((b) => `Kopfzeile von „${b}“ passt nicht – erwartet: ${spaltenVon(b).join(', ')}`),
+    ],
+    reparatur: fehlen.length || kurz.length ? { tabelle: id, soll, fehlen, kurz } : null,
+    blaetter,
+  };
+}
+
+/** Kann die Gruppe ohne Finanzen diese Datei öffnen (V30)? 'ja' | 'nein' | '' (für dieses Konto nicht zu sehen) */
+async function gruppeDarf(anfrage, id, gruppe) {
+  try {
+    const r = await anfrage('GET', `${DRIVE}/files/${enc(id)}/permissions${query({ fields: 'permissions(type,emailAddress,domain,role)', pageSize: 100, supportsAllDrives: true })}`);
+    // für alle in der Domain oder mit dem Link freigegeben heißt: auch für diese Gruppe
+    return (r.permissions || []).some((p) => ['domain', 'anyone'].includes(p.type) || String(p.emailAddress || '').toLowerCase() === gruppe) ? 'ja' : 'nein';
+  } catch {
+    return '';
+  }
+}
+
 /** Alles lesend prüfen. Liefert [{ name, ok: 'ok'|'warn'|'err'|'aus', text, details }] */
 export async function pruefen(anfrage, w) {
   const out = [];
@@ -83,28 +125,53 @@ export async function pruefen(anfrage, w) {
     add('Vorstand-Daten', 'err', 'Nicht eingetragen – ohne diese Tabelle startet die App nicht.');
   } else {
     try {
-      const meta = await anfrage('GET', `${SHEETS}/${enc(w.vorstandDaten)}${query({ fields: 'properties.title,sheets.properties.title' })}`);
-      const blaetter = (meta.sheets || []).map((s) => s.properties?.title);
-      const soll = Object.keys(BLAETTER);
-      const fehlen = soll.filter((b) => !blaetter.includes(b));
-      const da = soll.filter((b) => blaetter.includes(b));
-      const r = da.length ? await anfrage('GET', `${SHEETS}/${enc(w.vorstandDaten)}/values:batchGet${query({ ranges: da.map((b) => `'${b}'!1:1`) })}`) : { valueRanges: [] };
-      const kopf = (i) => (r.valueRanges?.[i]?.values?.[0] || []).map((v) => String(v ?? '').trim());
-      const falsch = da.filter((b, i) => spaltenVon(b).some((k, j) => kopf(i)[j] !== k));
-      // Kopfzeile aus einer älteren Version: stimmt, nur fehlen hinten neue Spalten – lässt sich ergänzen
-      const kurz = falsch.filter((b) => {
-        const ist = kopf(da.indexOf(b)).filter(Boolean);
-        return ist.length > 0 && ist.length < spaltenVon(b).length && ist.every((k, j) => k === spaltenVon(b)[j]);
-      });
-      if (!fehlen.length && !falsch.length) add('Vorstand-Daten', 'ok', `„${meta.properties?.title || w.vorstandDaten}“: alle ${da.length} Blätter mit passender Kopfzeile.`);
-      else {
-        add('Vorstand-Daten', 'err', 'Die Tabelle passt nicht zum Aufbau der App.', [
-          ...fehlen.map((b) => `Blatt „${b}“ fehlt`),
-          ...falsch.map((b) => `Kopfzeile von „${b}“ passt nicht – erwartet: ${spaltenVon(b).join(', ')}`),
-        ], fehlen.length || kurz.length ? { tabelle: w.vorstandDaten, fehlen, kurz } : null);
-      }
+      const r = await aufbauPruefen(anfrage, w.vorstandDaten, blaetterIn('daten', { finanzGetrennt: !!w.finanzDaten }));
+      // Getrennt (V30) heißt: in „Vorstand-Daten“ steht nichts mehr über Finanzen – sonst sähe es jeder mit Zugang zur App
+      const reste = w.finanzDaten ? await finanzReste(anfrage, w.vorstandDaten, r.blaetter) : { blaetter: [], verlauf: 0 };
+      if (reste.blaetter.length || reste.verlauf) {
+        add('Vorstand-Daten', 'err', 'Hier stehen noch Finanzdaten – wer die App nutzt, kann sie in Google lesen. „Finanzen trennen“ legt eine Tabelle ohne sie an.', [
+          ...reste.blaetter.map((b) => `Blatt „${b}“`), ...(reste.verlauf ? [`${reste.verlauf} Einträge über Finanzen im „Verlauf“`] : []), ...r.details,
+        ], r.reparatur);
+      } else add('Vorstand-Daten', r.ok, r.text, r.details, r.reparatur);
     } catch (e) {
       add('Vorstand-Daten', 'err', fehlerText(e));
+    }
+  }
+
+  // Eigene Tabelle für die Finanzen (V30): Zugang regelt allein ihre Freigabe
+  if (w.finanzDaten) {
+    try {
+      const r = await aufbauPruefen(anfrage, w.finanzDaten, blaetterIn('finanzen'));
+      add('Vorstand-Finanzen', r.ok, r.text, r.details, r.reparatur);
+    } catch (e) {
+      const zu = e?.status === 403 || e?.status === 404;
+      add('Vorstand-Finanzen', zu ? 'warn' : 'err', zu ? 'Für dich nicht lesbar – richtig so, wenn du die Finanzen nicht sehen sollst; sonst ID und Freigabe prüfen.' : fehlerText(e));
+    }
+  } else if (w.gruppeOhneFinanzen) {
+    add('Vorstand-Finanzen', 'err', `Nicht eingetragen: Kontoauszüge und Stichworte liegen in „Vorstand-Daten“ und wären für ${w.gruppeOhneFinanzen} lesbar. Erst „Finanzen trennen“, dann die Gruppe freigeben.`);
+  } else add('Vorstand-Finanzen', 'aus', 'Nicht eingetragen (freiwillig) – dann sehen alle mit Zugang zur App auch die Finanzen.');
+
+  // Gruppe ohne Finanzen (V30): Die Dateien mit Finanzen dürfen für sie nicht freigegeben sein
+  if (w.gruppeOhneFinanzen) {
+    if (w.gruppeOhneFinanzen === w.vorstandGruppe) add('Gruppe ohne Finanzen', 'err', 'Das ist dieselbe Gruppe wie die des Vorstands – bitte die Gruppe eintragen, die keine Finanzen sehen soll.');
+    else {
+      const dateien = [['Vorstand-Finanzen', w.finanzDaten], ['Finanzübersicht', w.finanzuebersicht],
+        ...Object.entries(w.finanzen || {}).map(([k, f]) => [`Kassenbuch ${k.toUpperCase()}`, f?.kassenbuch])].filter(([, id]) => id);
+      const darf = await Promise.all(dateien.map(([, id]) => gruppeDarf(anfrage, id, w.gruppeOhneFinanzen)));
+      const namen = (antwort) => dateien.filter((_, i) => darf[i] === antwort).map(([n]) => `„${n}“`);
+      const offen = namen('ja');
+      const unklar = namen('');
+      if (offen.length) {
+        add('Gruppe ohne Finanzen', 'err', `${w.gruppeOhneFinanzen} kann ${offen.join(' und ')} öffnen – legt sie in eine eigene Ablage, die nur für den Vorstand mit Finanzen freigegeben ist.`);
+      } else {
+        const daten = w.vorstandDaten ? await gruppeDarf(anfrage, w.vorstandDaten, w.gruppeOhneFinanzen) : '';
+        add('Gruppe ohne Finanzen', unklar.length || daten === 'nein' ? 'warn' : 'ok', [
+          unklar.length < dateien.length ? `${w.gruppeOhneFinanzen} ist für keine lesbare Finanzdatei freigegeben.` : '',
+          unklar.length ? `Freigaben für dich nicht zu sehen: ${unklar.join(', ')}.` : '',
+          daten === 'nein' ? '„Vorstand-Daten“ ist für sie noch nicht freigegeben – ohne Zugriff auf die Ablage „Vorstand“ startet die App dort nicht.' : '',
+          'Wer zugleich in der Gruppe des Vorstands ist, sieht die Finanzen trotzdem.',
+        ].filter(Boolean).join(' '));
+      }
     }
   }
 
@@ -212,7 +279,7 @@ const ZEICHEN = { ok: 'checkCircle', warn: 'alert', err: 'x', aus: 'minus' };
 function ergebnisListe(liste) {
   return html`<ul class="res-status">${liste.map((r) => html`<li class="${r.ok === 'ok' ? 'is-set' : ''} res-${r.ok}">${icon(ZEICHEN[r.ok])}<span><strong>${r.name}:</strong> ${r.text}
     ${r.details.length ? html`<ul class="check-lines">${r.details.map((d) => html`<li>${d}</li>`)}</ul>` : ''}
-    ${r.reparatur ? html`<span class="row wrap" style="margin-top:.5rem"><button type="button" class="btn btn-sm btn-primary" data-action="tabelle-ergaenzen">${icon('tool', 'icon-sm')}Tabelle ergänzen</button>
+    ${r.reparatur ? html`<span class="row wrap" style="margin-top:.5rem"><button type="button" class="btn btn-sm btn-primary" data-action="tabelle-ergaenzen" data-name="${r.name}">${icon('tool', 'icon-sm')}Tabelle ergänzen</button>
       <span class="small muted">${[...r.reparatur.fehlen.map((b) => `Blatt „${b}“ anlegen`), ...r.reparatur.kurz.map((b) => `Kopfzeile von „${b}“ ergänzen`)].join(' · ')}</span></span>` : ''}</span></li>`)}</ul>`;
 }
 
@@ -220,7 +287,7 @@ function ergebnisListe(liste) {
  * Fehlende Blätter des Schemas anlegen und Kopfzeilen schreiben (V13) – nur auf Klick, nur in der eingetragenen
  * Tabelle, nur genau die Spaltennamen des Schemas. Vorhandene Daten bleiben unberührt.
  */
-async function tabelleErgaenzen(anfrage, { tabelle, fehlen, kurz }) {
+async function tabelleErgaenzen(anfrage, { tabelle, soll: blaetter, fehlen, kurz }) {
   await inEinrichtung(async () => {
     if (fehlen.length) {
       await anfrage('POST', `${SHEETS}/${enc(tabelle)}:batchUpdate`, {
@@ -231,7 +298,7 @@ async function tabelleErgaenzen(anfrage, { tabelle, fehlen, kurz }) {
       const soll = spaltenVon(b);
       await anfrage('PUT', `${SHEETS}/${enc(tabelle)}/values/${enc(`'${b}'!A1:${spalte(soll.length)}1`)}${query({ valueInputOption: 'RAW' })}`, { values: [soll] });
     }
-  }, { tabelle });
+  }, { tabelle, blaetter });
 }
 
 /** Admins vorbelegen: Wer die App zum ersten Mal einrichtet (noch keine Admins), ist selbst Admin. */
@@ -300,6 +367,11 @@ export default async function einrichtung(ctx) {
           <button type="button" class="btn" data-action="tabelle-anlegen" style="margin-bottom:.875rem">${icon('plus', 'icon-sm')}Neu anlegen</button>
         </div>
         <div data-neu-tabelle></div>
+        <div class="row wrap" style="align-items:flex-end">
+          <div class="grow">${eingabe('finanzDaten', 'Tabelle „Vorstand-Finanzen“ (freiwillig)', { wert: c.finanzDaten || '', platzhalter: 'ID oder Adresse der Tabelle', hint: 'Kontoauszüge und Stichworte getrennt vom Rest – nur wer diese Tabelle öffnen darf, sieht die Finanzen' })}</div>
+          <button type="button" class="btn" data-action="finanzen-trennen" style="margin-bottom:.875rem">${icon('lock', 'icon-sm')}Finanzen trennen</button>
+        </div>
+        <div data-neu-finanzen></div>
         ${eingabe('vorstandskalender', 'Vorstandskalender (Kalender-ID)', { wert: c.vorstandskalender, platzhalter: '…@group.calendar.google.com', hint: 'Google Kalender → Einstellungen des Kalenders → „Kalender integrieren“' })}
         <div class="row wrap" style="align-items:flex-end">
           <div class="grow">${eingabe('protokollDoc', 'Protokoll-Dokument (Google Docs, freiwillig)', { wert: c.protokollDoc || '', platzhalter: 'ID oder Adresse des Dokuments', hint: 'ein fortlaufendes Dokument für alle Sitzungen – Notizen schreibt ihr dort gemeinsam' })}</div>
@@ -321,6 +393,7 @@ export default async function einrichtung(ctx) {
       ${sectionTitle('Vorstand')}
       <div class="card card-pad">
         ${eingabe('vorstandGruppe', 'Google-Gruppe des Vorstands', { wert: c.vorstandGruppe, typ: 'email', hint: 'für Einladungen per E-Mail; dieselbe Gruppe bekommt die Ablage „Vorstand“ freigegeben' })}
+        ${eingabe('gruppeOhneFinanzen', 'Google-Gruppe ohne Finanzen (freiwillig)', { wert: c.gruppeOhneFinanzen || '', typ: 'email', platzhalter: 'aktivenvorstand@…', hint: 'nutzt die App, sieht aber keine Finanzen; bekommt die Ablage „Vorstand“ freigegeben, nicht die der Finanzen, und die Einladungen zu Sitzungen' })}
         ${textfeld('admins', 'Admins (eine E-Mail-Adresse je Zeile)', { wert: adminsVorschlag(c, app).join('\n'), zeilen: 2, hint: 'dürfen die Einrichtung öffnen – mindestens du selbst' })}
         ${textfeld('rollen', 'Ämter (je Zeile: E-Mail-Adresse = Amt)', { wert: Object.entries(c.rollen || {}).map(([e, a]) => `${e} = ${a}`).join('\n'), zeilen: 6, platzhalter: 'x@frankonia-brunonia.de = x – Sprecher' })}
       </div>
@@ -379,14 +452,14 @@ export default async function einrichtung(ctx) {
   });
 
   on(el, 'click', '[data-action=tabelle-ergaenzen]', async (e, btn) => {
-    const r = ergebnis.find((x) => x.reparatur)?.reparatur;
+    const r = ergebnis.find((x) => x.reparatur && x.name === btn.dataset.name)?.reparatur;
     if (!r) return;
     const was = [...r.fehlen.map((b) => `das Blatt „${b}“ anlegen`), ...r.kurz.map((b) => `die Kopfzeile von „${b}“ ergänzen`)].join(', ');
-    if (!(await confirmDialog(`In „Vorstand-Daten“ ${was}? Vorhandene Einträge bleiben unverändert.`, { title: 'Tabelle ergänzen', ok: 'Ergänzen' }))) return;
+    if (!(await confirmDialog(`In „${btn.dataset.name}“ ${was}? Vorhandene Einträge bleiben unverändert.`, { title: 'Tabelle ergänzen', ok: 'Ergänzen' }))) return;
     setBusy(btn, true, 'Ergänze …');
     try {
       await tabelleErgaenzen(app.backend.anfrage, r);
-      await app.forget(DATEN_SCHLUESSEL);
+      await Promise.all([app.forget(DATEN_SCHLUESSEL), app.forget(FINANZEN_SCHLUESSEL)]);
       toast('Tabelle ergänzt');
       await pruefenZeigen();
     } catch (err) {
@@ -399,20 +472,42 @@ export default async function einrichtung(ctx) {
     if (!(await confirmDialog('Eine neue Tabelle „Vorstand-Daten“ mit allen Blättern und Kopfzeilen in deinem Google Drive anlegen? Danach verschiebst du sie in die Ablage „Vorstand“.', { title: 'Tabelle anlegen', ok: 'Anlegen' }))) return;
     setBusy(btn, true, 'Lege an …');
     try {
-      const body = {
-        properties: { title: 'Vorstand-Daten', locale: 'de_DE', timeZone: 'Europe/Berlin' },
-        sheets: Object.keys(BLAETTER).map((b, i) => ({
-          properties: { title: b, index: i, gridProperties: { frozenRowCount: 1 } },
-          data: [{ startRow: 0, startColumn: 0, rowData: [{ values: spaltenVon(b).map((s) => ({ userEnteredValue: { stringValue: s }, userEnteredFormat: { textFormat: { bold: true } } })) }] }],
-        })),
-      };
-      const r = await inEinrichtung(() => app.backend.anfrage('POST', SHEETS, body));
+      const blaetter = blaetterIn('daten', { finanzGetrennt: !!werte().finanzDaten });
+      const r = await inEinrichtung(() => app.backend.anfrage('POST', SHEETS, tabelleAlsAnfrage('Vorstand-Daten', Object.fromEntries(blaetter.map((b) => [b, [spaltenVon(b)]])))));
       form.elements.vorstandDaten.value = r.spreadsheetId;
       setHtml(el.querySelector('[data-neu-tabelle]'), notice('green', 'Tabelle angelegt',
         'Sie liegt in deinem Google Drive. Verschiebe sie jetzt in die geteilte Ablage „Vorstand“ – die ID bleibt dabei gleich und ist schon eingetragen.',
         r.spreadsheetUrl ? html`<p style="margin-top:.5rem"><a href="${r.spreadsheetUrl}" target="_blank" rel="noopener">${icon('external', 'icon-sm')} Tabelle öffnen</a></p>` : ''));
     } catch (err) {
       showError(err);
+    } finally {
+      setBusy(btn, false);
+    }
+  });
+
+  // Finanzen trennen (V30): zwei neue Tabellen aus der bisherigen; sie selbst bleibt unverändert
+  on(el, 'click', '[data-action=finanzen-trennen]', async (e, btn) => {
+    const w = werte();
+    if (!w.vorstandDaten) { toast('Bitte zuerst „Vorstand-Daten“ eintragen.', { type: 'err' }); return; }
+    if (!(await confirmDialog(`Die App legt in deinem Google Drive neue Tabellen an: „${TITEL_FINANZEN}“ mit Kontoauszügen und Stichworten und, falls „Vorstand-Daten“ Finanzdaten enthält, „${TITEL_DATEN}“ mit allem anderen. Eure bisherige Tabelle bleibt unverändert. Bis zum Wechsel sollte niemand etwas eintragen.`,
+      { title: 'Finanzen trennen', ok: 'Trennen' }))) return;
+    setBusy(btn, true, 'Trenne …');
+    try {
+      const r = await inEinrichtung(() => finanzenTrennen(app.backend.anfrage, w.vorstandDaten));
+      form.elements.finanzDaten.value = r.finanzen.id;
+      if (r.daten) form.elements.vorstandDaten.value = r.daten.id;
+      const link = (url, name) => (url && app.mode !== 'demo' ? html`<a href="${url}" target="_blank" rel="noopener">${name}</a>` : html`<strong>${name}</strong>`);
+      setHtml(el.querySelector('[data-neu-finanzen]'), notice('green', 'Finanzen getrennt',
+        `${r.daten ? `Alle Zeilen geprüft: ${r.daten.zeilen} ohne Finanzen, ${r.finanzen.zeilen} mit.` : 'Die Finanztabelle ist angelegt.'} Die neuen IDs sind oben eingetragen. So geht es weiter:`,
+        html`<ol class="check-lines" data-schritte>
+          <li>In Google Drive eine geteilte Ablage „Vorstand-Finanzen“ anlegen, nur für ${w.vorstandGruppe || 'die Gruppe des Vorstands'} freigeben und ${link(r.finanzen.url, TITEL_FINANZEN)} dorthin verschieben – auch die Finanzübersicht.</li>
+          ${r.daten ? html`<li>${link(r.daten.url, TITEL_DATEN)} in die Ablage „Vorstand“ verschieben. Die bisherige ${link(`https://docs.google.com/spreadsheets/d/${w.vorstandDaten}/edit`, 'Vorstand-Daten')} aus dieser Ablage heraus zu den Finanzen verschieben – sie enthält noch alles.</li>` : ''}
+          <li>Unten <strong>config_vorstand.json</strong> herunterladen und in Drive als neue Version hochladen. Danach starten alle die App neu.</li>
+          <li>Erst jetzt ${w.gruppeOhneFinanzen || 'die Gruppe ohne Finanzen'} zur Ablage „Vorstand“ hinzufügen, ihr den Vorstandskalender („Änderungen an Terminen vornehmen“) und das Adressverzeichnis (nur lesen) freigeben und hier noch einmal prüfen.</li>
+        </ol>
+        ${r.weitere.length ? html`<p class="small">Nicht mitgenommen, weil sie nicht zur App gehören: ${r.weitere.map((b) => `„${b}“`).join(', ')}.</p>` : ''}`));
+    } catch (err) {
+      showError(err, 'Finanzen nicht getrennt');
     } finally {
       setBusy(btn, false);
     }

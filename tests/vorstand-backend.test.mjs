@@ -436,7 +436,7 @@ gleich('Wächter: bei der Übernahme nichts blockiert', nachbau.blockiert.length
   const zk = await zaehle(() => ohneUebersicht.finanzen());
   pruefe('ohne Finanzübersicht: nur die Kontoauszüge, eine Anfrage', zk.n === 1 && !zk.r.uebersicht && zk.r.verbaende.length === 0
     && kassen(zk.r, { immer: ['AHV', 'HBV'] }).map((v) => `${v.verband}:${v.quelle}`).join() === 'AHV:kontoauszug,HBV:kontoauszug');
-  const vd = nachbau.daten.tabellen[cfg.vorstandDaten];
+  const vd = nachbau.daten.tabellen[cfg.finanzDaten];
   const auszugBlatt = vd.Kontoauszuege;
   delete vd.Kontoauszuege;
   const zk2 = await zaehle(() => ohneUebersicht.finanzen());

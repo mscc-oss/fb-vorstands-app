@@ -3,7 +3,7 @@
 // Änderungen gelten bis zum Neuladen. Daten sind relativ zum heutigen Tag, damit die Demo immer aktuell wirkt.
 import { googleNachbau, dokumentAus, dokumentAlsGoogle, dokumentAendern } from '../vorstand/nachbau.js';
 import { assertWriteAllowed, zieleSetzen } from '../vorstand/waechter.js';
-import { BLAETTER, spaltenVon, datensatzZuZeile } from '../vorstand/schema.js';
+import { BLAETTER, blaetterIn, spaltenVon, datensatzZuZeile } from '../vorstand/schema.js';
 import { topsVon, sitzungsBeschreibung } from '../vorstand/logik.js';
 import {
   abschnittAnfragen, ersetzenAnfragen, bereicheVon, dokEnde, letzterAbsatzLeer, ueberschriftBei, anwesendText, ergebnisseText,
@@ -164,8 +164,11 @@ export function demoDaten(jetzt = new Date()) {
   // Kontoauszüge (V25, V26, nur Summen je Monat und Kategorie), je Monat einer, der letzte bis vor drei Tagen. Der AHV
   // hat zwei Jahre Auszüge (dazu sein Kassenbuch, das jünger ist – es bleibt die Quelle seiner Karte); der HBV führt
   // seine Kasse nicht in Google Tabellen: Seinen Stand gibt es nur aus den Auszügen dieses Jahres, der erste schließt an
-  // die Jahresabrechnung des Vorjahres an (Guthaben 36.739,60 € am 31.12.). Konten, Posten und Beträge sind erfunden.
-  const ende = new Date(Math.max(addDays(h, -3), new Date(h.getFullYear(), 0, 1)));
+  // die Jahresabrechnung des Vorjahres an (Guthaben 36.739,60 € am 31.12.) und reicht mindestens bis zum 1. Januar.
+  // Konten, Posten und Beträge sind erfunden.
+  const ahvEnde = addDays(h, -3);
+  const neujahr = new Date(h.getFullYear(), 0, 1);
+  const hbvEnde = new Date(Math.max(ahvEnde, neujahr));
   // Eigene Stichworte (V28): eine Zeile für den AHV; die Auszüge sind nach ihnen eingeordnet (Stand in „regeln“)
   const stichworte = [{ id: 'sw1', verband: 'AHV', kategorie: 'Bundesbote', stichworte: 'Bundesbote, Rundbrief', nur: 'ausgaben' }];
   stichworte.forEach((z) => neu('Stichworte', z, -120, V.thomas));
@@ -173,7 +176,7 @@ export function demoDaten(jetzt = new Date()) {
   const katText = (posten) => Object.entries(posten).sort((a, b) => a[0].localeCompare(b[0], 'de'))
     .map(([name, [ein, aus]]) => `${name}=${euroText(ein)}/${euroText(aus)}`).join('; ');
   /** je Monat ein Auszug; `posten(jahr, monat 1–12, i)` → { Kategorie: [Einnahmen, Ausgaben] } in Cent */
-  const auszuege = (verband, konto, kuerzel, ab, saldoAnfang, posten, buchungen, wer) => {
+  const auszuege = (verband, konto, kuerzel, ab, ende, saldoAnfang, posten, buchungen, wer) => {
     let saldo = saldoAnfang;
     let i = 0;
     for (let m = new Date(ab.getFullYear(), ab.getMonth(), 1); m <= ende; m = new Date(m.getFullYear(), m.getMonth() + 1, 1), i++) {
@@ -207,19 +210,19 @@ export function demoDaten(jetzt = new Date()) {
     return p;
   };
   // Anfangssaldo so, dass der letzte Auszug knapp unter dem Stand im Kassenbuch endet
-  const ahvAb = new Date(ende.getFullYear(), ende.getMonth() - 23, 1);
+  const ahvAb = new Date(ahvEnde.getFullYear(), ahvEnde.getMonth() - 23, 1);
   let ahvSumme = 0;
-  for (let m = new Date(ahvAb), i = 0; m <= ende; m = new Date(m.getFullYear(), m.getMonth() + 1, 1), i++) {
+  for (let m = new Date(ahvAb), i = 0; m <= ahvEnde; m = new Date(m.getFullYear(), m.getMonth() + 1, 1), i++) {
     ahvSumme += Object.values(ahvPosten(m.getFullYear(), m.getMonth() + 1, i)).reduce((n, [e, a]) => n + e - a, 0);
   }
-  auszuege('AHV', '…2187', 'kahv', ahvAb, 1843217 - 4800 - ahvSumme, ahvPosten, (n, i) => (n === 1 ? 84 : 6 + (i % 5)), V.thomas);
+  auszuege('AHV', '…2187', 'kahv', ahvAb, ahvEnde, 1843217 - 4800 - ahvSumme, ahvPosten, (n, i) => (n === 1 ? 84 : 6 + (i % 5)), V.thomas);
   const hbvPosten = (j, n) => {
     const m = n - 1;
     const p = { Mieten: [205000 + (m % 3) * 12000, 0], Energie: [0, 82000 + (m % 4) * 9550], Reinigung: [0, 73000], Instandhaltung: [0, 17000 + (m === 5 ? 240000 : 0)] };
     if (m === 3) p.Spenden = [50000, 0];
     return p;
   };
-  auszuege('HBV', '…9172', 'ka', new Date(ende.getFullYear(), 0, 1), 3673960, hbvPosten, (n) => 9 + ((n - 1) % 4), V.martin);
+  auszuege('HBV', '…9172', 'ka', neujahr, hbvEnde, 3673960, hbvPosten, (n) => 9 + ((n - 1) % 4), V.martin);
 
   /* ------------------------------------------------------------ Kalender */
   const dt = (iso, std = 2) => {
@@ -373,6 +376,7 @@ export function demoDaten(jetzt = new Date()) {
 
   const cfg = {
     vorstandDaten: 'demo-vorstand-daten',
+    finanzDaten: 'demo-vorstand-finanzen', // eigene Tabelle: der Aktivenvorstand darf sie nicht öffnen (V30)
     vorstandskalender: 'vorstand@demo',
     verbindungskalender: 'verbindung@demo',
     adressverzeichnis: 'demo-adressen',
@@ -384,12 +388,16 @@ export function demoDaten(jetzt = new Date()) {
     rollen: Object.fromEntries(DEMO_VORSTAND.map(([k, , amt]) => [mail(k), amt])),
     admins: [V.carl],
     vorstandGruppe: mail('vorstand'),
+    gruppeOhneFinanzen: mail('aktivenvorstand'),
     workspaceDomain: DOMAIN,
   };
 
+  const nurBlaetter = (liste) => Object.fromEntries(liste.map((b) => [b, blaetter[b]]));
+  const gruppe = (name) => ({ type: 'group', emailAddress: mail(name), role: 'fileOrganizer' });
   const daten = {
     tabellen: {
-      'demo-vorstand-daten': { _titel: 'Vorstand-Daten (Demo)', ...blaetter },
+      'demo-vorstand-daten': { _titel: 'Vorstand-Daten (Demo)', ...nurBlaetter(blaetterIn('daten')) },
+      'demo-vorstand-finanzen': { _titel: 'Vorstand-Finanzen (Demo)', ...nurBlaetter(blaetterIn('finanzen')), Verlauf: [spaltenVon('Verlauf')] },
       'demo-adressen': { _titel: 'Adressverzeichnis (Demo)', Adressen: adressen },
       'demo-finanzen': finanzen,
       'demo-zimmerliste': { _titel: 'Zimmerliste (Demo)', Info: [['Zimmerliste des Hauses'], ['Stand: laufend gepflegt vom Hauswart']], Vermietung: alteListe },
@@ -403,6 +411,11 @@ export function demoDaten(jetzt = new Date()) {
       webViewLink: '#', modifiedTime: new Date().toISOString(), capabilities: { canEdit: true },
     }],
     personen,
+    freigaben: {
+      'demo-vorstand-daten': [gruppe('vorstand'), gruppe('aktivenvorstand')],
+      'demo-vorstand-finanzen': [gruppe('vorstand')],
+      'demo-finanzen': [gruppe('vorstand')],
+    },
     dokumente: { 'demo-protokoll': protokollDok },
   };
   return { cfg, daten, ich };
@@ -428,12 +441,17 @@ function demoAbschnitt(dok, sitzung, { tops, beschluesse, aufgaben, personen, no
   return `demo-protokoll#heading=${ueberschriftBei(lesen(), kopfStart)}`;
 }
 
-/** Demo-Backend: derselbe Code wie mit Google, nur über den Nachbau (Tests können sein Verhalten wählen) */
-export function erzeugeDemo(grundConfig = {}, nachbauOptionen = {}) {
-  const { cfg: demoCfg, daten, ich } = demoDaten();
+/**
+ * Demo-Backend: derselbe Code wie mit Google, nur über den Nachbau (Tests können sein Verhalten wählen).
+ * `ohneFinanzen`: als Mitglied des Aktivenvorstands (V30) – der Nachbau verweigert die Finanztabellen wie Google.
+ */
+export function erzeugeDemo(grundConfig = {}, nachbauOptionen = {}, { ohneFinanzen = false } = {}) {
+  const { cfg: demoCfg, daten, ich: sprecher } = demoDaten();
+  const ich = ohneFinanzen ? { email: V.jonas, name: 'Jonas Muster', photo: '', firstName: 'Jonas', hd: DOMAIN } : sprecher;
   const cfg = { ...grundConfig, ...demoCfg };
   zieleSetzen(cfg);
-  const nachbau = googleNachbau(daten, { ...nachbauOptionen, waechter: assertWriteAllowed });
+  const gesperrt = ohneFinanzen ? [cfg.finanzDaten, cfg.finanzuebersicht] : [];
+  const nachbau = googleNachbau(daten, { gesperrt, ...nachbauOptionen, waechter: assertWriteAllowed });
   const backend = new VorstandBackend({ anfrage: nachbau.anfrage, cfg, user: ich, modus: 'demo' });
   return { backend, user: ich, cfg, nachbau };
 }

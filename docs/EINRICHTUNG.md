@@ -6,7 +6,7 @@ Benötigt werden: das Admin-Konto des Google Workspace der Verbindung (z. B. `ad
 
 ## 1. Gruppe und geteilte Ablage „Vorstand“
 
-1. **Google-Gruppe** anlegen, z. B. `vorstand@frankonia-brunonia.de` (Admin-Konsole → Gruppen). Mitglieder: alle, die die App nutzen sollen (Aktivenvorstand, AH-Vorstand, HBV-Vorstand, Hauswart …).
+1. **Google-Gruppe** anlegen, z. B. `vorstand@frankonia-brunonia.de` (Admin-Konsole → Gruppen). Mitglieder: alle, die die App **samt Finanzen** nutzen sollen (AH-Vorstand, HBV-Vorstand, Kassenwarte …). Wer die App ohne Finanzen nutzen soll, kommt in eine eigene Gruppe (Abschnitt 6d).
 2. **Geteilte Ablage „Vorstand“** anlegen (Google Drive → Geteilte Ablagen → Neu). Die Gruppe mit der Rolle **„Mitbearbeiter“** hinzufügen (darf Dateien anlegen und bearbeiten, aber nicht löschen oder verschieben); ein bis zwei Admins als „Verwalter“.
 3. In der Ablage die Ordner **„Protokolle“** und **„Verträge“** anlegen.
 
@@ -20,7 +20,8 @@ Warum eine geteilte Ablage: Dateien gehören dann dem Verein, nicht dem Amtsinha
 ## 3. Tabellen und Protokoll-Dokument
 
 - **„Vorstand-Daten“** legt am einfachsten die App an (Abschnitt 5, „Neu anlegen“). Von Hand: eine Tabelle mit den Blättern `Aufgaben`, `Sitzungen`, `Tagesordnung`, `Beschluesse`, `Zimmer`, `Fristen`, `Verlauf` und den Kopfzeilen aus [ENTWICKLUNG.md](ENTWICKLUNG.md), Abschnitt 4. Sie gehört in die Ablage „Vorstand“.
-- **„Finanzübersicht“:** eine leere Tabelle in der Ablage „Vorstand“. Die Blätter „Stand“ und „Kategorien“ legt das Skript beim ersten Lauf selbst an (Abschnitt 6); das Blatt „Jahre“ für die Jahresabrechnung eines Verbands ohne Kassenbuch in Google Tabellen legt ihr von Hand an (Abschnitt 6a). Tipp: Wer verhindern will, dass jemand die Zahlen von Hand ändert, schützt beide Blätter (Daten → Geschützte Blätter und Bereiche) und erlaubt das Bearbeiten nur den Kassenwarten.
+- **„Vorstand-Finanzen“** (freiwillig, V30): Kontoauszüge und Stichworte in einer eigenen Tabelle, damit nicht jeder mit Zugang zur App die Finanzen sieht. Legt die App an (Abschnitt 6d).
+- **„Finanzübersicht“:** eine leere Tabelle in der Ablage „Vorstand“ – oder, wenn eine Gruppe die Finanzen nicht sehen soll, in der Ablage „Vorstand-Finanzen“ (Abschnitt 6d). Die Blätter „Stand“ und „Kategorien“ legt das Skript beim ersten Lauf selbst an (Abschnitt 6); das Blatt „Jahre“ für die Jahresabrechnung eines Verbands ohne Kassenbuch in Google Tabellen legt ihr von Hand an (Abschnitt 6a). Tipp: Wer verhindern will, dass jemand die Zahlen von Hand ändert, schützt beide Blätter (Daten → Geschützte Blätter und Bereiche) und erlaubt das Bearbeiten nur den Kassenwarten.
 - **Kassenbücher AHV und HBV** bleiben, wo sie sind – **nicht** in der Ablage „Vorstand“, sonst kann sie der ganze Vorstand lesen. Freigegeben nur für Kassenwart und Vorsitz (V6).
 - **Adressverzeichnis** (freiwillig): die vorhandene Tabelle des Schriftwarts; die Gruppe braucht Leserechte. Die App liest nur.
 - **Protokoll-Dokument** (freiwillig, V16): ein Google-Dokument für alle Sitzungen, in das der Vorstand gemeinsam mitschreibt. Am einfachsten legt es die App an (Abschnitt 5, „Neu anlegen“); danach in die Ablage „Vorstand“ verschieben – als Mitbearbeiter der Ablage darf die Gruppe es bearbeiten. Ein vorhandenes Dokument geht auch: Die App hängt ihre Abschnitte unten an und ändert nichts, was schon darin steht.
@@ -158,6 +159,23 @@ Was die App dabei beachtet: Den Tag, an dem die Liste erstellt wurde, kennt sie 
 
 Läuft im Kassenbuch schon das Skript aus Abschnitt 6b, braucht es das nicht: Ist der Stand aus dem Kassenbuch gleich alt oder jünger, zeigt die App ihn (mit Kategorien und offenen Beiträgen). Beides zusammen schadet nicht – es gilt der jüngere Stand.
 
+## 6d. Zugang ohne Finanzen, z. B. für den Aktivenvorstand (V30)
+
+Die Gruppe `aktivenvorstand@…` nutzt die App wie alle anderen – Aufgaben, Sitzungen, Protokoll, Termine, Mitglieder, Vermietungen –, sieht aber keine Finanzen. Das regeln die Freigaben in Google: Wer eine Tabelle nicht öffnen darf, kommt auch mit der App nicht hinein. Darum liegen die Finanzen in einer eigenen Tabelle und einer eigenen Ablage. **Die Reihenfolge ist wichtig: erst trennen, dann freigeben.**
+
+1. **App → Einrichtung:** bei „Google-Gruppe ohne Finanzen“ `aktivenvorstand@…` eintragen. Dann bei „Vorstand-Finanzen“ auf **„Finanzen trennen“**. Die App legt in deinem Drive zwei neue Tabellen an und prüft jede Zeile: **„Vorstand-Finanzen“** (Kontoauszüge, Stichworte und ihr Verlauf) und **„Vorstand-Daten (ohne Finanzen)“** (alles andere). Die bisherige Tabelle bleibt unverändert. Bis Schritt 4 sollte niemand etwas eintragen – das stünde nur in der alten.
+2. **Geteilte Ablage „Vorstand-Finanzen“** anlegen, nur für `vorstand@…` („Mitbearbeiter“). Dorthin verschieben: „Vorstand-Finanzen“, die **Finanzübersicht** und die **bisherige „Vorstand-Daten“** (sie enthält noch alle Finanzen, auch im Versionsverlauf). Zwischen Ablagen verschieben darf nur ein „Verwalter“. Die IDs bleiben gleich, das Skript der Kassenwarte läuft weiter.
+3. **„Vorstand-Daten (ohne Finanzen)“** in die Ablage „Vorstand“ verschieben. Umbenennen geht jederzeit.
+4. **`config_vorstand.json` herunterladen** und in Drive über „Versionen verwalten → Neue Version hochladen“ ersetzen. Danach schließen alle die App einmal ganz und öffnen sie neu.
+5. **Ablage „Vorstand“ durchsehen:** Kontoauszüge als PDF, alte Kassenlisten oder Kassenbücher gehören dort nicht (mehr) hin.
+6. **Jetzt erst freigeben:** `aktivenvorstand@…` zur Ablage „Vorstand“ hinzufügen („Mitbearbeiter“), im Vorstandskalender „Änderungen an Terminen vornehmen“ erlauben und das Adressverzeichnis zum Lesen freigeben. Achtung: Wer das Adressverzeichnis öffnen darf, sieht in Google alle Spalten – auch Bank- oder Beitragsspalten, die die App ausblendet (V19).
+7. **„Verbindung prüfen“:** Die Zeilen „Vorstand-Daten“, „Vorstand-Finanzen“ und „Gruppe ohne Finanzen“ müssen grün sein.
+8. Unter „Ämter“ die Mitglieder des Aktivenvorstands mit ihrem Amt eintragen, damit ihr ihnen Aufgaben zuweisen könnt.
+
+**Wer in beiden Gruppen ist, sieht die Finanzen.** Mitglieder des Aktivenvorstands, die bisher in `vorstand@…` stehen, dort also herausnehmen; ebenso darf `aktivenvorstand@…` nicht selbst Mitglied von `vorstand@…` sein. Braucht jemand die Finanzen für sein Amt (etwa ein Kassenwart), bleibt er in `vorstand@…`. Einladungen zu Sitzungen gehen an beide Gruppen.
+
+Ausprobieren ohne Risiko: In der Demo zeigt Mehr → **„Als Aktivenvorstand ansehen“** die App so, wie die Gruppe sie sieht.
+
 ## 7. Für den Vorstand
 
 - Adresse: `https://mscc-oss.github.io/fb-vorstands-app/` – installierbar: iPhone in Safari über Teilen → „Zum Home-Bildschirm“, Android in Chrome über das Menü → „Zum Startbildschirm hinzufügen“.
@@ -172,7 +190,7 @@ Läuft im Kassenbuch schon das Skript aus Abschnitt 6b, braucht es das nicht: Is
 
 ## 8. Amtswechsel
 
-1. In der Gruppe `vorstand@…` die neuen Amtsträger aufnehmen, die alten entfernen. Damit verlieren die alten den Zugang zur App und zu allen Dateien der Ablage.
+1. In der Gruppe `vorstand@…` (ohne Finanzen: `aktivenvorstand@…`, Abschnitt 6d) die neuen Amtsträger aufnehmen, die alten entfernen. Damit verlieren die alten den Zugang zur App und zu allen Dateien der Ablage.
 2. In `config_vorstand.json` `rollen` und ggf. `admins` anpassen: in der App unter Einrichtung ändern, herunterladen und in Drive über **Rechtsklick → Dateiinformationen → Versionen verwalten → Neue Version hochladen** ersetzen – so bleibt die Drive-ID gleich und `config.js` muss nicht geändert werden.
 3. Vorstandskalender: Liegt er im Konto einer Person statt eines Amtskontos, die Inhaberschaft übertragen.
 4. Finanzübersicht: Der tägliche Lauf läuft im Konto dessen, der `einrichten` ausgeführt hat. Der neue Kassenwart führt `einrichten` einmal selbst aus; der alte Lauf endet, sobald das alte Konto keinen Zugriff mehr hat. Ebenso bei den Kontoauszügen (V24): `kontoauszuegeEinrichten` einmal selbst ausführen; dazu braucht der neue Kassenwart den Ordner mit den Auszügen.
@@ -202,6 +220,8 @@ Wird das Dokument nach Jahren sehr lang, ein neues anlegen und eintragen; die Ab
 | „… liegt im Papierkorb“ | Die eingetragene Drive-ID gehört zu einer gelöschten `config_vorstand.json` – etwa weil eine korrigierte Datei neu hochgeladen statt als neue Version ersetzt wurde. Die alte Datei wiederherstellen und über „Versionen verwalten“ ersetzen, oder die Drive-ID der neuen Datei eintragen (auf dem Gerät: „Drive-ID entfernen“, dann in der Einrichtung; für alle: `privateConfigId` in `config.js`). |
 | „Falsches Konto“ | Mit einem privaten Google-Konto angemeldet – abmelden, mit dem Verbindungskonto anmelden. |
 | „App-Einstellungen fehlerhaft“ | `config_vorstand.json` ist ungültig (die Meldung nennt den Grund, z. B. „admins“ leer) oder eine Nur-lesen-Tabelle ist als Schreibziel eingetragen. Korrigierte Datei in Drive über **Rechtsklick → Dateiinformationen → Versionen verwalten → Neue Version hochladen** ersetzen – die ID bleibt gleich. War die Drive-ID nur auf diesem Gerät eingetragen, geht es auch über **„Drive-ID entfernen“** auf der Anmeldeseite zurück in die Einrichtung. |
+| „Kein Zugang zu den Finanzen“, oder „Finanzen“ fehlt im Menü | Das Konto darf „Vorstand-Finanzen“ nicht öffnen (Abschnitt 6d). Soll es die Finanzen sehen: in die Gruppe `vorstand@…` aufnehmen; Google braucht dafür manchmal etwas Zeit, danach die App neu öffnen. |
+| „Hier stehen noch Finanzdaten“ (Einrichtung) | Unter „Vorstand-Daten“ ist noch die alte Tabelle eingetragen, oder sie wurde von Hand ergänzt. „Finanzen trennen“ und die neuen IDs übernehmen (Abschnitt 6d). |
 | „In „Vorstand-Daten“ fehlt das Blatt …“ | Die Tabelle stammt aus einer älteren Version der App (z. B. ohne „Zimmer“), oder ein Blatt wurde versehentlich gelöscht (etwa „Verlauf“ statt „Vermietungen“). Einrichtung → „Verbindung prüfen“ → **„Tabelle ergänzen“**; einen gelöschten Verlauf mit Inhalt holt Datei → Versionsverlauf in Google Tabellen zurück. Vorhandene Einträge bleiben, ein altes Blatt wie „Vermietungen“ kann danach von Hand gelöscht werden. |
 | Fläche wie „46154 m²“ oder Hinweis „Fläche … als Datum gespeichert“ | Bei einer früheren Übernahme hat Google Tabellen eine Kommazahl als Datum gespeichert. Die App zeigt schon die richtige Fläche; auf der Seite Vermietungen „Korrigieren“ antippen – dann steht sie auch in „Vorstand-Daten“ richtig. |
 | „… gibt es keine Spalte ‚Zimmer‘“ bei der Übernahme | Falsche Tabelle eingetragen: gebraucht wird die bisherige Zimmerliste, nicht „Vorstand-Daten“. Die Meldung nennt die Blätter der Tabelle; steht die Liste in einem anderen Blatt, dessen Namen unter „Blatt“ eintragen. |

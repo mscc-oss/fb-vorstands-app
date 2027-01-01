@@ -65,7 +65,7 @@ export default async function cockpit(ctx) {
     const fristenUeber = fristen.filter((f) => tageBis(f.faellig) < 0).length;
     const haus = zimmerKennzahlen(Zimmer);
     setHtml(el.querySelector('[data-hinweis]'), fehltBlattHinweis(app, daten._fehlend, daten._kurz));
-    const alleKassen = finanzen ? kassen(finanzen) : [];
+    const alleKassen = finanzen && app.finanzen ? kassen(finanzen) : [];
     const kasse = (v) => alleKassen.find((x) => x.verband.toUpperCase() === v && x.kontostand != null);
     const kasseSub = (k) => (k.quelle === 'jahresabschluss' ? `Stand 31.12.${k.jahr}`
       : k.quelle === 'kontoauszug' ? `Stand ${fDateShort(alsDatum(k.stand))} · ${k.auszug?.umsaetze ? 'Umsätze' : 'Kontoauszug'}`
@@ -137,7 +137,9 @@ export default async function cockpit(ctx) {
   };
 
   personenLaden(app, (p) => { personen = p; zeichnen(); }).catch((e) => console.warn('Personen nicht geladen', e));
-  app.load(FINANZEN_SCHLUESSEL, () => app.backend.finanzen(), (f) => { finanzen = f; zeichnen(); }, { maxAge: 10 * 60_000 })
+  // Kassenstände nur für Konten, die die Finanzen öffnen dürfen (V30); ist das noch unbekannt, erst Google fragen
+  const kassenLaden = () => app.load(FINANZEN_SCHLUESSEL, () => app.backend.finanzen(), (f) => { finanzen = f; zeichnen(); }, { maxAge: 10 * 60_000 });
+  (app.finanzen ? kassenLaden() : app.finanzZugang().then((ja) => (ja && ctx.alive() ? kassenLaden() : null)))
     .catch((e) => console.warn('Finanzen nicht geladen', e));
   app.load('termine-14', () => app.backend.termine({ bis: addDays(new Date(), 15) }), termineZeichnen, { maxAge: 5 * 60_000 })
     .catch((e) => {

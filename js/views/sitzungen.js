@@ -128,7 +128,7 @@ function topDialog(app, { top }) {
 
 function einladungsLink(app, s, tops, personen) {
   const d = alsDatum(s.beginn);
-  const an = app.cfg.vorstandGruppe ? [app.cfg.vorstandGruppe] : personen.map((p) => p.email);
+  const an = app.cfg.vorstandGruppe ? [app.cfg.vorstandGruppe, app.cfg.gruppeOhneFinanzen].filter(Boolean) : personen.map((p) => p.email);
   const text = [
     'Hallo zusammen,',
     '',

@@ -1,7 +1,7 @@
 // Ausführen: node tests/vorstand-waechter.test.mjs
 // Regeln des Wächters, jeweils erlaubt und gesperrt (docs/ENTWICKLUNG.md, „Wächter“)
 import { zieleSetzen, assertWriteAllowed, inEinrichtung } from '../js/vorstand/waechter.js';
-import { datensatzZuZeile, zeileZuDatensatz, spaltenVon } from '../js/vorstand/schema.js';
+import { datensatzZuZeile, zeileZuDatensatz, spaltenVon, blaetterIn } from '../js/vorstand/schema.js';
 
 const S = 'https://sheets.googleapis.com/v4/spreadsheets';
 const C = 'https://www.googleapis.com/calendar/v3/calendars';
@@ -175,6 +175,33 @@ await inEinrichtung(async () => {
 erlaubt('Dokument lesen', 'GET', `${DOC}/FREMD`);
 startVerweigert('Protokoll-Dokument = Adressverzeichnis', { ...cfg, protokollDoc: 'AV' });
 startVerweigert('Protokoll-Dokument = Vorstand-Daten', { ...cfg, protokollDoc: 'VD' });
+zieleSetzen(cfg);
+
+// ---- „Vorstand-Finanzen“ (V30): eigene Tabelle, nur ihre Blätter – und die Finanzblätter dann nicht mehr in „Vorstand-Daten“
+gesperrt('Ohne eingetragene Finanztabelle: dorthin schreiben', 'POST', `${S}/VF/values/'Kontoauszuege'!A1:append?${NEU}`);
+zieleSetzen({ ...cfg, finanzDaten: 'VF' });
+erlaubt('Finanztabelle: Auszug anhängen', 'POST', `${S}/VF/values/'Kontoauszuege'!A1:append?${NEU}`);
+erlaubt('Finanztabelle: Stichworte ändern (eine Zeile)', 'POST', `${S}/VF/values:batchUpdate`, { valueInputOption: 'RAW', data: [{ range: "'Stichworte'!A2:J2" }] });
+erlaubt('Finanztabelle: eigener Verlauf anhängen', 'POST', `${S}/VF/values/'Verlauf'!A1:append?${NEU}`);
+gesperrt('Finanztabelle: Verlauf ändern', 'PUT', `${S}/VF/values/Verlauf!A2:G2?${RAW}`);
+gesperrt('Finanztabelle: Aufgaben haben dort nichts zu suchen', 'POST', `${S}/VF/values/'Aufgaben'!A1:append?${NEU}`);
+gesperrt('Finanztabelle: Kopfzeile', 'PUT', `${S}/VF/values/'Kontoauszuege'!A1:R1?${RAW}`);
+gesperrt('Finanztabelle: leeren', 'POST', `${S}/VF/values/'Kontoauszuege'!A2:R9:clear`);
+gesperrt('Finanztabelle: umbauen', 'POST', `${S}/VF:batchUpdate`, { requests: [{ deleteSheet: { sheetId: 0 } }] });
+gesperrt('Getrennt: Auszug in „Vorstand-Daten“ anhängen', 'POST', `${S}/VD/values/'Kontoauszuege'!A1:append?${NEU}`);
+gesperrt('Getrennt: Stichworte in „Vorstand-Daten“ ändern', 'PUT', `${S}/VD/values/'Stichworte'!A2:J2?${RAW}`);
+gesperrt('Getrennt: gebündelt, ein Finanzblatt dabei', 'POST', `${S}/VD/values:batchUpdate`, { valueInputOption: 'RAW', data: [{ range: 'Aufgaben!A2:O2' }, { range: "'Stichworte'!A2:J2" }] });
+erlaubt('Getrennt: Aufgaben wie immer', 'POST', `${S}/VD/values/'Aufgaben'!A1:append?${NEU}`);
+await inEinrichtung(async () => {
+  const blatt = (title) => ({ requests: [{ addSheet: { properties: { title } } }] });
+  erlaubt('Einrichtung: Finanzblatt in der Finanztabelle anlegen', 'POST', `${S}/VF:batchUpdate`, blatt('Stichworte'));
+  gesperrt('Einrichtung: Aufgaben in der Finanztabelle anlegen', 'POST', `${S}/VF:batchUpdate`, blatt('Aufgaben'));
+  gesperrt('Einrichtung: Kopfzeile eines fremden Blatts in der Finanztabelle', 'PUT', `${S}/VF/values/'Fristen'!A1:M1?${RAW}`, { values: [spaltenVon('Fristen')] });
+}, { tabelle: 'VF', blaetter: blaetterIn('finanzen') });
+startVerweigert('Finanztabelle = Vorstand-Daten', { ...cfg, finanzDaten: 'VD' });
+startVerweigert('Finanztabelle = Finanzübersicht (nur lesen)', { ...cfg, finanzDaten: 'FU' });
+startVerweigert('Finanztabelle = Kassenbuch (nur lesen)', { ...cfg, finanzDaten: 'KB-AHV' });
+startVerweigert('Finanztabelle = Protokoll-Dokument', { ...cfg, protokollDoc: 'PD', finanzDaten: 'PD' });
 zieleSetzen(cfg);
 
 // ---- Schema

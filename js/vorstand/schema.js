@@ -1,6 +1,6 @@
-// Datenmodell der Tabelle „Vorstand-Daten“ (verbindliche Fassung; beschrieben in docs/ENTWICKLUNG.md, „Datenmodell“)
-// Jedes Blatt beginnt mit den Verwaltungsspalten; Zeile 1 enthält die Spaltennamen.
-// Gelöscht wird nie, nur archiviert.
+// Datenmodell der Tabellen „Vorstand-Daten“ und „Vorstand-Finanzen“ (verbindliche Fassung; beschrieben in
+// docs/ENTWICKLUNG.md, „Datenmodell“). Jedes Blatt beginnt mit den Verwaltungsspalten; Zeile 1 enthält die Spaltennamen.
+// Gelöscht wird nie, nur archiviert. Welches Blatt in welcher Tabelle liegt, steht unten (TABELLEN, V30).
 
 export const VERWALTUNG = ['id', 'erstellt', 'erstelltVon', 'geaendert', 'geaendertVon', 'archiviert'];
 
@@ -65,9 +65,30 @@ export const BLAETTER = {
   },
 };
 
-/** Ist das ein Blatt aus dem Schema? */
-export function istBlatt(blatt) {
-  return Object.prototype.hasOwnProperty.call(BLAETTER, blatt);
+/**
+ * Welche Blätter in welcher Tabelle liegen (V30). „Vorstand-Daten“ öffnet jeder mit Zugang zur App, auch der
+ * Aktivenvorstand; „Vorstand-Finanzen“ nur, wer die Finanzen sehen darf – Google prüft das, nicht die App (V6). Jede
+ * führt ihren eigenen „Verlauf“, denn auch der hält Beträge fest. Solange keine „Vorstand-Finanzen“ eingetragen ist
+ * (vor dem Umzug), liegen die Finanzblätter wie bisher in „Vorstand-Daten“.
+ */
+export const FINANZBLAETTER = ['Kontoauszuege', 'Stichworte'];
+export const TABELLEN = {
+  daten: ['Aufgaben', 'Sitzungen', 'Tagesordnung', 'Beschluesse', 'Zimmer', 'Fristen', 'Verlauf'],
+  finanzen: [...FINANZBLAETTER, 'Verlauf'],
+};
+
+/** Liegt das Blatt in „Vorstand-Finanzen“? */
+export const istFinanzblatt = (blatt) => FINANZBLAETTER.includes(blatt);
+
+/** Blätter einer Tabelle; „Vorstand-Daten“ ohne eigene Finanztabelle mit den Finanzblättern (wie vor V30) */
+export function blaetterIn(tabelle, { finanzGetrennt = true } = {}) {
+  if (tabelle === 'finanzen') return [...TABELLEN.finanzen];
+  return finanzGetrennt ? [...TABELLEN.daten] : [...TABELLEN.daten.slice(0, -1), ...FINANZBLAETTER, 'Verlauf'];
+}
+
+/** Ist das ein Blatt aus dem Schema – auf Wunsch: eines aus dieser Liste? */
+export function istBlatt(blatt, liste = null) {
+  return Object.prototype.hasOwnProperty.call(BLAETTER, blatt) && (!liste || liste.includes(blatt));
 }
 
 /** Alle Spalten eines Blatts in der Reihenfolge der Tabelle */
