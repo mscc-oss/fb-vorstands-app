@@ -28,7 +28,7 @@ import threading
 from datetime import date, timedelta
 from functools import partial
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from playwright.sync_api import sync_playwright
 
@@ -105,6 +105,17 @@ def oeffnen(page, route):
     page.evaluate('r => { location.hash = r; }', route)
     page.wait_for_timeout(450)
     page.wait_for_function("() => !document.querySelector('.view .skeleton')", timeout=8000)
+
+
+def heute_im_browser(page):
+    """Der heutige Tag in der App (Zeitzone Berlin) – kurz nach Mitternacht kann er vom Tag des Rechners abweichen"""
+    return date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
+
+
+def standtext(tag):
+    """So nennt die App den Stand eines Monats: „Ende Januar 2027“, wenn er bis zum Monatsletzten reicht, sonst „am 30.01.2027“"""
+    monate = 'Januar Februar März April Mai Juni Juli August September Oktober November Dezember'.split()
+    return f'Ende {monate[tag.month - 1]} {tag.year}' if (tag + timedelta(days=1)).day == 1 else f"am {tag.strftime('%d.%m.%Y')}"
 
 
 def ueberstand(page):
@@ -234,6 +245,8 @@ def ablaeufe(browser, basis, bilder):
     pruefe('Neue Sitzung: Datum, Uhrzeit und Ort vorgeschlagen', page.input_value('.modal input[name=datum]') > date.today().isoformat()
            and page.input_value('.modal input[name=zeit]') != '' and page.input_value('.modal input[name=ort]') != '')
     page.fill('.modal textarea[name=tops]', 'Klicktest: Kassenbericht (15)')
+    page.fill('.modal input[name=ort]', 'Google Meet')
+    pruefe('Ort klingt nach online: Google Meet vorgeschlagen', page.is_checked('.modal input[name=meet]'))
     page.click('.modal [data-einfuegen=standard]')
     tops_text = page.input_value('.modal textarea[name=tops]').split('\n')
     pruefe('Standardpunkte: vorn die allgemeinen, Verschiedenes am Ende', len(tops_text) == 5 and tops_text[3] == 'Klicktest: Kassenbericht (15)' and tops_text[-1] == 'Verschiedenes', str(tops_text))
@@ -248,6 +261,10 @@ def ablaeufe(browser, basis, bilder):
     titel_neu = page.evaluate("() => [...document.querySelectorAll('.top h3')].map((h) => h.lastChild.textContent.trim())")
     pruefe('Sitzung samt Tagesordnung angelegt', 'Vorstandssitzung' in page.inner_text('.view .hero-box h1') and len(titel_neu) == len(tops_text)
            and 'Klicktest: Kassenbericht' in titel_neu and '15 Min.' in page.locator('.top', has_text='Klicktest: Kassenbericht').inner_text(), str(titel_neu))
+
+    page.wait_for_selector('[data-meet] strong', timeout=8000)
+    pruefe('Neue Sitzung: Google Meet am Termin, Ende aus dem Kalender', 'meet.google.com/abc-defg-hij' in page.inner_text('[data-meet]')
+           and '–' in page.inner_text('.view .hero-box'))
 
     # Protokoll-Dokument (V16): Die neue Sitzung hat gleich ihren Abschnitt – in der Demo als Vorschau
     pruefe('Neue Sitzung: Abschnitt im Protokoll-Dokument', page.locator('.view [data-action=dok-vorschau]').count() == 1)
@@ -274,6 +291,34 @@ def ablaeufe(browser, basis, bilder):
     page.wait_for_function("""() => (window.fbApp.nachbau.daten.kalender['vorstand@demo'].items.find((e) => e.id === 'ev-s3')?.description || '')
       .includes('Klicktest: Getränkelager (10 Min.)')""", timeout=8000)
     pruefe('Eingereichter Punkt steht auch im Kalendertermin', True)
+
+    # Sitzung und WhatsApp (V31): Google Meet hinzufügen, fertige Nachricht, Punkte aus einer kopierten Nachricht
+    page.click('[data-action=meet]')
+    page.wait_for_function("() => /PIN 123456789#/.test(document.querySelector('[data-meet]')?.textContent || '')", timeout=8000)
+    pruefe('Google Meet hinzugefügt: Einwahl auf der Sitzungsseite', '+49 30 23125 000' in page.inner_text('[data-meet]'))
+    wa = unquote(page.get_attribute('[data-action=whatsapp]', 'href') or '')
+    pruefe('WhatsApp: fertige Nachricht mit Agenda, Weg zur App und Einwahl', wa.startswith('https://wa.me/?text=*Vorstandssitzung*')
+           and '- Klicktest: Getränkelager' in wa and '#/sitzung/s3' in wa and 'PIN: 123 456 789#' in wa and 'Sonst noch jemand was?' in wa, wa)
+    einfuegen = """([feld, text]) => {
+      const d = new DataTransfer();
+      d.setData('text/plain', text);
+      document.querySelector(feld).dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+    }"""
+    nachricht = 'Moin!\nAgenda bis jetzt:\n- Klicktest: Getränkelager\n- Klicktest: Bilderbuch\n- Klicktest: Dachrinne (5)\nNoch was?\nhttps://meet.google.com/abc-defg-hij'
+    tops = page.locator('.top').count()
+    page.evaluate(einfuegen, ['[data-punkt] input', nachricht])
+    page.wait_for_selector('.modal textarea[name=tops]')
+    pruefe('Nachricht ins Feld eingefügt: Fenster nur mit den Punkten', page.input_value('.modal textarea[name=tops]').split('\n')
+           == ['Klicktest: Getränkelager', 'Klicktest: Bilderbuch', 'Klicktest: Dachrinne (5)'], page.input_value('.modal textarea[name=tops]'))
+    dialog_speichern(page)
+    page.wait_for_function(f"() => document.querySelectorAll('.top').length === {tops + 2}", timeout=8000)
+    pruefe('Punkte aus WhatsApp eingereicht, der vorhandene nicht doppelt', page.locator('.top', has_text='Klicktest: Getränkelager').count() == 1
+           and '5 Min.' in page.locator('.top', has_text='Klicktest: Dachrinne').inner_text())
+    page.click('[data-action=punkte-einfuegen]')
+    page.wait_for_selector('.modal textarea[name=tops]')
+    page.evaluate(einfuegen, ['.modal textarea[name=tops]', nachricht])
+    pruefe('Knopf „Punkte aus WhatsApp“: einfügen im Fenster', page.input_value('.modal textarea[name=tops]').count('\n') == 2)
+    verwerfen(page)
 
     # Protokoll in einem Fenster (V15): Anwesenheit, Ergebnis, Beschluss, Aufgabe, weiterer Punkt – Notizen im Dokument (V16)
     page.locator('.top').first.locator('[data-fokus=ergebnis]').click()
@@ -1103,8 +1148,9 @@ def konto_pruefen(browser, basis, bilder):
     page.locator('[data-konto=AHV] .konto-zeitraum .chip', has_text=str(vorjahr)).click()
     page.wait_for_function(f"() => location.hash.includes('zeitraum={vorjahr}')", timeout=8000)
     page.wait_for_selector(f'[data-konto=AHV] .konto-zeitraum .chip[aria-current=page] >> text={vorjahr}', timeout=8000)
+    bis = min(date(vorjahr, 12, 31), heute_im_browser(page) - timedelta(days=3))  # die Auszüge der Demo enden vor drei Tagen
     pruefe('Zeitraum Vorjahr: zwölf Monate, Stand Ende Dezember', page.locator('[data-grafik=konto-ahv-stand] .saeule-feld').count() == 12
-           and f'Ende Dezember {vorjahr}' in kz('konto-ahv-stand'), kz('konto-ahv-stand'))
+           and standtext(bis) in kz('konto-ahv-stand'), kz('konto-ahv-stand'))
     page.locator('[data-konto=AHV] .konto-zeitraum .chip', has_text='24 Monate').click()
     page.wait_for_function("() => location.hash.includes('zeitraum=24')", timeout=8000)
     page.wait_for_function("() => document.querySelectorAll('[data-grafik=konto-ahv-stand] .saeule-feld').length === 24", timeout=8000)
@@ -1213,7 +1259,7 @@ def kontoauszug_pruefen(browser, basis, bilder):
     # Konto des AHV (bekannt aus der Demo): ein Auszug bis heute ist jünger als das Kassenbuch – dann „Rückgängig“
     ahv_letzter = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
       const z = t.slice(1).filter((r) => r[s('verband')] === 'AHV').at(-1); return [z[s('bis')], z[s('neuerSaldo')]]; }}""")
-    heute = date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
+    heute = heute_im_browser(page)
     ahv_ende = date.fromisoformat(ahv_letzter[0])
     ahv_alt = round(float(ahv_letzter[1]) * 100)
     ahv = {'nummer': '13', 'von': tt(ahv_ende + timedelta(days=1)), 'bis': tt(heute), 'altPer': tt(ahv_ende), 'alt': ahv_alt, 'iban': 'DE00 3333 2222 1111 0021 87',
@@ -1224,7 +1270,8 @@ def kontoauszug_pruefen(browser, basis, bilder):
     saldo = page.evaluate(f"async () => (await import('./js/vorstand/logik.js')).euro({(ahv_alt + 2500) / 100})")
     pruefe('Konto des AHV: Auszug jünger als das Kassenbuch – sein Saldo, offene Beiträge bleiben', 'Konto …2187' in karte and saldo in karte
            and 'OFFENE BEITRÄGE' in karte.upper() and f'Stand {tt(heute)}' in karte, karte[:300])
-    pruefe('… „Konto AHV“ im Verlauf gleich mit dem neuen Stand', f'am {tt(heute)}' in page.locator('[data-grafik=konto-ahv-stand] .diagramm-kopf').inner_text())
+    pruefe('… „Konto AHV“ im Verlauf gleich mit dem neuen Stand', standtext(heute) in page.locator('[data-grafik=konto-ahv-stand] .diagramm-kopf').inner_text(),
+           page.locator('[data-grafik=konto-ahv-stand] .diagramm-kopf').inner_text())
     page.locator('.toast', has_text='– AHV:').locator('button', has_text='Rückgängig').click()
     page.wait_for_selector('[data-kasse=AHV][data-quelle=kassenbuch]', timeout=10000)
     archiviert = page.evaluate(f"() => {{ const t = {AUSZUEGE}; return t.slice(1).filter((z) => z[t[0].indexOf('auszug')] === '13/{heute.year}').map((z) => !!z[t[0].indexOf('archiviert')]); }}")
@@ -1255,11 +1302,8 @@ def umsaetze_pruefen(browser, basis, bilder):
     pruefe('Umsätze: Hinweis, wie man zwischen zwei Auszügen laufend einliest', 'die Umsätze im Online-Banking ab dem Monatsersten' in page.locator('#main, main').first.inner_text())
     letzter = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
       const z = t.slice(1).filter((r) => r[s('verband')] === 'AHV' && !r[s('archiviert')]).at(-1); return [z[s('bis')], z[s('neuerSaldo')]]; }}""")
-    heute = date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
+    heute = heute_im_browser(page)
     von = date.fromisoformat(letzter[0]) + timedelta(days=1)
-    if von >= heute:  # Jahresanfang: die Demo endet erst heute – dann gibt es nichts zwischen Auszug und heute
-        ctx.close()
-        return
     tt = lambda d: d.strftime('%d.%m.%Y')
     alt = round(float(letzter[1]) * 100)
     zeilen = lambda: page.evaluate(f"() => {AUSZUEGE}.slice(1).filter((z) => !z[{AUSZUEGE}[0].indexOf('archiviert')]).length")
@@ -1376,42 +1420,41 @@ def stichworte_pruefen(browser, basis, bilder):
     # Umsätze bis heute mit einem Grillabend: nach den neuen Stichworten eingeordnet
     letzter = page.evaluate(f"""() => {{ const t = {AUSZUEGE}; const s = (f) => t[0].indexOf(f);
       const z = t.slice(1).filter((r) => r[s('verband')] === 'AHV' && !r[s('archiviert')]).at(-1); return [z[s('bis')], z[s('neuerSaldo')]]; }}""")
-    heute = date.fromisoformat(page.evaluate("() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }"))
+    heute = heute_im_browser(page)
     von = date.fromisoformat(letzter[0]) + timedelta(days=1)
-    if von < heute:
-        tt = lambda d: d.strftime('%d.%m.%Y')
-        spec = {'art': 'umsaetze', 'von': tt(von), 'bis': tt(heute), 'erstellt': tt(heute), 'um': '07:30', 'alt': round(float(letzter[1]) * 100),
-                'iban': 'DE00 3333 2222 1111 0021 87', 'buchungen': [{'tag': tt(von), 'cent': -4800, 'name': 'Metzgerei Beispiel', 'zweck': 'Grillabend am Haus'}]}
-        pdf = Path(ordner) / 'umsaetze-grill.pdf'
-        subprocess.run(['node', str(ROOT / 'tests' / 'auszug-pdf.mjs'), str(pdf), json.dumps(spec)], check=True)
-        datei = {'name': 'Umsaetze Grillabend.pdf', 'mimeType': 'application/pdf', 'buffer': pdf.read_bytes()}
-        page.set_input_files('[data-kasse=AHV] input[data-auszug]', files=[datei])
-        page.wait_for_selector('.toast >> text=eingelesen – AHV', timeout=10000)
-        page.wait_for_function("() => (document.querySelector('[data-grafik=konto-ahv-kategorien]')?.textContent || '').includes('Feste')", timeout=10000)
-        pruefe('Neue Umsätze: nach den eigenen Stichworten eingeordnet („Feste“), nicht markiert; der ausgeblendete Hinweis bleibt weg',
-               page.locator('[data-auszuege=AHV] li[data-art=umsaetze]').count() == 1
-               and page.locator('[data-auszuege=AHV] li[data-art=umsaetze] [data-alt-stichworte]').count() == 0
-               and page.locator('[data-auszuege=AHV] [data-alt-stichworte]').count() == min(11, anzahl) and page.locator('[data-veraltet=AHV]').count() == 0)
-        pruefe('… in „Vorstand-Daten“ nur Summen – kein Verwendungszweck, keine Gegenseite', not page.evaluate(
-            f"() => ['Grillabend am Haus', 'Metzgerei'].some((x) => JSON.stringify({tab}).includes(x))"))
+    tt = lambda d: d.strftime('%d.%m.%Y')
+    spec = {'art': 'umsaetze', 'von': tt(von), 'bis': tt(heute), 'erstellt': tt(heute), 'um': '07:30', 'alt': round(float(letzter[1]) * 100),
+            'iban': 'DE00 3333 2222 1111 0021 87', 'buchungen': [{'tag': tt(von), 'cent': -4800, 'name': 'Metzgerei Beispiel', 'zweck': 'Grillabend am Haus'}]}
+    pdf = Path(ordner) / 'umsaetze-grill.pdf'
+    subprocess.run(['node', str(ROOT / 'tests' / 'auszug-pdf.mjs'), str(pdf), json.dumps(spec)], check=True)
+    datei = {'name': 'Umsaetze Grillabend.pdf', 'mimeType': 'application/pdf', 'buffer': pdf.read_bytes()}
+    page.set_input_files('[data-kasse=AHV] input[data-auszug]', files=[datei])
+    page.wait_for_selector('.toast >> text=eingelesen – AHV', timeout=10000)
+    page.wait_for_function("() => (document.querySelector('[data-grafik=konto-ahv-kategorien]')?.textContent || '').includes('Feste')", timeout=10000)
+    pruefe('Neue Umsätze: nach den eigenen Stichworten eingeordnet („Feste“), nicht markiert; der ausgeblendete Hinweis bleibt weg',
+           page.locator('[data-auszuege=AHV] li[data-art=umsaetze]').count() == 1
+           and page.locator('[data-auszuege=AHV] li[data-art=umsaetze] [data-alt-stichworte]').count() == 0
+           and page.locator('[data-auszuege=AHV] [data-alt-stichworte]').count() == min(11, anzahl) and page.locator('[data-veraltet=AHV]').count() == 0)
+    pruefe('… in „Vorstand-Daten“ nur Summen – kein Verwendungszweck, keine Gegenseite', not page.evaluate(
+        f"() => ['Grillabend am Haus', 'Metzgerei'].some((x) => JSON.stringify({tab}).includes(x))"))
 
-        # die neue Zeile wieder entfernen: jetzt ist nur die eben eingelesene Liste nach älteren Stichworten eingeordnet
-        page.locator(knopf).click()
-        page.wait_for_selector('.modal .sw-zeile', timeout=10000)
-        page.locator('.modal .sw-zeile', has=page.locator('[name=kategorie][value="Feste"]')).locator('[data-entfernen]').click()
-        page.locator('.modal-foot .btn-primary').click()
-        page.wait_for_selector('.toast >> text=Stichworte gespeichert', timeout=10000)
-        page.wait_for_function("() => (document.querySelector('[data-veraltet=AHV]')?.textContent || '').includes('Ein Auszug ist')", timeout=10000)
-        archiviert = page.evaluate(f"() => {tab}.Stichworte.slice(1).filter((z) => z[7] === 'Feste').map((z) => !!z[5])")
-        pruefe('Entfernt: archiviert, nicht gelöscht – nur die neue Liste ist jetzt nach älteren Stichworten eingeordnet', archiviert == [True], str(archiviert))
+    # die neue Zeile wieder entfernen: jetzt ist nur die eben eingelesene Liste nach älteren Stichworten eingeordnet
+    page.locator(knopf).click()
+    page.wait_for_selector('.modal .sw-zeile', timeout=10000)
+    page.locator('.modal .sw-zeile', has=page.locator('[name=kategorie][value="Feste"]')).locator('[data-entfernen]').click()
+    page.locator('.modal-foot .btn-primary').click()
+    page.wait_for_selector('.toast >> text=Stichworte gespeichert', timeout=10000)
+    page.wait_for_function("() => (document.querySelector('[data-veraltet=AHV]')?.textContent || '').includes('Ein Auszug ist')", timeout=10000)
+    archiviert = page.evaluate(f"() => {tab}.Stichworte.slice(1).filter((z) => z[7] === 'Feste').map((z) => !!z[5])")
+    pruefe('Entfernt: archiviert, nicht gelöscht – nur die neue Liste ist jetzt nach älteren Stichworten eingeordnet', archiviert == [True], str(archiviert))
 
-        # „Neu einlesen“: dieselbe Datei – die App ersetzt ihre Summen, der Hinweis verschwindet
-        with page.expect_file_chooser() as wahl:
-            page.locator('[data-veraltet=AHV] [data-action=neu-einlesen]').click()
-        wahl.value.set_files(files=[datei])
-        page.wait_for_selector('.toast >> text=neu eingeordnet', timeout=10000)
-        page.wait_for_function("() => !document.querySelector('[data-veraltet=AHV]')", timeout=10000)
-        pruefe('„Neu einlesen“ öffnet die Dateiauswahl, ordnet neu ein, der Hinweis ist weg', 'Feste' not in page.locator('[data-grafik=konto-ahv-kategorien]').inner_text())
+    # „Neu einlesen“: dieselbe Datei – die App ersetzt ihre Summen, der Hinweis verschwindet
+    with page.expect_file_chooser() as wahl:
+        page.locator('[data-veraltet=AHV] [data-action=neu-einlesen]').click()
+    wahl.value.set_files(files=[datei])
+    page.wait_for_selector('.toast >> text=neu eingeordnet', timeout=10000)
+    page.wait_for_function("() => !document.querySelector('[data-veraltet=AHV]')", timeout=10000)
+    pruefe('„Neu einlesen“ öffnet die Dateiauswahl, ordnet neu ein, der Hinweis ist weg', 'Feste' not in page.locator('[data-grafik=konto-ahv-kategorien]').inner_text())
     ctx.close()
 
     # „Sehr groß“: das Fenster steht nicht über
@@ -1458,7 +1501,23 @@ def fenster_pruefen(browser, basis, bilder):
         page.wait_for_timeout(300)
         page.screenshot(path=str(bilder / 'klein-sehr-gross-neue-sitzung.png'))
     verwerfen(page)
+    # Google Meet und WhatsApp auf der Sitzungsseite (V31)
     oeffnen(page, '#/sitzung/s3')
+    page.click('[data-action=meet]')
+    page.wait_for_selector('[data-meet] strong', timeout=8000)
+    u = ueberstand(page)
+    pruefe('375 px „Sehr groß“: Sitzung mit Google Meet und WhatsApp ohne Überstand', u['breite'] <= u['fenster'] + 1 and not u['beispiele'], str(u))
+    if bilder:
+        page.screenshot(path=str(bilder / 'klein-sehr-gross-sitzung-meet.png'))
+    page.click('[data-action=punkte-einfuegen]')
+    page.wait_for_selector('.modal textarea[name=tops]')
+    u = fenster_ueberstand(page)
+    pruefe('375 px „Sehr groß“: Fenster „Punkte aus WhatsApp“ ohne Überstand', ok_fenster(u), str(u))
+    if bilder:
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(bilder / 'klein-sehr-gross-whatsapp.png'))
+    page.locator('.modal-foot .btn-ghost').click()
+    page.wait_for_selector('.modal-backdrop', state='detached', timeout=5000)
     page.click('[data-action=protokoll]')
     page.wait_for_selector('.modal .pf')
     t0 = page.locator('.modal [data-t="0"]')

@@ -1,19 +1,22 @@
 // Sitzungen: planen, Tagesordnung sammeln, in der Sitzung Ergebnisse, Beschlüsse und Aufgaben je TOP festhalten,
 // danach das Protokoll als Druckansicht (V5). Termine landen zugleich im Vorstandskalender, die Notizen schreiben alle
 // gemeinsam im fortlaufenden Protokoll-Dokument (V16), in das die App für jede Sitzung einen Abschnitt setzt.
+// Einladung per E-Mail oder als fertige Nachricht für WhatsApp, Einwahl über Google Meet am Kalendertermin (V31).
 import { html, raw, setHtml, icon, hero, sectionTitle, skeletonList, errorBox, emptyState, on, backLink, avatarStack, copyText, toast, showError } from '../ui.js';
 import {
   datenLaden, personenLaden, formDialog, eingabe, auswahl, textfeld, nachAenderung, speicherFehler, DATEN_SCHLUESSEL,
   aufgabeZeile, aufgabenBedienen, datumBlock, nameVon, personVon, mailLink, punktFormular, punkteEinreichenBedienen, punktFokusSetzen,
-  notizenKnopf, dokVorschau, dokFehlerMelden, docsRechtHinweis, tagesordnungNachziehen,
+  notizenKnopf, nachrichtEinfuegen, haken, dokVorschau, dokFehlerMelden, docsRechtHinweis, tagesordnungNachziehen,
 } from './teile.js';
 import { abschnittLink } from '../vorstand/protokolldok.js';
 import {
   alsDatum, alsIso, alsUhrzeit, datumMitZeit, sitzungenTeilen, topsVon, topsAusText, mitStandardpunkten, offenePunkte, sitzungVorschlag,
 } from '../vorstand/logik.js';
+import { sitzungsNachricht, whatsappLink, meetZeilen, zeitText } from '../vorstand/nachricht.js';
 import { BLAETTER } from '../vorstand/schema.js';
 import { fDateLong, fTime, fDate } from '../lib/dates.js';
 import { appBaseUrl } from '../config.js';
+import { local } from '../lib/store.js';
 
 const ARTEN = BLAETTER.Sitzungen.werte.art;
 const STATUS = BLAETTER.Sitzungen.werte.status;
@@ -22,6 +25,10 @@ const statusPill = (s) => html`<span class="pill ${STATUS_PILL[s] || 'pill-open'
 
 /** Anwesende: E-Mail-Adressen oder Namen, durch Komma getrennt */
 const anwesendeVon = (s) => String(s.anwesend || '').split(/[,;]+/).map((x) => x.trim()).filter(Boolean);
+
+const MEET_MERKER = 'fbv.meet'; // zuletzt mit Google Meet angelegt? Vorschlag für die nächste Sitzung (nur dieses Gerät)
+const klingtOnline = (ort) => /\b(?:google )?meet\b|online|video/i.test(ort || '');
+const terminSchluessel = (s) => `termin:${s.kalenderId}`;
 
 /**
  * Neue Sitzung in einem Fenster (V15): Eckdaten mit Vorschlägen aus den bisherigen Sitzungen und die ganze
@@ -40,7 +47,8 @@ function sitzungDialog(app, { sitzung = null, daten = null } = {}) {
       ${eingabe('zeit', 'Beginn', { wert: alsUhrzeit(s.beginn) || '19:30', typ: 'time' })}
     </div>
     ${sitzung ? '' : html`
-      ${textfeld('tops', 'Tagesordnung', { zeilen: 6, platzhalter: 'Ein Punkt je Zeile, z. B.\nKassenbericht (15)', hint: 'Ein Punkt je Zeile, die Dauer in Minuten in Klammern. Weitere Punkte kann jeder später einreichen.' })}
+      ${haken('meet', 'Mit Google Meet', { an: local.get(MEET_MERKER) === true || klingtOnline(s.ort), hint: 'Videolink und Einwahl per Telefon, am Termin und in der Einladung' })}
+      ${textfeld('tops', 'Tagesordnung', { zeilen: 6, platzhalter: 'Ein Punkt je Zeile, z. B.\nKassenbericht (15)', hint: 'Ein Punkt je Zeile, die Dauer in Minuten in Klammern. Eine Nachricht aus WhatsApp kannst du ganz einfügen – die App nimmt nur die Punkte. Weitere kann jeder später einreichen.' })}
       <div class="chips chips-sm einfuegen">
         <button type="button" class="chip" data-einfuegen="standard">${icon('plus', 'icon-sm')}Standardpunkte</button>
         ${offen.length ? html`<button type="button" class="chip" data-einfuegen="offen">${icon('plus', 'icon-sm')}${offen.length} offen${offen.length === 1 ? 'er Punkt' : 'e Punkte'} der letzten Sitzung</button>` : ''}
@@ -52,6 +60,8 @@ function sitzungDialog(app, { sitzung = null, daten = null } = {}) {
     speichernText: sitzung ? 'Speichern' : 'Anlegen',
     onOpen: sitzung ? null : (form, close, merken) => {
       const feld = form.elements.tops;
+      nachrichtEinfuegen(feld, merken);
+      form.elements.ort.addEventListener('input', (e) => { if (klingtOnline(e.target.value)) form.elements.meet.checked = true; });
       form.addEventListener('click', (e) => {
         const b = e.target.closest('[data-einfuegen]');
         if (!b) return;
@@ -83,14 +93,18 @@ function sitzungDialog(app, { sitzung = null, daten = null } = {}) {
       const felder = { titel: d.titel, art: d.art, ort: d.ort, beginn: datumMitZeit(d.datum, d.zeit) };
       if (sitzung) {
         await app.backend.sitzungAendern(sitzung, felder);
+        await app.forget(terminSchluessel(sitzung));
         await nachAenderung(app, 'Gespeichert');
       } else {
         const tops = topsAusText(d.tops);
-        const neu = await app.backend.sitzungMitTagesordnung(felder, tops);
+        const meet = !!d.meet;
+        local.set(MEET_MERKER, meet);
+        const neu = await app.backend.sitzungMitTagesordnung(felder, tops, { meet });
         await app.forget(DATEN_SCHLUESSEL);
         const was = tops.length ? `Sitzung mit ${tops.length} ${tops.length === 1 ? 'Punkt' : 'Punkten'} angelegt` : 'Sitzung angelegt';
         if (neu.dokFehler) dokFehlerMelden(app, neu.dokFehler, `${was}, der Abschnitt im Protokoll-Dokument aber nicht`);
         else toast(`${was} und im Vorstandskalender eingetragen${neu.sitzung.protokollId ? ', Abschnitt im Protokoll-Dokument steht' : ''}`);
+        if (neu.meetFehler) toast('Google Meet lässt dieser Kalender nicht zu – die Sitzung steht ohne.', { type: 'err' });
         app.navigate(`#/sitzung/${neu.sitzung.id}`);
       }
     },
@@ -126,19 +140,22 @@ function topDialog(app, { top }) {
   });
 }
 
-function einladungsLink(app, s, tops, personen) {
+const sitzungsAdresse = (s) => `${appBaseUrl()}#/sitzung/${s.id}`;
+
+function einladungsLink(app, s, tops, personen, termin = null) {
   const d = alsDatum(s.beginn);
   const an = app.cfg.vorstandGruppe ? [app.cfg.vorstandGruppe] : personen.map((p) => p.email);
   const text = [
     'Hallo zusammen,',
     '',
     `hiermit lade ich zur ${s.titel} ein:`,
-    `${d ? `${fDateLong(d)}, ${fTime(d)} Uhr` : ''}${s.ort ? ` · ${s.ort}` : ''}`,
+    `${d ? `${fDateLong(d)}, ${zeitText(s, termin)}` : ''}${s.ort ? ` · ${s.ort}` : ''}`,
+    ...meetZeilen(termin?.meet),
     '',
     'Tagesordnung:',
     ...tops.map((t, i) => `${i + 1}. ${t.titel}`),
     '',
-    `Weitere Punkte bitte in der Vorstands-App einreichen: ${appBaseUrl()}#/sitzung/${s.id}`,
+    `Weitere Punkte bitte in der Vorstands-App einreichen: ${sitzungsAdresse(s)}`,
     ...(s.protokollId ? [`Gemeinsame Notizen im Protokoll-Dokument: ${abschnittLink(s.protokollId)}`] : []),
     '',
     'Viele Grüße',
@@ -199,7 +216,21 @@ export async function detail(ctx) {
   setHtml(el, html`${backLink('#/sitzungen', 'Sitzungen')}<div data-inhalt>${skeletonList(4)}</div>`);
   let daten = null;
   let personen = [];
+  // Der Kalendertermin liefert Ende und Google Meet (V31); undefined: noch nicht gelesen
+  let termin;
+  let terminId = null;
+  let nachfragen = 5;
   const sitzung = () => daten?.Sitzungen.find((s) => s.id === params.id);
+  const terminLaden = (s) => app.load(terminSchluessel(s), () => app.backend.sitzungsTerminLesen(s), (t) => {
+    termin = t;
+    zeichnen();
+  }, { maxAge: 60_000 }).then((t) => {
+    // Google legt die Besprechung manchmal erst kurz danach an
+    if (t?.meet?.wartet && nachfragen-- > 0) setTimeout(() => { if (ctx.alive()) app.forget(terminSchluessel(s)).then(() => terminLaden(s)); }, 2000);
+  }).catch((e) => {
+    console.warn('Termin der Sitzung nicht geladen', e);
+    if (termin === undefined) { termin = null; zeichnen(); }
+  });
   const tops = () => topsVon(daten?.Tagesordnung || [], params.id);
   const topVon = (id) => tops().find((t) => t.id === id);
   aufgabenBedienen(el, app, () => ({ aufgaben: daten?.Aufgaben || [], personen }));
@@ -216,8 +247,17 @@ export async function detail(ctx) {
       setHtml(box, html`<div class="card">${emptyState('clipboard', 'Sitzung nicht gefunden', 'Vielleicht wurde sie gelöscht.')}</div>`);
       return;
     }
+    if (terminId !== s.kalenderId) {
+      terminId = s.kalenderId;
+      if (s.kalenderId) terminLaden(s);
+      else termin = null;
+    }
     const d = alsDatum(s.beginn);
     const liste = tops();
+    const meet = termin?.meet;
+    const kommt = !d || d >= new Date();
+    // ohne Ziel, bis der Termin gelesen ist – sonst fehlte in der Nachricht unbemerkt die Einwahl
+    const wa = termin === undefined ? '' : whatsappLink(sitzungsNachricht({ sitzung: s, tops: liste, termin, adresse: sitzungsAdresse(s) }));
     const beschluesse = daten.Beschluesse.filter((b) => b.sitzungId === s.id);
     const aufgaben = daten.Aufgaben.filter((a) => a.sitzungId === s.id);
     const anwesend = anwesendeVon(s).map((e) => personVon(e, personen));
@@ -253,10 +293,16 @@ export async function detail(ctx) {
         </div>
       </li>`;
     };
+    // Wird beim Nachladen neu gezeichnet, bleibt ein angefangener Punkt stehen
+    const angefangen = box.querySelector('[data-punkt] input');
+    const text = angefangen?.value || '';
+    const fokus = angefangen && document.activeElement === angefangen;
     setHtml(box, html`
-      ${hero(s.titel, d ? `${fDateLong(d)} · ${fTime(d)} Uhr${s.ort ? ` · ${s.ort}` : ''}` : '', html`
+      ${hero(s.titel, d ? `${fDateLong(d)} · ${zeitText(s, termin)}${s.ort ? ` · ${s.ort}` : ''}` : '', html`
         <button class="btn btn-primary" data-action="protokoll">${icon('edit', 'icon-sm')}Protokoll schreiben</button>
-        <a class="btn" href="${einladungsLink(app, s, liste, personen)}" data-action="einladung">${icon('mail', 'icon-sm')}Einladung</a>
+        <a class="btn" href="${einladungsLink(app, s, liste, personen, termin)}" data-action="einladung">${icon('mail', 'icon-sm')}Einladung</a>
+        ${wa ? html`<a class="btn" href="${wa}" target="_blank" rel="noopener" data-action="whatsapp">${icon('chat', 'icon-sm')}WhatsApp</a>`
+          : html`<button class="btn" disabled>${icon('chat', 'icon-sm')}WhatsApp</button>`}
         <a class="btn" href="#/sitzung/${s.id}/protokoll?drucken=1">${icon('printer', 'icon-sm')}Drucken</a>
         <button class="btn btn-ghost" data-action="bearbeiten">${icon('edit', 'icon-sm')}Bearbeiten</button>`)}
       ${docsRechtHinweis(app)}
@@ -269,6 +315,14 @@ export async function detail(ctx) {
           ${anwesend.length ? html`${avatarStack(anwesend, 8, 30)}<span class="small muted">${anwesend.length} Personen</span>` : html`<span class="small muted">noch nicht erfasst</span>`}
           <button type="button" class="btn btn-sm btn-ghost" data-action="anwesend">${icon('users', 'icon-sm')}Anwesenheit</button>
         </div>
+        ${meet?.link || (s.kalenderId && termin && kommt) ? html`<div class="row wrap" data-meet>
+          <span class="label">Google Meet</span>
+          ${meet?.link ? html`${app.mode === 'demo' ? html`<strong class="small">${meet.link.replace('https://', '')}</strong>`
+            : html`<a class="btn btn-sm" href="${meet.link}" target="_blank" rel="noopener">${icon('external', 'icon-sm')}Teilnehmen</a>`}
+            ${meet.telefon ? html`<span class="small muted">oder ${app.mode === 'demo' ? meet.telefon : html`<a href="tel:${meet.telefon.replace(/[^\d+]/g, '')}">${meet.telefon}</a>`}${meet.pin ? ` · PIN ${meet.pin}#` : ''}</span>` : ''}`
+            : meet?.wartet ? html`<span class="small muted">wird gerade angelegt …</span>`
+              : html`<button type="button" class="btn btn-sm btn-ghost" data-action="meet">${icon('plus', 'icon-sm')}Google Meet hinzufügen</button>`}
+        </div>` : ''}
         ${app.cfg?.protokollDoc || s.protokollId ? html`<div class="row wrap">
           <span class="label">Notizen</span>
           ${notizenKnopf(app, s, { klein: true })}
@@ -277,9 +331,15 @@ export async function detail(ctx) {
       ${sectionTitle(`Tagesordnung${dauer ? ` · ca. ${dauer} Min.` : ''}`)}
       ${liste.length ? html`<ol class="tops">${liste.map(topKarte)}</ol>`
         : html`<div class="card">${emptyState('list', 'Noch keine Punkte', 'Jeder im Vorstand kann Punkte einreichen.')}</div>`}
-      <div style="margin-top:.75rem">${punktFormular(s.id)}</div>
+      <div style="margin-top:.75rem">${punktFormular(s.id)}
+        <button type="button" class="btn btn-sm btn-ghost" style="margin-top:.375rem" data-action="punkte-einfuegen" data-sitzung="${s.id}">${icon('chat', 'icon-sm')}Punkte aus WhatsApp einfügen</button></div>
       ${aufgaben.filter((a) => !a.topId).length ? html`${sectionTitle('Weitere Aufgaben aus dieser Sitzung')}
         <div class="list">${aufgaben.filter((a) => !a.topId).map((a) => aufgabeZeile(a, personen))}</div>` : ''}`);
+    if (text) {
+      const feld = box.querySelector('[data-punkt] input');
+      feld.value = text;
+      if (fokus) feld.focus({ preventScroll: true });
+    }
     punktFokusSetzen(el);
   };
 
@@ -313,7 +373,20 @@ export async function detail(ctx) {
       await nachAenderung(app, `Stand: ${b.dataset.status}`);
     } catch (err) { await speicherFehler(app, err); }
   });
-  on(el, 'click', '[data-action=einladung]', async () => {
+  on(el, 'click', '[data-action=meet]', async (e, b) => {
+    b.disabled = true;
+    try {
+      const s = sitzung();
+      await app.backend.meetAnlegen(s);
+      await app.forget(terminSchluessel(s));
+      await terminLaden(s);
+      toast('Google Meet steht im Termin');
+    } catch (err) {
+      b.disabled = false;
+      showError(err, 'Google Meet nicht angelegt');
+    }
+  });
+  on(el, 'click', '[data-action=einladung], [data-action=whatsapp]', async () => {
     const s = sitzung();
     if (s.status && s.status !== 'geplant') return;
     try {

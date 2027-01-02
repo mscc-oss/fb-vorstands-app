@@ -183,6 +183,21 @@ export function dokumentAendern(d, requests, { bereichNachErsetzen = 'behalten',
   return d;
 }
 
+/** Eine angelegte Meet-Besprechung, wie Google sie zurückgibt – Adresse und Nummer erfunden */
+function meetNachbau(createRequest) {
+  return {
+    createRequest: { ...createRequest, status: { statusCode: 'success' } },
+    conferenceSolution: { key: { type: 'hangoutsMeet' }, name: 'Google Meet' },
+    conferenceId: 'abc-defg-hij',
+    entryPoints: [
+      { entryPointType: 'video', uri: 'https://meet.google.com/abc-defg-hij', label: 'meet.google.com/abc-defg-hij' },
+      { entryPointType: 'phone', uri: 'tel:+1-202-555-0100', label: '+1 202-555-0100', pin: '111222333', regionCode: 'US' },
+      { entryPointType: 'phone', uri: 'tel:+49-30-23125-000', label: '+49 30 23125 000', pin: '123456789', regionCode: 'DE' },
+      { entryPointType: 'more', uri: 'https://tel.meet/abc-defg-hij?pin=123456789', pin: '123456789' },
+    ],
+  };
+}
+
 function beginnVon(e) {
   if (e.start?.dateTime) return new Date(e.start.dateTime);
   const [y, m, d] = String(e.start?.date || '').split('-').map(Number);
@@ -298,6 +313,13 @@ export function googleNachbau(daten, { waechter = null, bereichNachErsetzen = 'b
     if (!m) throw fehler(404, 'Not Found');
     const kal = daten.kalender?.[m[1]];
     if (!kal) throw fehler(404, 'Not Found');
+    // Google Meet (V31): wie Google nur mit conferenceDataVersion=1, sonst bleibt die Angabe unbeachtet
+    if (body && 'conferenceData' in body) {
+      const { conferenceData, ...rest } = body;
+      if (sp.get('conferenceDataVersion') !== '1') body = rest;
+      else if (kal.ohneMeet) throw fehler(400, 'Invalid conference type value.');
+      else body = { ...rest, conferenceData: meetNachbau(conferenceData.createRequest) };
+    }
     if (!m[2] && method === 'GET') {
       const von = sp.get('timeMin') ? new Date(sp.get('timeMin')) : null;
       const bis = sp.get('timeMax') ? new Date(sp.get('timeMax')) : null;

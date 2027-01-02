@@ -1,7 +1,8 @@
 // Gemeinsame Bausteine der Ansichten: Daten laden, Formulare im Dialog, Aufgaben-Zeilen, Fälligkeiten
 import { html, raw, setHtml, icon, openModal, toast, showError, formData, confirmDialog, on, notice } from '../ui.js';
 import { BEREICHE } from '../vorstand/schema.js';
-import { alsDatum, alsIso, tageBis, topsAusText, topsVon, STANDARDPUNKTE } from '../vorstand/logik.js';
+import { alsDatum, alsIso, tageBis, topsAusText, textAusTops, topsVon, STANDARDPUNKTE } from '../vorstand/logik.js';
+import { topsAusNachricht } from '../vorstand/nachricht.js';
 import { norm } from '../lib/text.js';
 import { abschnittLink, dokAbsaetze } from '../vorstand/protokolldok.js';
 import { missingScopes } from '../auth.js';
@@ -306,10 +307,76 @@ export function punktFokusSetzen(el) {
   el.querySelector(`[data-punkt="${CSS.escape(punktFokus.id)}"] input`)?.focus({ preventScroll: true });
 }
 
+/** Punkte ans Ende der Tagesordnung; steht dort „Verschiedenes“, bleibt es am Ende. `liste`: die bisherige Tagesordnung der Sitzung */
+async function punkteAnhaengen(app, sitzungId, liste, neu) {
+  const letzter = liste[liste.length - 1];
+  const ende = letzter && STANDARDPUNKTE.ende.some((p) => norm(p) === norm(letzter.titel)) ? letzter : null;
+  const ab = ende ? Number(ende.nr) || liste.length : liste.length + 1;
+  await app.backend.anlegenMehrere('Tagesordnung', neu.map((t, i) => ({ ...t, sitzungId, nr: String(ab + i), eingereichtVon: app.user.email })));
+  if (ende) {
+    await app.backend.aendern('Tagesordnung', ende.id, { nr: String(ab + neu.length) }, { stand: ende.geaendert, zeile: ende._zeile })
+      .catch((err) => console.warn('„Verschiedenes“ nicht ans Ende gerückt', err));
+  }
+  tagesordnungNachziehen(app, sitzungId);
+}
+
+/**
+ * Eine kopierte Nachricht (WhatsApp) in ein Textfeld mit einem Punkt je Zeile einfügen (V31): nur die Punkte, ohne
+ * Begrüßung, Termin und Einwahl. Einzelne Zeilen fügt der Browser wie immer ein.
+ */
+export function nachrichtEinfuegen(feld, merken = () => {}) {
+  feld.addEventListener('paste', (e) => {
+    const text = e.clipboardData?.getData('text/plain') || '';
+    if (!/\n/.test(text.trim())) return;
+    const { punkte, weggelassen } = topsAusNachricht(text);
+    if (!punkte.length) return;
+    e.preventDefault();
+    const da = feld.value.split(/\r?\n/).map((z) => z.trim()).filter(Boolean);
+    const neu = punkte.filter((p) => !topsAusText(da.join('\n')).some((t) => norm(t.titel) === norm(p.titel)));
+    feld.value = [...da, ...(neu.length ? [textAusTops(neu)] : [])].join('\n');
+    merken();
+    if (weggelassen) toast(`${punkte.length} ${punkte.length === 1 ? 'Punkt' : 'Punkte'} erkannt, der Rest der Nachricht bleibt weg`, { type: 'info' });
+  });
+}
+
+/** Mehrere Punkte in einem Fenster, z. B. aus der WhatsApp-Gruppe (V31); schon Vorhandenes lässt es weg */
+function punkteFenster(app, sitzungId, holen, text = '') {
+  return formDialog(app, {
+    titel: 'Punkte aus WhatsApp',
+    inhalt: textfeld('tops', 'Punkte', {
+      wert: textAusTops(topsAusNachricht(text).punkte), zeilen: 8, platzhalter: 'Nachricht hier einfügen',
+      hint: 'Nachricht in WhatsApp kopieren und hier einfügen. Die App übernimmt die Punkte – einer je Zeile – und lässt Begrüßung, Termin und Einwahl weg.',
+    }),
+    speichernText: 'Einreichen',
+    onOpen: (form, close, merken) => {
+      nachrichtEinfuegen(form.elements.tops, merken);
+      if (text) merken();
+    },
+    speichern: async (d) => {
+      const liste = topsVon(holen() || [], sitzungId);
+      const alle = topsAusText(d.tops);
+      if (!alle.length) throw Object.assign(new Error('Bitte mindestens einen Punkt eintragen.'), { code: 'eingabe' });
+      const neu = alle.filter((t) => !liste.some((x) => norm(x.titel) === norm(t.titel)));
+      const doppelt = alle.length - neu.length;
+      if (!neu.length) { toast('Diese Punkte stehen schon auf der Tagesordnung', { type: 'info' }); return; }
+      await punkteAnhaengen(app, sitzungId, liste, neu);
+      await nachAenderung(app, `${neu.length === 1 ? 'Punkt' : `${neu.length} Punkte`} eingereicht${doppelt ? `, ${doppelt} ${doppelt === 1 ? 'stand' : 'standen'} schon da` : ''}`);
+    },
+  });
+}
+
 /**
  * Eingereichte Punkte anhängen; steht „Verschiedenes“ am Ende, bleibt es dort. holen() liefert die Tagesordnung.
+ * Mehrere Zeilen ins Feld eingefügt: ein Fenster mit den erkannten Punkten, zum Prüfen vor dem Einreichen (V31).
  */
 export function punkteEinreichenBedienen(el, app, holen) {
+  on(el, 'paste', '[data-punkt] input', (e, feld) => {
+    const text = e.clipboardData?.getData('text/plain') || '';
+    if (!/\n/.test(text.trim()) || !topsAusNachricht(text).punkte.length) return;
+    e.preventDefault();
+    punkteFenster(app, feld.closest('[data-punkt]').dataset.punkt, holen, text);
+  });
+  on(el, 'click', '[data-action=punkte-einfuegen]', (e, b) => punkteFenster(app, b.dataset.sitzung, holen));
   on(el, 'submit', '[data-punkt]', async (e, form) => {
     e.preventDefault();
     const feld = form.elements.punkt;
@@ -319,17 +386,8 @@ export function punkteEinreichenBedienen(el, app, holen) {
     btn.disabled = true;
     try {
       const sitzungId = form.dataset.punkt;
-      const liste = topsVon(holen() || [], sitzungId);
-      const letzter = liste[liste.length - 1];
-      const ende = letzter && STANDARDPUNKTE.ende.some((p) => norm(p) === norm(letzter.titel)) ? letzter : null;
-      const ab = ende ? Number(ende.nr) || liste.length : liste.length + 1;
-      await app.backend.anlegenMehrere('Tagesordnung', neu.map((t, i) => ({ ...t, sitzungId, nr: String(ab + i), eingereichtVon: app.user.email })));
-      if (ende) {
-        await app.backend.aendern('Tagesordnung', ende.id, { nr: String(ab + neu.length) }, { stand: ende.geaendert, zeile: ende._zeile })
-          .catch((err) => console.warn('„Verschiedenes“ nicht ans Ende gerückt', err));
-      }
+      await punkteAnhaengen(app, sitzungId, topsVon(holen() || [], sitzungId), neu);
       punktFokus = { id: sitzungId, bis: Date.now() + 4000 };
-      tagesordnungNachziehen(app, sitzungId);
       await nachAenderung(app, neu.length === 1 ? 'Punkt eingereicht' : `${neu.length} Punkte eingereicht`);
     } catch (err) {
       btn.disabled = false;

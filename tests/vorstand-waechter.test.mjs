@@ -177,6 +177,15 @@ startVerweigert('Protokoll-Dokument = Adressverzeichnis', { ...cfg, protokollDoc
 startVerweigert('Protokoll-Dokument = Vorstand-Daten', { ...cfg, protokollDoc: 'VD' });
 zieleSetzen(cfg);
 
+// ---- Google Meet am Termin (V31): nur eine neue Besprechung anfordern
+const meet = (type = 'hangoutsMeet', mehr = {}) => ({ conferenceData: { createRequest: { requestId: 'r1', conferenceSolutionKey: { type } }, ...mehr } });
+erlaubt('Vorstandskalender: Termin mit neuem Google Meet', 'POST', `${C}/${encodeURIComponent(cfg.vorstandskalender)}/events?conferenceDataVersion=1`, { summary: 'x', ...meet() });
+erlaubt('… einem Termin hinzufügen', 'PATCH', `${C}/${encodeURIComponent(cfg.vorstandskalender)}/events/e1?conferenceDataVersion=1`, meet());
+gesperrt('… andere Art der Besprechung', 'POST', `${C}/${encodeURIComponent(cfg.vorstandskalender)}/events`, meet('addOn'));
+gesperrt('… eigene Einwahldaten eintragen', 'PATCH', `${C}/${encodeURIComponent(cfg.vorstandskalender)}/events/e1`, meet('hangoutsMeet', { entryPoints: [{ entryPointType: 'video', uri: 'https://boese.beispiel' }] }));
+gesperrt('… Besprechung entfernen', 'PATCH', `${C}/${encodeURIComponent(cfg.vorstandskalender)}/events/e1`, { conferenceData: null });
+gesperrt('Google Meet im eigenen Kalender', 'POST', `${C}/primary/events`, meet());
+
 // ---- Schema
 const z = datensatzZuZeile('Aufgaben', { id: 'a1', titel: 'Kaution prüfen', status: 'offen', bereich: 'Haus' });
 pruefe('Schema: Zeile hat alle Spalten', z.length === spaltenVon('Aufgaben').length);
